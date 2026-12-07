@@ -1,23 +1,23 @@
-\section{Reading only what the algorithm requires}
-\label{sec:lazy-sequence-facade}
-\label{sec:sequence-materialization}
+% \section{Reading only what the algorithm requires}
+% \label{sec:lazy-sequence-facade}
+% \label{sec:sequence-materialization}
 
-The storage can be provided in different forms as explained previously in the first section~\ref{sec:sequence-abstractions}
-In BioseqDB main implementation of Postgres-based storage is done via \path{lazy_sequence_view<A>} and \path{retained_lazy_sequence_view<A>} mentioned in table~\ref{tab:sequence-representation-specializations}.
-These types holds pointers to functions that implement the storage and represent the following operations:
-\begin{itemize}
-  \item Report sizes of sequences
-  \item Copy selected intervals into caller-owned memory, which in this case can be GPU-owned memory in GPU-accelerated pipeline stages
-  \item Reading successive chunks
-  \item Checking if the compatible interval was already materialized and can be borrowed (caching)
-\end{itemize}
-Internally I distinguish several access policies which are specified by the pipeline stage, they are the following choices:
-\begin{enumerate}
-  \item \textbf{Stream.} If the algorithm accepts a stream, read the selected
-        interval in bounded chunks and save it to reusable scratch memory (large memory pool)
-  \item \textbf{Borrow.} If the algorithm needs packed data, first check if's already in cache and safe to borrow.
-  \item \textbf{Pack.} In case if borrowing is not possible, algorithm needs to request new memory permit (this is routed through custom pool allocator). Caller is then responsible for this memory chunk.
-\end{enumerate}
+% The storage can be provided in different forms as explained previously in the first section~\ref{sec:sequence-abstractions}
+% In BioseqDB main implementation of Postgres-based storage is done via \path{lazy_sequence_view<A>} and \path{retained_lazy_sequence_view<A>} mentioned in table~\ref{tab:sequence-representation-specializations}.
+% These types holds pointers to functions that implement the storage and represent the following operations:
+% \begin{itemize}
+%   \item Report sizes of sequences
+%   \item Copy selected intervals into caller-owned memory, which in this case can be GPU-owned memory in GPU-accelerated pipeline stages
+%   \item Reading successive chunks
+%   \item Checking if the compatible interval was already materialized and can be borrowed (caching)
+% \end{itemize}
+% Internally I distinguish several access policies which are specified by the pipeline stage, they are the following choices:
+% \begin{enumerate}
+%   \item \textbf{Stream.} If the algorithm accepts a stream, read the selected
+%         interval in bounded chunks and save it to reusable scratch memory (large memory pool)
+%   \item \textbf{Borrow.} If the algorithm needs packed data, first check if's already in cache and safe to borrow.
+%   \item \textbf{Pack.} In case if borrowing is not possible, algorithm needs to request new memory permit (this is routed through custom pool allocator). Caller is then responsible for this memory chunk.
+% \end{enumerate}
 
 % \begin{figure}[H]
 % \centering
@@ -64,22 +64,25 @@ Internally I distinguish several access policies which are specified by the pipe
 
 % \info{Borrowing}{Borrowing can fail if the region for example starts in the middle of storage unit in packed sequence, then we cannot reuse that memory chunk as it's misaligned}
 
-\subsection{Copying ranks from a PostgreSQL sequence}
+\subsection{BioseqDB reading mechanics}
 \label{sec:sequence-pg-rank-copy}
 
-The PostgreSQL source-provider view keeps its scanner and packed fragment
-slots in the read session. A rank request visits the requested symbols,
-looks up each symbol's fragment in that scanner and unpacks its rank.
-Repeated small requests can reuse packed fragments, but still repeat the
-callback and symbol-extraction work; they need not read the fragment again
-from disk or decode the whole fragment into ranks.
-Retaining a packed target for the alignment stage avoids these
-source-provider calls, although an algorithm requesting byte ranks must
-still unpack the selected interval.
-% Source: typed_support_parts/scanner_row.cppm -> source_provider_promotion.cppm
-% -> pg/types/compact_sequence/view_session.cppm: facade_ptr_at/emit_tree_range
-% -> pg/storage/scanner/source_scanner/entry.cppm: read_domain_ranks and
-% typed_scanner_read_ranks; fragment_scanner.cppm: load_fragment cache hits.
+% In BioseqDB I operate on views. Each view is a type-erased templated type that keeps scanner referenceand packed fragment
+% slots in the read session.
+% The scanner is an type that implements Postgres operations 
+
+% A rank request visits the requested symbols,
+% looks up each symbol's fragment in that scanner and unpacks its rank.
+% Repeated small requests can reuse packed fragments, but still repeat the
+% callback and symbol-extraction work; they need not read the fragment again
+% from disk or decode the whole fragment into ranks.
+% Retaining a packed target for the alignment stage avoids these
+% source-provider calls, although an algorithm requesting byte ranks must
+% still unpack the selected interval.
+% % Source: typed_support_parts/scanner_row.cppm -> source_provider_promotion.cppm
+% % -> pg/types/compact_sequence/view_session.cppm: facade_ptr_at/emit_tree_range
+% % -> pg/storage/scanner/source_scanner/entry.cppm: read_domain_ranks and
+% % typed_scanner_read_ranks; fragment_scanner.cppm: load_fragment cache hits.
 
 \begin{figure}[htbp]
 \centering
@@ -191,7 +194,7 @@ still unpack the selected interval.
 \draw[draw=black!60,fill=black!4] (1.7,9.22) rectangle (3.1,9.92);
 \node at (2.4,9.57) {ops};
 \draw[seq nine flow] (3.25,9.57)--(4.05,9.57);
-\foreach \i/\t in {0/length,1/read one window,2/may I borrow?,3/copy it all packed,4/safe for workers?} {
+\foreach \i/\t in {0/length,1/read one window,2/may I borrow?,3/copy it all materialized,4/safe for workers?} {
   \draw[draw=black!55,fill=black!4]
     (4.05+2.2*\i,9.12) rectangle ++(2.14,.8);
   \node[align=center,font=\scriptsize,text width=2.0cm]
@@ -234,11 +237,11 @@ still unpack the selected interval.
 \foreach \x in {4.85,5.85,6.95,8.2,9.55,10.75,13.75}
   \draw[guide] (\x,5.45)--(\x,1.55);
 \node[evlab] at (4.85,5.52) {scan starts};
-\node[evlab] at (5.85,5.52) {batch 1 arrives};
+\node[evlab] at (5.85,5.52) {batch 1 starts processing};
 \node[evlab] at (6.95,5.52) {first symbols wanted};
 \node[evlab] at (8.2,5.52) {distribute to workers};
 \node[evlab] at (9.55,5.52) {batch 1 ends};
-\node[evlab] at (10.75,5.52) {batch 2 arrives};
+\node[evlab] at (10.75,5.52) {batch 2 starts processing};
 \node[evlab] at (13.75,5.52) {scan ends};
 
 \node[rowlab] at (4.35,5.05) {worker threads};
@@ -277,7 +280,7 @@ still unpack the selected interval.
 \node[stepmark] at (9.5,2.85) {2};
 \node[stepmark] at (13.15,2.85) {2};
 
-\node[rowlab] at (4.35,2.3) {retained view};
+\node[rowlab] at (4.35,2.3) {saved view};
 \draw[draw=seqNineGreen,fill=seqNineGreen!22]
   (6.95,2.15) rectangle (9.15,2.45);
 \draw[draw=seqNineGreen,fill=seqNineGreen!22]
@@ -285,7 +288,7 @@ still unpack the selected interval.
 \node[stepmark] at (9.3,2.3) {1};
 \node[stepmark] at (12.95,2.3) {1};
 
-\node[rowlab] at (4.35,1.75) {packed copy};
+\node[rowlab] at (4.35,1.75) {materialized copy};
 \draw[draw=seqNineOrange,fill=seqNineOrange!25]
   (8.2,1.6) rectangle (9.2,1.9);
 \draw[draw=seqNineOrange,fill=seqNineOrange!25]
@@ -300,15 +303,16 @@ still unpack the selected interval.
 \label{fig:sequence-scan-lifecycle}
 \end{figure}
 
-At this point I need to describe lifecycles of various entities to illustrate how reading is performed.
-Figure~\ref{fig:sequence-scan-lifecycle} shows how what is happening under the hood during the scan:
+Figure~\ref{fig:sequence-scan-lifecycle} shows how what is happening under the hood during the Postgres scan, but only in context of my C++ API:
 \begin{itemize}
-  \item (a)~Each row of a batch gets its own scanner with 16 fragment slots for caching. A miss looks in the decoded chunk cache
-  (this is lower-layer cache for sequences chunks which may store multiple unrelated sequences and is discussed in later chapters),
-  then in the columnar relation, and copies one fragment into a slot.
-  \item (b)~The incoming queries are grouped in batches. Each batch has it's own session, which is destroyed when batch processing is finished.
+  \item (a)~Rows are referenced only by small locator objects. The scan collects them and group in batches. Each such locator row gets its own scanner with 16 fragment slots for caching. 
+  The scanner is an internal object that implements reading mechanics for Postgres (small template abstraction that allows to provide generic reading/writing mechanics and pass them to my C++ pipeline code).
+  Each slot is used to cache some sequence framgment - if there's a miss, then I look in the decoded chunk cache
+  (this is lower-layer cache for sequences chunks which may store multiple unrelated sequences),
+  then in the columnar relation, and I copy one fragment into a free slot.
+  \item (b)~Each query batch has it's own session, which is destroyed when batch processing is finished.
   The session is different entity to the chunk cache so relation isn't reopen when batch is finished and we keep large sequence chunks still in memory.
-  At the start of the batch the backend first builds one packed copy in memory and distributes that copy to workers from the pool.
+  At the start of the batch the backend first builds one materialized copy in memory and distributes that copy to workers from the pool.
   It's important that in this architecture we only have one backend thread which is responsible for reading relation.
   This means that the actual pipeline is run by single thread that submits various work to worker pool.
   I needed to read the relation on a single thread to avoid race conditions on PostgreSQL's process-local state which is not thread-safe -
@@ -318,13 +322,12 @@ Figure~\ref{fig:sequence-scan-lifecycle} shows how what is happening under the h
   (which in this context is problematic as forking with pool running will result in segfaults) 
   or open a second client session through libpq (libpq is thread-safe when each thread uses its own connection)~\autocite{postgresql17_bgworker,postgresql17_libpq_threading}.
   I did not take those paths for fragment reads during a query as it would complicate the implementation and this is something to be done in the future.
-  \item (c)~A view is built from two pointers - \texttt{state} is a piece tree together with the session that holds one scanner per source row and \texttt{ops} contains length, two flags and 
-  two function pointers. Providing function pointer serves as abstraction layer to divide non-Postgres code with actual Postgres implementation.
-  Using templated types could be possible here, but they still would need type erasure.
-  A retained view additionally holds a release callback (C-style destructor)
-  \item (d)~At every batch end, in this order: (1)~release retained views, (2)~finish each scanner so its slot copies go, (3)~drop the session's memory.
+  \item (c)~Then a view object is built from two pointers - \texttt{state} is a piece tree together with the session that holds one scanner per source row and \texttt{ops} contains length, two flags and 
+  two function pointers. The view is small abstraction that is used as container passed to multithreaded workers (providing function pointer serves as abstraction layer to divide non-Postgres code with actual Postgres implementation).
+  If the view is red I also save pointer to the cleanup (deallocation) callback, which serves as way to let Postgres know how to clean scanner slot if scan failes.
+  \item (d)~At every batch end, in this order: (1)~release all saved views, (2)~finish each scanner so its slot copies go, (3)~drop the session's memory.
   The worker pool and the snapshot naturally outlive the batch as discussed here.
-  It might happen that we encounter an error and failing query skips C++ destructors, so steps 1--3 also run from a memory context callback (retained view release callback)
+  It might happen that we encounter an error and failing query skips C++ destructors, so steps 1--3 also run from a memory context callback (saved view release callback)
 \label{lst:sequence-scan-lifecycle-steps}
 \end{itemize}
 

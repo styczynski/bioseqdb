@@ -1,4 +1,4 @@
-\section{Composing sequences without joining their payloads}
+\subsection{Composing sequences}
 \label{sec:sequence-piece-tree}
 
 The slice model I showed is very primitive. If we add ability to concatenate sequences we can represent any slice as a tree of pieces that represent operations on original sequence.
@@ -12,11 +12,11 @@ The slice tree is constructed from the following elements:
   \item An \textbf{edge} connects a node to its child. It holds reverse and complement flags.
 \end{itemize}
 
-Figure~\ref{fig:piece-tree} illustrates concatenation of three pieces including two source leaves and one literal leaf:
-\[
-  Z=S[2,6)\ \Vert\ \operatorname{reverse}(S[8,12))\ \Vert\ \texttt{AC},
-\]
-The result is \texttt{GTAAATTGAC}, with length \(4+4+2=10\).
+% Figure~\ref{fig:piece-tree} illustrates concatenation of three pieces including two source leaves and one literal leaf:
+% \[
+%   Z=S[2,6)\ \Vert\ \operatorname{reverse}(S[8,12))\ \Vert\ \texttt{AC},
+% \]
+% The result is \texttt{GTAAATTGAC}, with length \(4+4+2=10\).
 
 % \begin{figure}[H]
 % \centering
@@ -69,10 +69,7 @@ The result is \texttt{GTAAATTGAC}, with length \(4+4+2=10\).
 
 Each of the operations can easily be implemented by traversing the tree: concatenation joins roots and restores tree balance, slicing splits at the two bounds and leaves the middle part, reversing just as complementation flipps flags on the edges.
 
-Reading actual slice content in BioseqDB is implemented using 
-\path{lazy_sequence_view<A>} of
-table~\ref{tab:sequence-representation-specializations}. It's built for the
-duration of a single call and the tree operations read only metadata from sequence locators (such as lengths). This means that we don't need to fetch large relations with sequence content and slicing is very performant.
+The piece tree is built for the duration of a single call and the tree operations read only metadata from sequence locators (such as lengths). This means that we don't need to fetch large relations with sequence content and slicing is very performant.
 In the pipeline specific stages (like SIMD or GPU kernels) can request contiguous region of sequence and BioseqDB will materialize it into its own packed buffer first.
 
 I implemented concatenation support for SQL text literals as well. This means that we can concatenate sequences with text directly without casting them, but this has it's own limitations:

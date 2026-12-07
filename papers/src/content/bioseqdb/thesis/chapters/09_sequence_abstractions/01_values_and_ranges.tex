@@ -30,7 +30,7 @@ It would be very wasteful if I didn't provide built-in functionality to load onl
 
 On the other hand, we can load sequences from fasta file, where parser can be writing to RAM, so our sequence could refer to location in memory, where all sequences are pooled into one memory region to avoid constant allocation/reallocation.
 In yet another case, in tests we would like to use standard library containers to prepare and examine sequences (potentially even somebody could directly call some internal BioseqDB functions as standalone alignment library).
-This created a design challenge: same sequence can arrive as relationship locator, region in memory pool in RAM, can be provided as a whole as standrad container or as only a fragment (if user wants to operate only on specific slice or if it does not fit in RAM or RAM is limited, so we cannot fit entire sequence directly there), while
+This created a design challenge: same sequence can be passed as relationship locator, region in memory pool in RAM, can be provided as a whole as standrad container or as only a fragment (if user wants to operate only on specific slice or if it does not fit in RAM or RAM is limited, so we cannot fit entire sequence directly there), while
 these fragments should also be shareable, so parallel alignment to the same sequence doesn't have to load them multiple times.
 
 
@@ -38,124 +38,17 @@ There are several existing libraries for interfacing with genomic sequences.
 SeqAn\autocite{REINERT2017157,seqanManual} is a C++ library that provides modern interface for composing efficient sequence-analysis
 software from generic C++ components. Its library includes sequence
 representations, indexes and configurable alignment algorithms, with SIMD
-alignment, but it has it's own limitations. However SeqAn SIMD algorithms are mostly limited to auto-vectoriztion provided by the compiler (which doesn't have to be portable in most cases) and offers very narrow set of features for custom pipelines.
-I would be hard to directly reuse it for implementation of mentioned feautres. Using SeqAn would require deep integration, that's why I decided to address the design challenges by designing 
+alignment, but it has it's own limitations. SeqAn SIMD algorithms are mostly limited to auto-vectoriztion provided by the compiler (which doesn't have to be portable in most cases) and offers very narrow set of features for custom pipelines.
+I would be hard to directly reuse it for implementation of mentioned features~\cite{seqanSequencesInDepth}. Using SeqAn would require deep integration, that's why I decided to address the design challenges by designing 
 own C++ system of templates with different specializations driven by C++ concepts (inspired by nice-looking HPC MPI code~\cite{uhl2026conceptspracticecmpi}).
 
-\info{SeqAn compatibility}{
-  Because the architecture of BioseqDB pipeline is very custom, I decided to only use SeqAn's alphabet layer~\autocite{seqan3AlphabetsDocs} and utilities exposed by its public API. This means that libraries using SeqAn code as base, could be slightly adjusted to be able to work with BioseqDB pipelines.
-}
+The architecture of BioseqDB pipeline is very custom and I decided to only use SeqAn's alphabet layer~\autocite{seqan3AlphabetsDocs} and utilities exposed by its public API.
+This means that libraries using SeqAn code as base, could be slightly adjusted to be able to work with BioseqDB pipelines.
 
-Table~\ref{tab:sequence-representation-specializations} lists every specialization of all BioseqDB sequence representations, to showcase how they are used in different scenarios. SeqAn offers abstractions over lazy sequences as well~\cite{seqanSequencesInDepth}, but they're not as sophisticated as in my case.
 The lazy interface is really important for BioseqDB to improve it's performance utilising late-materialization strategies similar to those described in literature~\autocite{Chernishev2022ACS}
-
-\begingroup\footnotesize\setlength{\tabcolsep}{4pt}
-\renewcommand{\arraystretch}{1.08}
-\setlength{\LTleft}{-0.043\linewidth}
-\setlength{\LTright}{-0.043\linewidth}
-\setlength{\LTcapwidth}{\linewidth}
-\begin{longtable}{@{}
-  >{\raggedright\arraybackslash}p{\dimexpr0.2506\linewidth-5.34pt\relax}
-  >{\raggedright\arraybackslash}p{\dimexpr0.3133\linewidth-5.33pt\relax}
-  >{\raggedright\arraybackslash}p{\dimexpr0.5221\linewidth-5.33pt\relax}@{}}
-\caption{Iterfaces for sequence representations in \mbox{BioSeqDB}.}
-\label{tab:sequence-representation-specializations}\\
-\toprule
-\textbf{Template} & \textbf{Specialization, and when it is selected} &
-\textbf{Description and usage context}\\
-\midrule
-\endfirsthead
-\toprule
-\textbf{Template} & \textbf{Specialization, and when it is selected} &
-\textbf{Description and usage context}\\
-\midrule
-\endhead
-\bottomrule
-\endfoot
-\path{compact_sequence_range<R>}\par\vspace{2.5pt}
-This is the core type representing sequence that resides completely in memory. Template allows only four available specializations depending on what \texttt{R} is and each of them have entirely separate handling logic. &
-\texttt{R} is a container of alphabet values, such as
-\path{std::vector<dna4>} &
-This is only adapter for existing sequence containers to provide compatibility with SeqAn and standard library containers.
-There is no alphabet packing and the type borrows \texttt{const R\&}
-Adapter just provides common sequence interface. Adapting one costs \(O(1)\) as we proxy all operations to the underlying container\\
-\addlinespace
-& \texttt{R} is a packing configuration
-\path{sequence_custom_alphabet<A, U, b>} &
-Bitpacked vector that stores sequences according to alphabet rules passed as type paramter. Owns storage.
-Can convert to and from other bitpacked or not-bitpacked sequences, but if constructed from non-bitpacked sequence, then constructor costs \(O(N)\) \\
-\addlinespace
-& \texttt{R} is an SeqAn alphabet type, as in
-\path{compact_sequence_range<dna4>} &
-The same as \path{sequence_custom_alphabet<A, U, b>}, but has sensible defaults for the underlying alphabet's storage unit width etc.
-Commonly used in tests. Code interfacing directly with BioseqDB C++ API should use this specialization. \\
-\addlinespace
-& \texttt{R} is
-\path{compact_sequence_stdc_instance<...>} &
-Holds only reference to the underlying object.
-Adapter to convert \path{compact_sequence_stdc_instance<...>} to \path{compact_sequence_range<R>}. \path{compact_sequence_stdc_instance<...>} is a type that comes from \path{compact_sequence_stdc<...>} - described below and used internally when passing sequences from Postgres \\
-\midrule
-\path{compact_sequence_stdc<...>}\par\vspace{2.5pt}
-Represents standard layout C type~\cite{cppreference_standard_layout_type} that is used to type-erase \path{compact_sequence_range<R>} types i.e allow user to
-have one type for storing possibly multiple different sequences types. Metadata like alphabet type and storage unit width are stored inside the struct and specialized template dispatch
-lambda is called to convert it back to the \path{compact_sequence_range<R>} type. This is heavily used by Postgres code to store sequences as C structures. &
-% This row never named a specialization, so its second cell stays empty and the
-% ownership text below belongs to the description column.
-&
-Owns everything and stores fixed header that records struct (self) size in bytes (compatible with Postgres varlena), alphabet code, unit width, padding,
-and symbol count
-Used heavy by Postgres code as we cannot store template instances directly and need to hold them in one object that converts type parameters of templates to runtime values (with correct runtime dispatch). If you want to store sequences of different alphabets in one single container, you should use this. \\
-\addlinespace
-& \path{compact_sequence_stdc_instance<Stdc, A, W>}, internal type obtained when dispatching the type at runtime &
-This type carries no data and is used as a runtime tag (this is a common pattern to differentiate between template specialisations). It shouldn't be used directly. One should receive \path{compact_sequence_range<compact_sequence_stdc_instance<...>>} when using dispatch methods of the stdc template \\
-\midrule
-\path{lazy_sequence<R, Scanner>}\par\vspace{2.5pt}
-Represents sequence that can be loaded in fragments by some storage provider represented by type parameter \path{Scanner} &
-\texttt{Scanner} has static constexpr method \path{is_fragmented()} that returns false (this means that Scanner always holds entire sequence in memory and there's only one fragment). This is used as compatibility layer so you can directly create lazy sequence from compact sequence range instance.
-I have \path{resident_sequence_scanner<U>} for trivial implementation of non-fragmented scanners so you can write \path{lazy_sequence<R, resident_sequence_scanner<R>>} and don't have to implement scanner type on your own.&
-Holds a single (borrowed) pointer to \path{compact_sequence_range<R>}
-Used as adapter to convert compact sequence range to lazy sequence. All primary pipeline operations should accept it as parameter \\
-\addlinespace
-& \texttt{Scanner} is fragmented (\path{is_fragmented()} returns true) &
-Owns a scanner and a small internal cache for sequence fragments (which are neither copyable nor movable).
-Allows iteration over data source of sequences that doesn't fit into memory at once. This is primary specialisation for loading sequences from PostgreSQL relations. The Postgres side implements large scanner type that tells the lazy sequence template how to fetch blocks of sequences \\
-\midrule
-\path{bit_casted_view<Base, Out>}\par\vspace{2.5pt}
-Only legal for few types of alphabets and storage widths. &
-Special non-owning type that is used to provide zero-cost casts for bit-packed sequences. It allows to cast bitpacked sequences to different storage widths i.e cast sequence encoded on 32-bit int to be read as sequence encoded on 64-bit or 16-bit or 8-bit units.
-There are special requirements for alphabet to be able to do that (discussed below).
-&
-Holds only reference to underlying compact sequence range
-This is adapter type that provides zero-cost conversion between different specialisations of compact sequence range. Used for example by SIMD algorithms to have specific vector lane widths\\
-\midrule
-\path{lazy_sequence_view<A>}\par\vspace{2.5pt}
-Facade over every representation listed above that is typed-erased i.e it is templated on the alphabet only, so Postgres can directly accept the concrete type instead of template. It consists of two pointers: opaque backend state and a static \path{backend_ops} table that holds \path{bp_size}, four orientation-specific \path{read_at} slots (read forward or backward, write forward or backward), \path{try_resident_packed}, \path{copy_packed_sequence} and \path{worker_shareable}. Specialization here means which callback table is installed. &
-\path{owned_sequence_adapter<R, Scanner>}, created by \path{make_lazy_sequence_view} for a concrete \path{lazy_sequence<R, Scanner>} &
-Complete table over an owning lazy sequence.
-This is the table behind every lazy sequence that pipeline code receives, where Postgres provides pointers to actual functions. \\
-\addlinespace
-& \path{compact_range_adapter<R>}, created by \path{make_lazy_sequence_view} for \path{compact_sequence_range<R>} &
-Used as convenient adapter to convert compact sequence range to lazy sequence view without worrying about scanner type and ownership. Useful for testing. \\
-\addlinespace
-& \path{facade_adapter<A>}, created by \path{make_pg_sequence_call_owner} on the Postgres side &
-This struct holds Postgres Scanner state - it is either a detoasted flat value or a piece tree root together with its read session, because sequences need to be represented as trees of slice operations  \\
-\addlinespace
-& \path{resident_adapter<A>}, created by \path{admitted_packed_sequence::view()} &
-Postgres Scanner for sequence only holds descriptor for already materialized sequence \\
-\midrule
-\path{retained_lazy_sequence_view<A>}\par\vspace{2.5pt}
-This type has only one form. It's a struct that has 3 fields: the view mentioned above, an opaque lifetime pointer to some data and a destructor callback pointer. It's used in Postgres code for management of sequence lifecycle during DB operations &
-Constructed from a view, an opaque lifetime pointer and a \texttt{noexcept} release callback. &
-Used wherever a view has to outlive the expression that produced it. The Postgres read session allocates the owner in its own memory context and registers it there, so the destructor callback can be called even if Postgres fails (Postgres performs \texttt{longjmp} and skips C++ destructors).
-This means that this type is specific version of \path{std::unique_ptr} that allows us to provide custom lifecycle management during scans. \\
-\midrule
-\path{admitted_packed_sequence<A>}\par\vspace{2.5pt}
-Supporting type to propagate sequence along with memory permit (memory permits are used in BioseqDB to manage large memory regions for sequences) &
-Created during materialization by \path{materialize_packed_sequence}. In BioseqDB there's a little sequence access planner that is responsible for deciding if we can materialize it all at once and directly or it needs to be streamed. \path{plan_sequence_access} picks this type when a contiguous resident region and we cannot use existing materialization (for example we access specific nucleotide that doesn't align well with storage unit boundary, but the GPU algorithm requires continous region of sequence, so we need to copy it) &
-The struct owns its memory permit, the aligned buffer and its descriptor. Their resources, including the accounted bytes, are released through the usual RAII.
-Its \path{view()} returns an ordinary view over \path{resident_adapter<A>}, which is how SIMD and GPU kernels obtain contiguous packed input from a sequence that is tree-backed or fragmented \\
-\end{longtable}
-\endgroup
+The core of the implementation is template-driven type \path{compact_sequence_range<R>} that has many specializations for various alphabets (it can capture reference to existing stdlib container, to a raw byte array or manage it's own memory).
+The interface then undergoes type-erasure so the templated type can be used as single concrete type from C (Postgres calling C interfaces).
+I provide extensive description here~\cite{selfref_bioseqdb_abstractions}.
 
 \section{Packed symbols and a common C++ interface}
 \label{sec:compact-sequence-range}
@@ -227,15 +120,14 @@ slots are padding, which occurs at the end of the sequence as rarely sequence si
 \label{fig:lsb-packed-layout}
 \end{figure}
 
-\warn{Template instance explosion}{
+
   In BioseqDB I tried to allow user to specify any storage width that is power of two (8, 16, 32, 64) and alphabet (currently supported is DNA4 and DNA5). Because both of parameters are constexpr template parameters, this leads in some parts to creation of hundreds separate versions of pipeline.
   This slows downs compilation times and led to creation of absurdly large BMIs resulting in multi-gigabyte Clang \text{.pcm} files. Resulting binary still is optimised down to more convenient size, however I put lots of burden onto the compiler and linker.
   The goal of user-supplied storage widths was to observe how they affect performance and if they affect it at all. Currently in some parts of the pipeline I still cast the stored types to \text{uint32\_t}, this happens because some algorithms like SIMD chaining require
   larger widths to store indices and scores. Extracting  symbols directly from storage unit is a complex process involving lots of bitwise operations, so at this time most algorithms (SIMD/GPU) cannot operate directly on packed sequences as this would require lots of additional engineering effort.
-  I added conversion helpers like one presented in the listing below~\ref{lst:compact-range-interface} that convert requested ranges of sequence into non-bitpacked sequence that is easier to work with.
+  I needed to add conversion helpers that copy requested ranges of sequence into non-bitpacked sequence that is easier to work with.
   This operation is done on demand and stored in separate memory pool region, so pipeline doesn't have to convert sequence from bitpacked to non-bitpacked format multiple times.
   Directly unpacking sequence inside pipeline at the latest point in time is potential opportunity for future improvements.
-}
 
 % \noindent\begin{minipage}{\linewidth}
 % The following example uses actual code snippet from BioseqDB - in this case the
