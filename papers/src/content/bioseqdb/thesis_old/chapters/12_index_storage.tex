@@ -1,0 +1,24 @@
+% Keep the chapter's reading order and drawing styles in one place.
+\usetikzlibrary{patterns}
+\colorlet{indexBlue}{ThesisBlue}
+\colorlet{indexOrange}{ThesisOrange}
+\colorlet{indexGreen}{ThesisGreen}
+\tikzset{
+  index cell/.style={draw=black!55,minimum height=.52cm,
+    minimum width=.72cm,inner sep=3pt,font=\footnotesize,align=center},
+  index blue/.style={index cell,draw=indexBlue,fill=indexBlue!12},
+  index orange/.style={index cell,draw=indexOrange,fill=indexOrange!14},
+  index green/.style={index cell,draw=indexGreen,fill=indexGreen!12},
+  index arrow/.style={-{Latex[length=1.8mm]},thick}
+}
+\lstdefinestyle{bioseq-index-sql}{style=bioseq-search-sql}
+\DeclareCodeRepository{minimap2index}{https://github.com/lh3/minimap2}[79c9cc186b95f50bd899f69b48eba995ced810c6]
+\DeclareCodeRepository{mmseqsindex}{https://github.com/soedinglab/MMseqs2}[c77b5afa910bec52c784566e378cb6ebd3d0d453]
+\raggedbottom
+\input{chapters/12_index_storage/01_persistent_lookup}
+\input{chapters/12_index_storage/02_mapper_indexes}
+\input{chapters/12_index_storage/03_mpf_and_mps}
+\input{chapters/12_index_storage/04_bounded_construction}
+\input{chapters/12_index_storage/05_selective_reads}
+\input{chapters/12_index_storage/07_policies_and_reuse}
+\flushbottom

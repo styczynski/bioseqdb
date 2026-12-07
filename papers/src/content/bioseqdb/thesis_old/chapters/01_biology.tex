@@ -1,0 +1,217 @@
+\section{Biological context}
+\label{sec:biology-sequences}
+
+"Significant scrutiny and attention have been given to genome-sequencing costs and how they are calculated since the beginning of the field of genomics in the late 1980s". \cite{nhgri_sequencing_cost_2026}
+NHGRI (National Human Genome Research Institute) has carefully tracked costs per genome and expose this data publically.
+
+
+In the last 15 years, there has been seen a massive development of sequencing technologies. Companies like Applied Biosystems, Pacific Biosciences, Illumina, Roche have developed number of sequencing platforms, 
+e.g. SOLiD, GS FLX, and PacBio. These tools are able to generate an enormous amount of data in very short period of time.
+As an example, Illumina NextSeq can generate up to 360 Gbp (Gbp means here sequence of size of $10^9$ symbols) in approximately 2 days.~\autocite{illumina_website}
+ 
+\noindent Although those platforms vary technologically, the general idea of sequencing is as follow:
+\begin{enumerate}
+\item DNA is fragmented through some specific physical and chemical methods, then adapter sequences are appended to the ends of the fragments.
+\item Fragments of unwanted size are removed
+\item The entire set of fragments is physically fixed on chemical bead.
+\item Amplification, where we duplicate fragments, is performed for example through PCR emulsion
+\item A combination of optical devices and fluorophores (light-sensitive chemicals) is used to make reads (reading of a fragment).
+\end{enumerate}
+
+With new advancements in sequencing technologies, the cost of sequencing a genome has been decreasing significantly to the point where most popular open databases store more than 10s of petabytes of data.
+To make this data usesable researchers often need to perform search operations:
+\begin{itemize}
+\item For bioinvestigative resarch: does this genomic sequence already contains known genes? Does it contain a known mutation? Is it a known pathogen?
+\item For evolutionary biology: is this genomic sequence a known evolutionary lineage? What is the genetic distance between this sequence and a known sequence?
+\item For legal research: is this DNA sample from known individual? Does it represent known kinship to someone else?
+\end{itemize}
+This search operation is using an operation called "sequence alignment" which is the core concept of this thesis.
+
+\subsection{DNA, ribonucleic acid (RNA), and protein alphabets}
+
+DNA consists of nucleotides with 4 types of bases: adenine (A), cytosine (C), guanine (G) and thymine (T). Their symbols form an alphabet that I will operate on:
+\[
+  \Sigma_{\mathrm{DNA4}} =
+  \{\mathtt{A},\mathtt{C},\mathtt{G},\mathtt{T}\}.
+\]
+
+Four symbols are sufficient for a DNA string with no unknown positions, but in practice sequencing may leave some nucleotides unresolved (for example, due to noise). The symbol \(\mathtt{N}\) represents an unknown nucleotide at a specific position.
+
+RNA uses the same alphabet as DNA except that \(\mathtt{T}\) is replaced by \(\mathtt{U}\). Many RNA molecules are transcribed from DNA.~\cite{crick_central_dogma_1970}
+
+A protein sequence is a sequence that uses 20 common amino-acid symbols. Its alphabet is larger, but we can construct a possible DNA coding sequence for it. This sequence is generally not unique because several codons can encode the same amino acid.
+
+In BioseqDB I will primarily focus on DNA4 and DNA5 support. Other alphabets for proteins or RNA are currently not supported.
+
+\begin{table}[H]
+  \centering
+  \small
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}ll@{}}
+    \toprule
+    Sequence type & Symbols (alphabet) \\
+    \midrule
+    DNA4 &
+    \(\mathtt{A,C,G,T}\) \\
+    RNA4 &
+    \(\mathtt{A,C,G,U}\) \\
+    DNA5 &
+    \(\mathtt{A,C,G,T,N}\) \\
+    RNA5 &
+    \(\mathtt{A,C,G,U,N}\) \\
+    PROT20 &
+    Twenty amino-acid symbols, each encoded by a triplet of DNA bases \\
+    \bottomrule
+  \end{tabular}
+  \caption{Biological alphabets}
+  \label{tab:biological-alphabets}
+\end{table}
+
+\section{Alignment operation}
+
+Due to nature of biological sequences, search must be able to match fragments that are non-exact, thus alignment operation is similar to popular fuzzy-search operations on normal text.
+The alignment can be viewed as a processes that optimises gaps (insertions and deletions) in a way to optimise similarity metric. High similarity score between parts of sequences can indicate that they share same evolutionary origin or have a common purpose. By comparing newly found sequences to already researched ones, we can deduce lots of relevant biological data. \cite{zpp_bio}
+
+We will consider finite nonemptystrings over the DNA4 alphabet. A gap is a symbol indicated by \texttt{-}. An alignment is a process of adding gaps to the sequences so that they are of the same length and at the same time, there is no index where a gap occurs in both sequences.
+
+%TODO: Change those two sequences and replace this verbatim with nice looking tikz diagram similar to figure in 05_minimizers "Sliding minima from blockwise prefixes and suffixes. Blocks have the same width as the minimizer window ..." I want there to have nucleotide in coloured boxes (one color per A,C,T and G), "-" for delection without box. The sequences should be visually aligned and there should be cigar below with square-angled lines pointing to boxes/gaps describing each part - for example 2I should point to a gap of size 2
+As an example, let us present an alignment of $GATCAGATA$ and $CATTCAATCA$.
+One of the possible alignments is:
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  nucleotide/.style={minimum width=.48cm,minimum height=.48cm,
+    inner sep=0pt,line width=.55pt,font=\ttfamily\bfseries},
+  nuc A/.style={nucleotide,draw=ThesisPurple!80!black,fill=ThesisPurple!18},
+  nuc C/.style={nucleotide,draw=ThesisBlue!80!black,fill=ThesisBlue!14},
+  nuc G/.style={nucleotide,draw=ThesisRed!85!black,fill=ThesisRed!16},
+  nuc T/.style={nucleotide,draw=ThesisGreen!60!black,fill=ThesisGreen!15},
+  gap/.style={minimum width=.48cm,minimum height=.48cm,inner sep=0pt,
+    draw=none,fill=none,font=\ttfamily\bfseries},
+  row label/.style={anchor=east,font=\sffamily\scriptsize},
+  connector/.style={draw=black!35,line width=.45pt},
+  cigar/.style={minimum width=.48cm,minimum height=.40cm,inner sep=1pt,
+    draw=black!55,font=\ttfamily\scriptsize\bfseries},
+  cigar M/.style={cigar,fill=ThesisBlue!12},
+  cigar I/.style={cigar,fill=ThesisRed!16},
+  cigar D/.style={cigar,fill=ThesisGreen!16}
+]
+  % Orthogonal source-to-alignment mappings are drawn first so boxes remain crisp.
+  \foreach \i/\c in {0/0,1/1,2/2,3/4,4/5,5/6,6/7,7/8,8/10} {
+    \pgfmathsetmacro{\sx}{.28+.67*\i}
+    \pgfmathsetmacro{\ax}{.58*\c}
+    \draw[connector] (\sx,3.20) -- (\sx,2.67) -| (\ax,2.40);
+  }
+  \foreach \i/\c in {0/0,1/1,2/2,3/3,4/4,5/5,6/7,7/8,8/9,9/10} {
+    \pgfmathsetmacro{\sx}{.10+.63*\i}
+    \pgfmathsetmacro{\ax}{.58*\c}
+    \draw[connector] (\ax,.70) -- (\ax,.15) -| (\sx,-.10);
+  }
+
+  \node[row label] at (-.55,3.45) {target sequence};
+  \node[row label] at (-.55,2.15) {target alignment};
+  \node[row label] at (-.55,.95) {query alignment};
+  \node[anchor=east,font=\sffamily\scriptsize] at (-0.55,-0.35)
+    {query sequence};
+
+  \foreach \i/\b in {0/G,1/A,2/T,3/C,4/A,5/G,6/A,7/T,8/A} {
+    \pgfmathsetmacro{\x}{.28+.67*\i}
+    \node[nuc \b] at (\x,3.45) {\b};
+  }
+  \foreach \c/\b in {0/G,1/A,2/T,4/C,5/A,6/G,7/A,8/T,10/A}
+    \node[nuc \b] at ({.58*\c},2.15) {\b};
+  \foreach \c in {3,9}
+    \node[gap] at ({.58*\c},2.15) {-};
+
+  \foreach \c/\b in {0/C,1/A,2/T,3/T,4/C,5/A,7/A,8/T,9/C,10/A}
+    \node[nuc \b] at ({.58*\c},.95) {\b};
+  \node[gap] at ({.58*6},.95) {-};
+  \foreach \i/\b in {0/C,1/A,2/T,3/T,4/C,5/A,6/A,7/T,8/C,9/A} {
+    \pgfmathsetmacro{\x}{.10+.63*\i}
+    \node[nuc \b] at (\x,-.35) {\b};
+  }
+
+  \draw[black!50,line width=.6pt] (7.00,-.82) -- (7.00,3.78);
+  \node[font=\sffamily\bfseries] at (9.35,3.50) {CIGAR};
+  \foreach \i/\op/\kind in {0/3M/M,1/1I/I,2/2M/M,3/1D/D,4/2M/M,5/1I/I,6/1M/M}
+    \node[cigar \kind] at ({7.58+.59*\i},2.92) {\op};
+  \node[anchor=north west,align=left,text width=4.55cm,
+        font=\sffamily\scriptsize] at (7.35,2.48) {%
+    \textbf{M}: both alignments consume a base (match or mismatch).\\[2pt]
+    \textbf{I}: the query consumes a base opposite a target gap.\\[2pt]
+    \textbf{D}: the target consumes a base opposite a query gap.};
+\end{tikzpicture}
+\caption{Alignment of the target sequence \texttt{GATCAGATA} and query
+sequence \texttt{CATTCAATCA}. Orthogonal connectors map each ungapped
+sequence position to its aligned column; gaps are intentionally unboxed.}
+\label{fig:biology-alignment-example}
+\end{figure}
+
+\noindent There are 4 cases that can occur during alignments:
+\begin{enumerate}
+\item Insertion - a gap has been added to the first sequence
+\item Deletion - a gap has been added to the second sequence
+\item Mismatch - letters at a given index are different
+\item Match - letters at a given index are the same
+\end{enumerate}
+
+
+\section{Technical considerations}
+
+A typical workflow for sequence analysis includes $3$ data formats - FASTA, FASTQ, and SAM/BAM. Reference genome, stored in FASTA, is aligned with millions of reads in the FASTQ file and the result of alignment is saved as SAM/BAM file. The reason for the reference genome being in FASTA and reads in FASTQ is that we assume that the reference genome is correct, but reads produced by sequencers can contain various errors. Moreover, we're more likely to score alignments with high-quality bases higher than the ones with low-quality.
+
+\subsection{FASTA}
+
+FASTA is a text-based file format for storing nucleotide sequences. It is one of the most widely used formats in bioinformatics. The current standard specification is given by NCBI. Below is a description of the usually encountered version. \\
+
+\noindent It consists of a series of entries separated by a new line. Each entry starts with a single-line header. The header starts with \texttt{>} and contains various metadata about the following sequence, like the description of the sequence, library accession number, and submission date. After the header comes the sequence itself represented with standard IUB/IUPAC acid codes, split into lines of length usually not exceeding $80$ characters. Aside from A, C, T, G commonly encountered is code N, which means any of A/C/T/G. Lowercase letters are treated the same as uppercase. The usual extension is .fasta and .fa. An example FASTA file:
+
+%TODO: This verbatim with nice tikz diagram where on the left side we have text with line for "indentifier", "sequence" and on the left side we got text with lines to "HG_9357/2022" and "2022-03-01" with text "There's no standard for header, but usually metadata is separated by "|" or "/" characters"
+\begin{FastxFile}[fasta]
+(*@\FastxHeaderLine{>PartOfHumanGenome|HG_9357/2022|2022-03-01}@*)
+ACTTTGAGCTAGCATCGATTGGATCAGATGCAT
+ACTCATCGGCAGTCGCATCAGCTTGGACTACGT
+(*@\FastxHeaderLine{>PartOfMouseGenome|MG_5417/2019|2019-08-14}@*)
+ACTATAGGAGCAGANNNNNNNNCTAGAGACATC
+TCTGCGTNTNTTCCGGACGTACGTAGCATAGTC
+\end{FastxFile}
+
+\noindent The advantages of this format are simplicity and human readability. The downside is that it is not optimal in terms of size. To adhere to this issue, compression software is used, like gzip.
+
+
+\subsection{FASTQ}
+
+FASTQ is an extension of the FASTA format. It enhances FASTA by adding quality scores of sequences. It is a standard output format of sequencers. \\
+
+\noindent Each entry consists of $4$ lines. The first line starts with \texttt{@} and contains metadata about the sequence. The second line contains the sequence itself. The third line starts with \texttt{+} and may contain some additional metadata. The fourth line contains quality scores, represented by ASCII characters with codes from $33$ to $126$, one character per nucleotide. The file extension used is .fq and .fastq. Again, gzip can be used to reduce file size. An example FASTQ file:
+
+%TODO: This verbatim with nice tikz diagram where on the left side we have text (simialr to FASTA example) with line for "indentifier", "sequence", "quality scores" and "+ sign and identifier"
+\begin{FastxFile}[fastq]
+(*@\FastxHeaderLine{@HumanGenomeSequencerRead}@*)
+ACTACTAGACGG
+(*@\FastxSeparatorLine{+Genome20200301}@*)
+(*@\FastxQualityLine{*!]^#[$*@*!(}@*)
+\end{FastxFile}
+
+\noindent The quality score is usually a phread score, meaning $Q$ satisfies $Q = -10 \log_{10} p$, where $p$ is the probability of a corresponding nucleotide being incorrect. ASCII codes from $33$ to $126$ are mapped from $0$ to $93$.
+
+\Needspace{34\baselineskip}
+\subsection{CIGAR}
+
+CIGAR is an acronym for Concise Idiosyncratic Gapped Alignment Report and has been originally defined by the Exonerate alignment program. The CIGAR format is designed to contain the minimal information necessary for the reconstruction of an alignment. This format does not include nucleotides.
+\cite{cigar_nbis_explained}
+
+\begin{itemize}
+\setlength{\topsep}{.35\baselineskip}
+\setlength{\itemsep}{.12\baselineskip}
+\setlength{\parsep}{0pt}
+\item M - match or mismatch
+\item D - deletion
+\item I - insertion
+\item S - soft clipping. Can occur only at the beginning or at the end of the alignment. Indicates that nucleotides are clipped from the alignment.
+\item H - hard clipping. The same as soft clipping, except that the clipped part is not present in the SEQ field of the SAM file.
+\item N - skipped region. Used for representing introns (part of the gene that is non-coded) in the alignment.
+\item = - match
+\item X - mismatch
+\end{itemize}

@@ -1,60 +1,32 @@
-\clearpage
 \section{Selecting primary and secondary chains}
 \label{sec:chaining-primary-secondary}
 
 After chains are collected, we must note that several chains can naturally match the same part of a query in differents parts of the target.
 Sometimes there can be significant overlap between better chain and slightly worse one. For this reason minimap2 needs to classify chains 
 into two groups: primary chains and secondary chains and it reports all primary chains but limit reported secondary chains to some set runtime limit~\autocite{mmseqs2_issue_323}.
-Minimap considers chains from the highest score to the lowest:
-\begin{itemize}
-  \item Chains are classified either as \emph{primary} (best one) or \emph{secondary}
-  \item Specific chain becomes \emph{secondary} when there's existing \emph{primary} that covers enough of the same query interval 
-  \item Otherise, chain is classified as \emph{primary}
-\end{itemize}
-BioseqDB uses the same classification logic as minimap2. Below, in Algorithm~\ref{alg:chaining-primary-secondary}, I show how this classification is formally done:
-\begin{itemize}
-  \item $c$ is a chain (iterated by decreasing score)
-  \item \(I_c=[q_c^{\mathrm{start}},q_c^{\mathrm{end}})\) is the query interval of chain $c$ (start of first anchor and end of last anchor).
-  We will intersect these intervals to calcualte how many positions chain covers in the query.
-  \item \(s_c\) is chain score
-  \item The value \(u\) counts symbols (bases) of $c$ not covered by \emph{any} accepted primary chain.
-  \item Previously $p$ was specifically parent of an anchor. In this case it represents primary chain.
-  \item $\pi(c)$ is the parent chain of $c$ (I defined previously parents for anchors, but this is extended notation to represent parent of first anchor in chain)
-  \item We calculate (for current $c$ and all primary chains $p$) $\frac{|I_c\cap I_p|}{\min(|I_c|,|I_p|)}-\frac{\bigl|I_c\setminus\bigcup_{p\in P}I_p\bigr|}{\max(|I_c|,|I_p|)}$, where first part of the expression represents how 
-  much of the $c$ is already covered by $p$ and second part represents how much of original coverage we get. If this coverage factor is greater than overlap threshold $\lambda$, then we classify this chain $c$ as secondary.
-  By default \(\lambda=0.5\).
-  \item There's also technically length limit set to \(L=2^{31}-1\) by default to prevent overflows, but it's also configurable variable.
-\end{itemize}
+% Minimap considers chains from the highest score to the lowest:
+% \begin{itemize}
+%   \item Chains are classified either as \emph{primary} (best one) or \emph{secondary}
+%   \item Specific chain becomes \emph{secondary} when there's existing \emph{primary} that covers enough of the same query interval 
+%   \item Otherise, chain is classified as \emph{primary}
+% \end{itemize}
+% BioseqDB uses the same classification logic as minimap2. Below, in Algorithm~\ref{alg:chaining-primary-secondary}, I show how this classification is formally done:
+% \begin{itemize}
+%   \item $c$ is a chain (iterated by decreasing score)
+%   \item \(I_c=[q_c^{\mathrm{start}},q_c^{\mathrm{end}})\) is the query interval of chain $c$ (start of first anchor and end of last anchor).
+%   We will intersect these intervals to calcualte how many positions chain covers in the query.
+%   \item \(s_c\) is chain score
+%   \item The value \(u\) counts symbols (bases) of $c$ not covered by \emph{any} accepted primary chain.
+%   \item Previously $p$ was specifically parent of an anchor. In this case it represents primary chain.
+%   \item $\pi(c)$ is the parent chain of $c$ (I defined previously parents for anchors, but this is extended notation to represent parent of first anchor in chain)
+%   \item We calculate (for current $c$ and all primary chains $p$) $\frac{|I_c\cap I_p|}{\min(|I_c|,|I_p|)}-\frac{\bigl|I_c\setminus\bigcup_{p\in P}I_p\bigr|}{\max(|I_c|,|I_p|)}$, where first part of the expression represents how 
+%   much of the $c$ is already covered by $p$ and second part represents how much of original coverage we get. If this coverage factor is greater than overlap threshold $\lambda$, then we classify this chain $c$ as secondary.
+%   By default \(\lambda=0.5\).
+%   \item There's also technically length limit set to \(L=2^{31}-1\) by default to prevent overflows, but it's also configurable variable.
+% \end{itemize}
 
-The algorithm for classification was taken from minimap2 paper and its source code~\autocite{minimap2_paper}:
-\begin{algorithm}[H]
-\caption{Primary and secondary chain selection in minimap2}
-\label{alg:chaining-primary-secondary}
-\small
-\begin{algorithmic}[1]
-  \Require chains \(C\), query intervals \(I_c\), scores \(s_c\), limits \(\lambda,L\)
-  \Ensure ordered primary list \(P\) and parent \(\pi(c)\) for every chain
-  \State \(P\gets[\,]\)
-  \For{\(c\in C\) in decreasing order of \(s_c\)}
-    \State \(u\gets\bigl|I_c\setminus\bigcup_{p\in P}I_p\bigr|,\quad \pi(c)\gets c\)
-      \Comment{initially primary}
-    \For{\(p\in P\)} \Comment{in decreasing score order}
-      \State \(o\gets|I_c\cap I_p|\)
-      \State \(a\gets\min(|I_c|,|I_p|),\quad b\gets\max(|I_c|,|I_p|)\)
-      \If{\(o>0\land o/a-u/b>\lambda\land u\leq L\)}
-        \State \(\pi(c)\gets p\) \Comment{secondary alternative to \(p\)}
-        \State \textbf{break}
-      \EndIf
-    \EndFor
-    \If{\(\pi(c)=c\)}
-      \State append \(c\) to \(P\)
-    \EndIf
-  \EndFor
-\end{algorithmic}
-\end{algorithm}
-
-\info{Second classification}{
-  Similarily to minimap2, BioseqDB also calls the same calsification after base alignment is done (first classification is done after chaining).
-  This is done, because base alignment can provide better scores for chains, so we can then report primary chains first to the user (there's \path{bioseq.is_primary} to check if 
-  the chain was marked as primary - to differentiate between some hits with the same scores, but different coverage)
-}
+% \info{Second classification}{
+%   Similarily to minimap2, BioseqDB also calls the same calsification after base alignment is done (first classification is done after chaining).
+%   This is done, because base alignment can provide better scores for chains, so we can then report primary chains first to the user (there's \path{bioseq.is_primary} to check if 
+%   the chain was marked as primary - to differentiate between some hits with the same scores, but different coverage)
+% }

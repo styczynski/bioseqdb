@@ -151,18 +151,18 @@ reads the changed fields.
 This makes Postgres know that we already computed these values. The idea was created by analyzing how ParadeDB provides its search results\coderef{paradedb/pg_search/src/postgres/customscan/basescan/mod.rs}
 {ParadeDB current-result score}{exec_custom_scan}{1784}
 
-\begin{algorithm}[htbp]
-\caption{How to return tuple}
-\label{alg:scan-project-hit}
-\small
-\begin{enumerate}
-  \item Restore the original columns.
-  \item For every requested BioseqDB function like \path{score(seq)}, \path{target_start(seq)}, \path{cigar(seq)} and so on, write its field from this hit into the
-    corresponding typed value node.
-  \item Rebuild the evaluator, then evaluate the output expressions.
-  \item Return the resulting SQL row
-\end{enumerate}
-\end{algorithm}
+% \begin{algorithm}[htbp]
+% \caption{How to return tuple}
+% \label{alg:scan-project-hit}
+% \small
+% \begin{enumerate}
+%   \item Restore the original columns.
+%   \item For every requested BioseqDB function like \path{score(seq)}, \path{target_start(seq)}, \path{cigar(seq)} and so on, write its field from this hit into the
+%     corresponding typed value node.
+%   \item Rebuild the evaluator, then evaluate the output expressions.
+%   \item Return the resulting SQL row
+% \end{enumerate}
+% \end{algorithm}
 
 \subsection{Supporting joins}
 

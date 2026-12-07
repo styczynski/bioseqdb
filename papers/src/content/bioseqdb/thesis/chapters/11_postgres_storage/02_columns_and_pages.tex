@@ -193,162 +193,162 @@ Additionally there's hard limit on maximum size of $256MiB$ for a single value i
 The figure~\ref{fig:storage-write-path} shows 3 main stages: we save tuples first to accumulate enough of them, then serialize them to a buffer and when stripe's buffer eaches $1GB$ or the strip max row count, only then it's flushed.
 Algorithm~\ref{alg:storage-flush-stripe} presents pseudocode for that process as well.
 
-\begin{figure}[H]
-\centering
-\begin{tikzpicture}[x=1cm,y=1cm,font=\footnotesize]
-  \node[anchor=west,font=\bfseries] at (0,3.05)
-    {Write path: row, then group, then stripe};
-  \node[draw=black!45,fill=storageBlue!6,minimum width=3.55cm,
-    minimum height=2.42cm,inner sep=0pt,anchor=north west]
-    (stage1) at (0,2.70) {};
-  \node[anchor=north,align=center,font=\bfseries,text=storageBlue]
-    at (1.78,2.55) {1. Current group};
-  \node[anchor=north,font=\scriptsize,text=black!60] at (1.78,2.22) {RAM};
-  \node[storage cell,minimum width=.62cm,inner sep=1pt,fill=storageBlue!15]
-    at (0.68,1.45) {id};
-  \node[storage cell,minimum width=.70cm,inner sep=1pt,fill=storageOrange!15]
-    at (1.78,1.45) {sid};
-  \node[storage cell,minimum width=.62cm,inner sep=1pt,fill=storageGreen!15]
-    at (2.88,1.45) {loc};
-  \node[align=center,font=\scriptsize] at (1.78,0.72)
-    {one INSERT writes\\one slot in every column};
-  \draw[storage arrow] (3.70,1.45)--(4.35,1.45);
-  \node[align=center,font=\scriptsize] at (4.02,1.95) {group\\full};
-  \node[draw=black!45,fill=storageOrange!6,minimum width=3.70cm,
-    minimum height=2.42cm,inner sep=0pt,anchor=north west]
-    (stage2) at (4.50,2.70) {};
-  \node[anchor=north,align=center,font=\bfseries,text=storageOrange]
-    at (6.35,2.55) {2. Stripe buffers};
-  \node[anchor=north,font=\scriptsize,text=black!60] at (6.35,2.22) {still RAM};
-  \foreach \x/\fill/\lab in {
-    5.45/storageBlue!15/id,
-    6.50/storageOrange!15/sid,
-    7.55/storageGreen!15/loc} {
-    \node[storage cell,minimum width=.72cm,minimum height=.42cm,
-      inner sep=1pt,fill=\fill] at (\x,1.68) {\scriptsize\lab};
-    \node[storage cell,minimum width=.72cm,minimum height=.42cm,
-      inner sep=1pt,fill=\fill] at (\x,1.12) {};
-  }
-  \node[font=\scriptsize,anchor=west] at (4.62,1.68) {g0};
-  \node[font=\scriptsize,anchor=west] at (4.62,1.12) {g1};
-  \node[align=center,font=\scriptsize] at (6.35,0.62)
-    {pack each column,\\then compress};
-  \draw[storage arrow] (8.35,1.45)--(9.00,1.45);
-  \node[align=center,font=\scriptsize] at (8.68,2.05)
-    {$S$ rows,\\$1$\,GB,\\or close};
-  \node[draw=black!45,fill=storageGreen!6,minimum width=3.20cm,
-    minimum height=2.42cm,inner sep=0pt,anchor=north west]
-    (stage3) at (9.15,2.70) {};
-  \node[anchor=north,align=center,font=\bfseries,text=storageGreen]
-    at (10.75,2.55) {3. Flush};
-  \node[anchor=north,font=\scriptsize,text=black!60] at (10.75,2.22) {disk};
-  \node[draw=black!50,fill=white,minimum width=1.55cm,minimum height=.42cm,
-    inner sep=0pt] at (10.20,1.68) {};
-  \node[draw=black!50,fill=white,minimum width=1.55cm,minimum height=.42cm,
-    inner sep=0pt] at (10.20,1.18) {};
-  \node[font=\scriptsize] at (10.20,1.68) {pages};
-  \node[font=\scriptsize] at (10.20,1.18) {catalogs};
-  \node[align=center,font=\scriptsize] at (10.75,0.62)
-    {all groups of\\this stripe};
-\end{tikzpicture}
-\caption{How we pack chunks groups into stripe buffers, then to flush them if necessary.}
-\label{fig:storage-write-path}
-\end{figure}
+% \begin{figure}[H]
+% \centering
+% \begin{tikzpicture}[x=1cm,y=1cm,font=\footnotesize]
+%   \node[anchor=west,font=\bfseries] at (0,3.05)
+%     {Write path: row, then group, then stripe};
+%   \node[draw=black!45,fill=storageBlue!6,minimum width=3.55cm,
+%     minimum height=2.42cm,inner sep=0pt,anchor=north west]
+%     (stage1) at (0,2.70) {};
+%   \node[anchor=north,align=center,font=\bfseries,text=storageBlue]
+%     at (1.78,2.55) {1. Current group};
+%   \node[anchor=north,font=\scriptsize,text=black!60] at (1.78,2.22) {RAM};
+%   \node[storage cell,minimum width=.62cm,inner sep=1pt,fill=storageBlue!15]
+%     at (0.68,1.45) {id};
+%   \node[storage cell,minimum width=.70cm,inner sep=1pt,fill=storageOrange!15]
+%     at (1.78,1.45) {sid};
+%   \node[storage cell,minimum width=.62cm,inner sep=1pt,fill=storageGreen!15]
+%     at (2.88,1.45) {loc};
+%   \node[align=center,font=\scriptsize] at (1.78,0.72)
+%     {one INSERT writes\\one slot in every column};
+%   \draw[storage arrow] (3.70,1.45)--(4.35,1.45);
+%   \node[align=center,font=\scriptsize] at (4.02,1.95) {group\\full};
+%   \node[draw=black!45,fill=storageOrange!6,minimum width=3.70cm,
+%     minimum height=2.42cm,inner sep=0pt,anchor=north west]
+%     (stage2) at (4.50,2.70) {};
+%   \node[anchor=north,align=center,font=\bfseries,text=storageOrange]
+%     at (6.35,2.55) {2. Stripe buffers};
+%   \node[anchor=north,font=\scriptsize,text=black!60] at (6.35,2.22) {still RAM};
+%   \foreach \x/\fill/\lab in {
+%     5.45/storageBlue!15/id,
+%     6.50/storageOrange!15/sid,
+%     7.55/storageGreen!15/loc} {
+%     \node[storage cell,minimum width=.72cm,minimum height=.42cm,
+%       inner sep=1pt,fill=\fill] at (\x,1.68) {\scriptsize\lab};
+%     \node[storage cell,minimum width=.72cm,minimum height=.42cm,
+%       inner sep=1pt,fill=\fill] at (\x,1.12) {};
+%   }
+%   \node[font=\scriptsize,anchor=west] at (4.62,1.68) {g0};
+%   \node[font=\scriptsize,anchor=west] at (4.62,1.12) {g1};
+%   \node[align=center,font=\scriptsize] at (6.35,0.62)
+%     {pack each column,\\then compress};
+%   \draw[storage arrow] (8.35,1.45)--(9.00,1.45);
+%   \node[align=center,font=\scriptsize] at (8.68,2.05)
+%     {$S$ rows,\\$1$\,GB,\\or close};
+%   \node[draw=black!45,fill=storageGreen!6,minimum width=3.20cm,
+%     minimum height=2.42cm,inner sep=0pt,anchor=north west]
+%     (stage3) at (9.15,2.70) {};
+%   \node[anchor=north,align=center,font=\bfseries,text=storageGreen]
+%     at (10.75,2.55) {3. Flush};
+%   \node[anchor=north,font=\scriptsize,text=black!60] at (10.75,2.22) {disk};
+%   \node[draw=black!50,fill=white,minimum width=1.55cm,minimum height=.42cm,
+%     inner sep=0pt] at (10.20,1.68) {};
+%   \node[draw=black!50,fill=white,minimum width=1.55cm,minimum height=.42cm,
+%     inner sep=0pt] at (10.20,1.18) {};
+%   \node[font=\scriptsize] at (10.20,1.68) {pages};
+%   \node[font=\scriptsize] at (10.20,1.18) {catalogs};
+%   \node[align=center,font=\scriptsize] at (10.75,0.62)
+%     {all groups of\\this stripe};
+% \end{tikzpicture}
+% \caption{How we pack chunks groups into stripe buffers, then to flush them if necessary.}
+% \label{fig:storage-write-path}
+% \end{figure}
 
-\begingroup
-\captionsetup{type=algorithm}
-\captionof{algorithm}{Appending rows}
-\label{alg:storage-flush-stripe}
-\small
-\begin{algorithmic}[1]
-  \Require columns $C$, group limit $G$ (default $10{,}000$), stripe limit $S$
-    (default $150{,}000$), comparators $\mathrm{Compare}_c$ (possibly
-    $\mathrm{NULL}$)
-  \State $G_{\max}\gets\lceil S/G\rceil$
-  \State $s\gets\mathrm{NULL}$ \Comment{open stripe, or none}
-  \Statex
-  \Procedure{AllocateNewStripe}{}
-    \State $s.n\gets 0$ \Comment{rows already in this stripe}
-    \State $s.P\gets 0^{|C|\times G}$
-      \Comment{presence bits of the current group}
-    \State $s.B\gets\varepsilon^{|C|}$
-      \Comment{serialized present values of the current group}
-    \State $s.K\gets\{\min:\bot,\max:\bot,\mathit{cnt}:0\}^{|C|\times G_{\max}}$
-      \Comment{skip min, max, and slot count of every column chunk}
-    \State $s.\mathrm{chunk}\gets\{P:\varepsilon,V:\varepsilon\}^{|C|\times G_{\max}}$
-      \Comment{packed streams of every serialized group}
-    \State $s.N\gets 0^{G_{\max}}$
-      \Comment{row count of each serialized group}
-    \State \Return $s$
-  \EndProcedure
-  \Statex
-  \Procedure{WriteRow}{$v$}
-    \If{$\mathrm{IsOpen}(s)\land\exists c\in C:\mathrm{Size}(s.B_c\Vert v_c)>1\,\mathrm{GB}$}
-      \State \Call{FlushStripe}{$s$}
-    \EndIf
-    \If{$\neg\mathrm{IsOpen}(s)$}
-      \State $s\gets\Call{AllocateNewStripe}{}$
-    \EndIf
-    \State $g\gets\lfloor s.n/G\rfloor$,\quad $r\gets s.n\bmod G$
-    \ForAll{$c\in C$}
-      \If{$\mathrm{IsNull}(v_c)$}
-        \State $s.P_{c,r}\gets 0$
-      \Else
-        \If{$\mathrm{Align}(v_c)\ge 256\,\mathrm{MiB}$}
-          \State \textbf{error}
-        \EndIf
-        \State $s.P_{c,r}\gets 1$
-        \State $s.B_c\gets s.B_c\Vert\mathrm{Serialize}(v_c)$
-        \If{$\mathrm{Compare}_c\neq\mathrm{NULL}$}
-          \State $s.K_{c,g}.\min\gets\min_{\mathrm{Compare}_c}(s.K_{c,g}.\min,v_c)$
-          \State $s.K_{c,g}.\max\gets\max_{\mathrm{Compare}_c}(s.K_{c,g}.\max,v_c)$
-            \Comment{$\bot$ is the identity}
-        \EndIf
-      \EndIf
-      \State $s.K_{c,g}.\mathit{cnt}\gets s.K_{c,g}.\mathit{cnt}+1$
-    \EndFor
-    \If{$r=G-1$}
-      \State \Call{SerializeGroup}{$s$, $g$, $G$}
-    \EndIf
-    \State $s.n\gets s.n+1$
-    \If{$s.n\ge S$}
-      \State \Call{FlushStripe}{$s$}
-    \EndIf
-  \EndProcedure
-  \Statex
-  \Procedure{SerializeGroup}{$s$, $g$, $k$}
-    \State $s.N_g\gets k$
-    \ForAll{$c\in C$}
-      \State $s.\mathrm{chunk}_{c,g}.P\gets
-        \mathrm{PackBits}(\langle s.P_{c,r}\rangle_{r=0}^{k-1})$
-    \EndFor
-    \ForAll{$c\in C$}
-      \State $s.\mathrm{chunk}_{c,g}.V\gets\mathrm{Compress}(s.B_c)$
-        \Comment{identity if incompressible}
-      \State $s.B_c\gets\varepsilon$
-    \EndFor
-  \EndProcedure
-  \Statex
-  \Procedure{FlushStripe}{$s$}
-    \State $k\gets s.n\bmod G$
-    \If{$k>0$}
-      \State \Call{SerializeGroup}{$s$, $\lfloor s.n/G\rfloor$, $k$}
-    \EndIf
-    \State $m\gets\lceil s.n/G\rceil$
-    \ForAll{$c\in C$}
-      \State $\mathrm{Write}(\langle s.\mathrm{chunk}_{c,g}.P\rangle_{g=0}^{m-1})$
-      \State $\mathrm{Write}(\langle s.\mathrm{chunk}_{c,g}.V\rangle_{g=0}^{m-1})$
-    \EndFor
-    \State \Call{WriteCatalog}{$s$}
-    \State $s\gets\mathrm{NULL}$
-  \EndProcedure
-  \Statex
-  \Procedure{WriteCatalog}{$s$}
-    \State $\mathrm{Write}(\langle s.N, s.K, 0^{s.n} \rangle)$
-      \Comment{Saves row count for group, aggegate stats and deletion mask}
-  \EndProcedure
-\end{algorithmic}
-\endgroup
+% \begingroup
+% \captionsetup{type=algorithm}
+% \captionof{algorithm}{Appending rows}
+% \label{alg:storage-flush-stripe}
+% \small
+% \begin{algorithmic}[1]
+%   \Require columns $C$, group limit $G$ (default $10{,}000$), stripe limit $S$
+%     (default $150{,}000$), comparators $\mathrm{Compare}_c$ (possibly
+%     $\mathrm{NULL}$)
+%   \State $G_{\max}\gets\lceil S/G\rceil$
+%   \State $s\gets\mathrm{NULL}$ \Comment{open stripe, or none}
+%   \Statex
+%   \Procedure{AllocateNewStripe}{}
+%     \State $s.n\gets 0$ \Comment{rows already in this stripe}
+%     \State $s.P\gets 0^{|C|\times G}$
+%       \Comment{presence bits of the current group}
+%     \State $s.B\gets\varepsilon^{|C|}$
+%       \Comment{serialized present values of the current group}
+%     \State $s.K\gets\{\min:\bot,\max:\bot,\mathit{cnt}:0\}^{|C|\times G_{\max}}$
+%       \Comment{skip min, max, and slot count of every column chunk}
+%     \State $s.\mathrm{chunk}\gets\{P:\varepsilon,V:\varepsilon\}^{|C|\times G_{\max}}$
+%       \Comment{packed streams of every serialized group}
+%     \State $s.N\gets 0^{G_{\max}}$
+%       \Comment{row count of each serialized group}
+%     \State \Return $s$
+%   \EndProcedure
+%   \Statex
+%   \Procedure{WriteRow}{$v$}
+%     \If{$\mathrm{IsOpen}(s)\land\exists c\in C:\mathrm{Size}(s.B_c\Vert v_c)>1\,\mathrm{GB}$}
+%       \State \Call{FlushStripe}{$s$}
+%     \EndIf
+%     \If{$\neg\mathrm{IsOpen}(s)$}
+%       \State $s\gets\Call{AllocateNewStripe}{}$
+%     \EndIf
+%     \State $g\gets\lfloor s.n/G\rfloor$,\quad $r\gets s.n\bmod G$
+%     \ForAll{$c\in C$}
+%       \If{$\mathrm{IsNull}(v_c)$}
+%         \State $s.P_{c,r}\gets 0$
+%       \Else
+%         \If{$\mathrm{Align}(v_c)\ge 256\,\mathrm{MiB}$}
+%           \State \textbf{error}
+%         \EndIf
+%         \State $s.P_{c,r}\gets 1$
+%         \State $s.B_c\gets s.B_c\Vert\mathrm{Serialize}(v_c)$
+%         \If{$\mathrm{Compare}_c\neq\mathrm{NULL}$}
+%           \State $s.K_{c,g}.\min\gets\min_{\mathrm{Compare}_c}(s.K_{c,g}.\min,v_c)$
+%           \State $s.K_{c,g}.\max\gets\max_{\mathrm{Compare}_c}(s.K_{c,g}.\max,v_c)$
+%             \Comment{$\bot$ is the identity}
+%         \EndIf
+%       \EndIf
+%       \State $s.K_{c,g}.\mathit{cnt}\gets s.K_{c,g}.\mathit{cnt}+1$
+%     \EndFor
+%     \If{$r=G-1$}
+%       \State \Call{SerializeGroup}{$s$, $g$, $G$}
+%     \EndIf
+%     \State $s.n\gets s.n+1$
+%     \If{$s.n\ge S$}
+%       \State \Call{FlushStripe}{$s$}
+%     \EndIf
+%   \EndProcedure
+%   \Statex
+%   \Procedure{SerializeGroup}{$s$, $g$, $k$}
+%     \State $s.N_g\gets k$
+%     \ForAll{$c\in C$}
+%       \State $s.\mathrm{chunk}_{c,g}.P\gets
+%         \mathrm{PackBits}(\langle s.P_{c,r}\rangle_{r=0}^{k-1})$
+%     \EndFor
+%     \ForAll{$c\in C$}
+%       \State $s.\mathrm{chunk}_{c,g}.V\gets\mathrm{Compress}(s.B_c)$
+%         \Comment{identity if incompressible}
+%       \State $s.B_c\gets\varepsilon$
+%     \EndFor
+%   \EndProcedure
+%   \Statex
+%   \Procedure{FlushStripe}{$s$}
+%     \State $k\gets s.n\bmod G$
+%     \If{$k>0$}
+%       \State \Call{SerializeGroup}{$s$, $\lfloor s.n/G\rfloor$, $k$}
+%     \EndIf
+%     \State $m\gets\lceil s.n/G\rceil$
+%     \ForAll{$c\in C$}
+%       \State $\mathrm{Write}(\langle s.\mathrm{chunk}_{c,g}.P\rangle_{g=0}^{m-1})$
+%       \State $\mathrm{Write}(\langle s.\mathrm{chunk}_{c,g}.V\rangle_{g=0}^{m-1})$
+%     \EndFor
+%     \State \Call{WriteCatalog}{$s$}
+%     \State $s\gets\mathrm{NULL}$
+%   \EndProcedure
+%   \Statex
+%   \Procedure{WriteCatalog}{$s$}
+%     \State $\mathrm{Write}(\langle s.N, s.K, 0^{s.n} \rangle)$
+%       \Comment{Saves row count for group, aggegate stats and deletion mask}
+%   \EndProcedure
+% \end{algorithmic}
+% \endgroup
 
 In's important that closing the writer also flushes any leftover stripe, so all in-memory buffers are saved to disk when transaction is committed.
 
@@ -385,44 +385,44 @@ In BioseqDB it's unnecessary to read all chunks all the time. The two optimisati
 Figure~\ref{fig:column-store-layout} shows both optimisations. Group that satisfies both of these conditions still needs to apply filters to each row individually, but I save time but not touching groups that are not revelant to the search.
 The figure assumes query \texttt{SELECT id FROM table WHERE sample\_id BETWEEN 500 AND 600} is executed.
 
-\begin{figure}[H]
-\centering
-\begin{tikzpicture}[x=1cm,y=1cm,font=\footnotesize]
-  \node[anchor=west,font=\bfseries] at (0,4.45)
-    {One stripe: three chunk groups and three columns};
-  \node at (3.3,3.85) {\texttt{id}};
-  \node at (6.15,3.85) {\texttt{sample\_id}};
-  \node at (9.0,3.85) {\texttt{seq}};
-  \foreach \y/\g in {3.05/0,1.95/1,.85/2} {
-    \node[anchor=east] at (1.7,\y) {group \g};
-    \foreach \x in {1.9,4.75,7.6}
-      \draw[draw=black!45,fill=black!5] (\x,\y-.4)
-        rectangle +(2.65,.8);
-  }
-  \draw[storageBlue,fill=storageBlue!15] (1.9,1.55) rectangle (4.55,2.35);
-  \draw[storageBlue,fill=storageBlue!15] (4.75,1.55) rectangle (7.4,2.35);
-  \node at (3.23,1.95) {read identifiers};
-  \node at (6.08,1.95) {bounds $[450,700]$};
-  \node at (6.08,3.05) {bounds $[1,100]$};
-  \node at (6.08,.85) {bounds $[800,950]$};
-  \foreach \y in {3.05,.85} {
-    \draw[storageOrange,line width=1.1pt] (2.05,\y-.28)--(4.4,\y+.28);
-    \draw[storageOrange,line width=1.1pt] (2.05,\y+.28)--(4.4,\y-.28);
-    \node[anchor=west,text=storageOrange] at (10.55,\y) {skip group};
-  }
-  \node[align=center,text=black!65] at (8.93,1.95) {locator stream\\not requested};
-  \node[anchor=west,text=storageBlue,align=left] at (10.55,1.95)
-    {read group;\\test its rows};
-  \draw[decorate,decoration={brace,mirror,amplitude=4pt},black!60]
-    (7.6,.22)--(10.25,.22);
-  \node[align=center] at (8.93,-.37) {no sequence\\fragment reads};
-\end{tikzpicture}
-\caption{Column selection and group pruning for a simple query \texttt{SELECT id FROM table WHERE sample\_id BETWEEN 500 AND 600}.
-Blue cells are read, orange crosses mark groups whose aggregates exclude all the rows. Unrequested sequence locators are unread,
-because they were not specified in the \texttt{SELECT} clause.
-In the drawing I only illustrate the idea of reading rows, not their actual layout in storage.}
-\label{fig:column-store-layout}
-\end{figure}
+% \begin{figure}[H]
+% \centering
+% \begin{tikzpicture}[x=1cm,y=1cm,font=\footnotesize]
+%   \node[anchor=west,font=\bfseries] at (0,4.45)
+%     {One stripe: three chunk groups and three columns};
+%   \node at (3.3,3.85) {\texttt{id}};
+%   \node at (6.15,3.85) {\texttt{sample\_id}};
+%   \node at (9.0,3.85) {\texttt{seq}};
+%   \foreach \y/\g in {3.05/0,1.95/1,.85/2} {
+%     \node[anchor=east] at (1.7,\y) {group \g};
+%     \foreach \x in {1.9,4.75,7.6}
+%       \draw[draw=black!45,fill=black!5] (\x,\y-.4)
+%         rectangle +(2.65,.8);
+%   }
+%   \draw[storageBlue,fill=storageBlue!15] (1.9,1.55) rectangle (4.55,2.35);
+%   \draw[storageBlue,fill=storageBlue!15] (4.75,1.55) rectangle (7.4,2.35);
+%   \node at (3.23,1.95) {read identifiers};
+%   \node at (6.08,1.95) {bounds $[450,700]$};
+%   \node at (6.08,3.05) {bounds $[1,100]$};
+%   \node at (6.08,.85) {bounds $[800,950]$};
+%   \foreach \y in {3.05,.85} {
+%     \draw[storageOrange,line width=1.1pt] (2.05,\y-.28)--(4.4,\y+.28);
+%     \draw[storageOrange,line width=1.1pt] (2.05,\y+.28)--(4.4,\y-.28);
+%     \node[anchor=west,text=storageOrange] at (10.55,\y) {skip group};
+%   }
+%   \node[align=center,text=black!65] at (8.93,1.95) {locator stream\\not requested};
+%   \node[anchor=west,text=storageBlue,align=left] at (10.55,1.95)
+%     {read group;\\test its rows};
+%   \draw[decorate,decoration={brace,mirror,amplitude=4pt},black!60]
+%     (7.6,.22)--(10.25,.22);
+%   \node[align=center] at (8.93,-.37) {no sequence\\fragment reads};
+% \end{tikzpicture}
+% \caption{Column selection and group pruning for a simple query \texttt{SELECT id FROM table WHERE sample\_id BETWEEN 500 AND 600}.
+% Blue cells are read, orange crosses mark groups whose aggregates exclude all the rows. Unrequested sequence locators are unread,
+% because they were not specified in the \texttt{SELECT} clause.
+% In the drawing I only illustrate the idea of reading rows, not their actual layout in storage.}
+% \label{fig:column-store-layout}
+% \end{figure}
 
 \info{Prunning for sequence columns}{
   Sequence columns with locators are excluded for min/max pruning, but it's possible to implement that feature theoretically. 
@@ -435,30 +435,30 @@ In the drawing I only illustrate the idea of reading rows, not their actual layo
 Figure~\ref{fig:storage-column-streams} shows in detail how presence bitmap is computed.
 If the NULLs are very frequent, I will save the space by not storing them.
 
-\begin{figure}[H]
-\centering
-\begin{tikzpicture}[x=1cm,y=1cm,font=\footnotesize]
-  \node[anchor=east] at (2.1,3.15) {row position};
-  \node[anchor=east] at (2.1,2.35) {column value};
-  \node[anchor=east] at (2.1,1.55) {presence bit};
-  \foreach \i/\v/\b in {0/12/1,1/NULL/0,2/17/1,3/17/1,4/NULL/0,5/21/1} {
-    \node at (2.75+1.35*\i,3.15) {\i};
-    \node[storage cell,minimum width=1.2cm,fill=black!4]
-      at (2.75+1.35*\i,2.35) {\v};
-    \node[storage cell,minimum width=1.2cm,fill=storageBlue!12]
-      at (2.75+1.35*\i,1.55) {\b};
-  }
-  \node[anchor=east] at (2.1,.25) {value buffer};
-  \foreach \i/\v in {0/12,1/17,2/17,3/21}
-    \node[storage cell,minimum width=1.2cm,fill=storageGreen!13]
-      at (2.75+1.35*\i,.25) {\v};
-  \draw[storage arrow] (8.0,.25)--(9.0,.25);
-  \node[storage cell,fill=storageOrange!12,minimum width=2.25cm]
-    at (10.25,.25) {compress values};
-\end{tikzpicture}
-\caption{Presence bitmap is useful to enable better NULL compression}
-\label{fig:storage-column-streams}
-\end{figure}
+% \begin{figure}[H]
+% \centering
+% \begin{tikzpicture}[x=1cm,y=1cm,font=\footnotesize]
+%   \node[anchor=east] at (2.1,3.15) {row position};
+%   \node[anchor=east] at (2.1,2.35) {column value};
+%   \node[anchor=east] at (2.1,1.55) {presence bit};
+%   \foreach \i/\v/\b in {0/12/1,1/NULL/0,2/17/1,3/17/1,4/NULL/0,5/21/1} {
+%     \node at (2.75+1.35*\i,3.15) {\i};
+%     \node[storage cell,minimum width=1.2cm,fill=black!4]
+%       at (2.75+1.35*\i,2.35) {\v};
+%     \node[storage cell,minimum width=1.2cm,fill=storageBlue!12]
+%       at (2.75+1.35*\i,1.55) {\b};
+%   }
+%   \node[anchor=east] at (2.1,.25) {value buffer};
+%   \foreach \i/\v in {0/12,1/17,2/17,3/21}
+%     \node[storage cell,minimum width=1.2cm,fill=storageGreen!13]
+%       at (2.75+1.35*\i,.25) {\v};
+%   \draw[storage arrow] (8.0,.25)--(9.0,.25);
+%   \node[storage cell,fill=storageOrange!12,minimum width=2.25cm]
+%     at (10.25,.25) {compress values};
+% \end{tikzpicture}
+% \caption{Presence bitmap is useful to enable better NULL compression}
+% \label{fig:storage-column-streams}
+% \end{figure}
 
 The Hydra code that BioseqDB columnar TAM was based on supported PGLZ, LZ4, or Zstandard, depending on the
 build and table options. In BioseqDB all compression is disabled by default as I would like to benchmark in the future best (and more modern) compression algorithms decicated for example to sequence storage.
@@ -476,57 +476,57 @@ After stripe is serialized and flushed it needs to be written to disk - function
 
 Catalog is represented by four relations inside the BioseqDB:
 
-\begin{minipage}{\linewidth}
-\begin{lstlisting}[style=bioseq-storage-sql,caption={Metadata catalogs for flushed stripes.},label={lst:storage-metadata-catalogs}]
-CREATE TABLE bioseq_internal.stripe (
-  storage_id bigint,
-  stripe_num bigint,
-  file_offset bigint,
-  data_length bigint,
-  column_count integer,
-  chunk_row_count integer,
-  row_count bigint,
-  chunk_group_count integer,
-  first_row_number bigint
-);
+% \begin{minipage}{\linewidth}
+% \begin{lstlisting}[style=bioseq-storage-sql,caption={Metadata catalogs for flushed stripes.},label={lst:storage-metadata-catalogs}]
+% CREATE TABLE bioseq_internal.stripe (
+%   storage_id bigint,
+%   stripe_num bigint,
+%   file_offset bigint,
+%   data_length bigint,
+%   column_count integer,
+%   chunk_row_count integer,
+%   row_count bigint,
+%   chunk_group_count integer,
+%   first_row_number bigint
+% );
 
-CREATE TABLE bioseq_internal.chunk_group (
-  storage_id bigint,
-  stripe_num bigint,
-  chunk_group_num integer,
-  row_count bigint,
-  deleted_rows bigint
-);
+% CREATE TABLE bioseq_internal.chunk_group (
+%   storage_id bigint,
+%   stripe_num bigint,
+%   chunk_group_num integer,
+%   row_count bigint,
+%   deleted_rows bigint
+% );
 
-CREATE TABLE bioseq_internal.chunk (
-  storage_id bigint,
-  stripe_num bigint,
-  attr_num integer,
-  chunk_group_num integer,
-  minimum_value bytea,
-  maximum_value bytea,
-  value_stream_offset bigint,
-  value_stream_length bigint,
-  exists_stream_offset bigint,
-  exists_stream_length bigint,
-  value_compression_type integer,
-  value_compression_level integer,
-  value_decompressed_length bigint,
-  value_count bigint
-);
+% CREATE TABLE bioseq_internal.chunk (
+%   storage_id bigint,
+%   stripe_num bigint,
+%   attr_num integer,
+%   chunk_group_num integer,
+%   minimum_value bytea,
+%   maximum_value bytea,
+%   value_stream_offset bigint,
+%   value_stream_length bigint,
+%   exists_stream_offset bigint,
+%   exists_stream_length bigint,
+%   value_compression_type integer,
+%   value_compression_level integer,
+%   value_decompressed_length bigint,
+%   value_count bigint
+% );
 
-CREATE TABLE bioseq_internal.row_mask (
-  id bigint,
-  storage_id bigint,
-  stripe_id bigint,
-  chunk_id integer,
-  start_row_number bigint,
-  end_row_number bigint,
-  deleted_rows integer,
-  mask bytea
-);
-\end{lstlisting}
-\end{minipage}
+% CREATE TABLE bioseq_internal.row_mask (
+%   id bigint,
+%   storage_id bigint,
+%   stripe_id bigint,
+%   chunk_id integer,
+%   start_row_number bigint,
+%   end_row_number bigint,
+%   deleted_rows integer,
+%   mask bytea
+% );
+% \end{lstlisting}
+% \end{minipage}
 
 When writing stripe data I need to take care about page boundaries.
 Let $\mathrm{BLCKSZ}$ be the PostgreSQL page size in bytes (this is compile-time constant provided by Postgres), $H$ the
@@ -539,39 +539,39 @@ If $x\geq0$ is the total offset of the $x$-th byte, then page coordinates are de
 \]
 BioseqDB will write multiple pages for each stripe, so I need to take additional care about buffers going through multiple page boundaries as seen on figure~\ref{fig:storage-pages}.
 
-\begin{figure}[htbp]
-\centering
-\begin{tikzpicture}[x=1cm,y=1cm,font=\footnotesize]
-  \node[anchor=west,font=\bfseries] at (0,4.05)
-    {Toy pages: 2 header bytes and 10 payload bytes};
-  \node[anchor=east] at (1.45,2.85) {logical bytes};
-  \draw[draw=black!50,fill=black!5] (1.75,2.5) rectangle (11.75,3.2);
-  \draw[storageBlue,fill=storageBlue!20] (5.75,2.5) rectangle (9.25,3.2);
-  \foreach \x/\v in {1.75/0,5.75/8,6.75/10,9.25/15,11.75/20}
-    \node[above=2pt] at (\x,3.2) {$\v$};
-  \node at (7.5,2.85) {next buffer fragment $[8,15)$ coming from $\mathrm{Write}(\langle s.\mathrm{chunk}_{c,g}.P\rangle_{g=0}^{m-1}$};
-  \node[anchor=east] at (1.45,1.15) {stored pages};
-  \draw[fill=black!20,draw=black!60] (1.75,.8) rectangle (2.55,1.5);
-  \draw[fill=black!5,draw=black!60] (2.55,.8) rectangle (6.55,1.5);
-  \draw[storageBlue,fill=storageBlue!20] (5.75,.8) rectangle (6.55,1.5);
-  \draw[fill=black!20,draw=black!60] (7.0,.8) rectangle (7.8,1.5);
-  \draw[fill=black!5,draw=black!60] (7.8,.8) rectangle (11.8,1.5);
-  \draw[storageBlue,fill=storageBlue!20] (7.8,.8) rectangle (9.8,1.5);
-  \node at (2.15,1.15) {H};
-  \node at (7.4,1.15) {H};
-  \node at (6.15,1.15) {2};
-  \node at (8.8,1.15) {5 bytes};
-  \node at (4.15,.35) {block 2};
-  \node at (9.4,.35) {block 3};
-  \draw[storage arrow,storageBlue] (6.25,2.45)--(6.15,1.55);
-  \draw[storage arrow,storageBlue] (8.0,2.45)--(8.8,1.55);
-  \node[anchor=west,text=black!65] at (1.75,-.3)
-    {Copy two bytes, skip the next page header, then copy five bytes.};
-\end{tikzpicture}
-\caption{I use logical offsets $\operatorname{block}(x)$ and $\operatorname{position}(x)$ to hide page boundaries. Diagram shows that we want to write some fragment
-of in-memory buffer $[8,15)$ to the disk, but it needs to be split across multiple pages. In reality the dimensions are larger than just 20 bytes, but it illustrates the idea.}
-\label{fig:storage-pages}
-\end{figure}
+% \begin{figure}[htbp]
+% \centering
+% \begin{tikzpicture}[x=1cm,y=1cm,font=\footnotesize]
+%   \node[anchor=west,font=\bfseries] at (0,4.05)
+%     {Toy pages: 2 header bytes and 10 payload bytes};
+%   \node[anchor=east] at (1.45,2.85) {logical bytes};
+%   \draw[draw=black!50,fill=black!5] (1.75,2.5) rectangle (11.75,3.2);
+%   \draw[storageBlue,fill=storageBlue!20] (5.75,2.5) rectangle (9.25,3.2);
+%   \foreach \x/\v in {1.75/0,5.75/8,6.75/10,9.25/15,11.75/20}
+%     \node[above=2pt] at (\x,3.2) {$\v$};
+%   \node at (7.5,2.85) {next buffer fragment $[8,15)$ coming from $\mathrm{Write}(\langle s.\mathrm{chunk}_{c,g}.P\rangle_{g=0}^{m-1}$};
+%   \node[anchor=east] at (1.45,1.15) {stored pages};
+%   \draw[fill=black!20,draw=black!60] (1.75,.8) rectangle (2.55,1.5);
+%   \draw[fill=black!5,draw=black!60] (2.55,.8) rectangle (6.55,1.5);
+%   \draw[storageBlue,fill=storageBlue!20] (5.75,.8) rectangle (6.55,1.5);
+%   \draw[fill=black!20,draw=black!60] (7.0,.8) rectangle (7.8,1.5);
+%   \draw[fill=black!5,draw=black!60] (7.8,.8) rectangle (11.8,1.5);
+%   \draw[storageBlue,fill=storageBlue!20] (7.8,.8) rectangle (9.8,1.5);
+%   \node at (2.15,1.15) {H};
+%   \node at (7.4,1.15) {H};
+%   \node at (6.15,1.15) {2};
+%   \node at (8.8,1.15) {5 bytes};
+%   \node at (4.15,.35) {block 2};
+%   \node at (9.4,.35) {block 3};
+%   \draw[storage arrow,storageBlue] (6.25,2.45)--(6.15,1.55);
+%   \draw[storage arrow,storageBlue] (8.0,2.45)--(8.8,1.55);
+%   \node[anchor=west,text=black!65] at (1.75,-.3)
+%     {Copy two bytes, skip the next page header, then copy five bytes.};
+% \end{tikzpicture}
+% \caption{I use logical offsets $\operatorname{block}(x)$ and $\operatorname{position}(x)$ to hide page boundaries. Diagram shows that we want to write some fragment
+% of in-memory buffer $[8,15)$ to the disk, but it needs to be split across multiple pages. In reality the dimensions are larger than just 20 bytes, but it illustrates the idea.}
+% \label{fig:storage-pages}
+% \end{figure}
 
 The original idea comes from Citus page writer that it's avaialble in their public repository\coderef
 {citusstorage/src/backend/columnar/columnar_storage.c}

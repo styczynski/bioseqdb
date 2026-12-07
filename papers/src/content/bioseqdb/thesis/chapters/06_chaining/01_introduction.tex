@@ -16,56 +16,56 @@ identifies a query segment, and \(\phi_i\) stores additional ordering flags.
 
 Below you can see the physical representation of the anchor in memory in minimap2 and in our implementation. We could potentially use adaptive representation similar to minimizers, but anchors are fewer than minimizers, so the benefit would be limited for additional complexity of C++ templates.
 
-\begin{BioseqCppSnippet}
-  typedef struct {
-    uint32_t n;                    (*@\BioseqCodeNote{Size of cr array (number of matches in the reference sequence)}@*)
-    uint32_t q_pos;                (*@\BioseqCodeNote{Query position}@*)
-    uint32_t q_span       : 31;    (*@\BioseqCodeNote{Query minimizer span in symbols}@*)
-    uint32_t flt          : 1;     (*@\BioseqCodeNote{If the minimizer is filtered out (very frequently occuring in the reference sequence)}@*)
-    uint32_t seg_id       : 31;    (*@\BioseqCodeNote{Query segment identifier}@*)
-    uint32_t is_tandem    : 1;     (*@\BioseqCodeNote{Tandem repeat flag}@*)
-    const uint64_t *cr;            (*@\BioseqCodeNote{Multiple reference coordinates per anchor}@*)
-  } mm_seed_t;
-\end{BioseqCppSnippet}
-\begin{BioseqCppSnippet}
-  struct anchor {
-    std::uint64_t ref_position;    (*@\BioseqCodeNote{Absolute reference coordinate}@*)
-    std::uint64_t query_position;  (*@\BioseqCodeNote{Absolute query coordinate}@*)
-    std::uint32_t is_reverse;      (*@\BioseqCodeNote{Reverse-strand flag encoded as zero or one}@*)
-    std::uint8_t query_span;       (*@\BioseqCodeNote{Query minimizer span in symbols}@*)
-    std::uint8_t flags;            (*@\BioseqCodeNote{Seed flags propagated by collection}@*)
-    std::uint16_t segment_id;      (*@\BioseqCodeNote{Query segment identifier}@*)
-  };
-\end{BioseqCppSnippet}
+% \begin{BioseqCppSnippet}
+%   typedef struct {
+%     uint32_t n;                    (*@\BioseqCodeNote{Size of cr array (number of matches in the reference sequence)}@*)
+%     uint32_t q_pos;                (*@\BioseqCodeNote{Query position}@*)
+%     uint32_t q_span       : 31;    (*@\BioseqCodeNote{Query minimizer span in symbols}@*)
+%     uint32_t flt          : 1;     (*@\BioseqCodeNote{If the minimizer is filtered out (very frequently occuring in the reference sequence)}@*)
+%     uint32_t seg_id       : 31;    (*@\BioseqCodeNote{Query segment identifier}@*)
+%     uint32_t is_tandem    : 1;     (*@\BioseqCodeNote{Tandem repeat flag}@*)
+%     const uint64_t *cr;            (*@\BioseqCodeNote{Multiple reference coordinates per anchor}@*)
+%   } mm_seed_t;
+% \end{BioseqCppSnippet}
+% \begin{BioseqCppSnippet}
+%   struct anchor {
+%     std::uint64_t ref_position;    (*@\BioseqCodeNote{Absolute reference coordinate}@*)
+%     std::uint64_t query_position;  (*@\BioseqCodeNote{Absolute query coordinate}@*)
+%     std::uint32_t is_reverse;      (*@\BioseqCodeNote{Reverse-strand flag encoded as zero or one}@*)
+%     std::uint8_t query_span;       (*@\BioseqCodeNote{Query minimizer span in symbols}@*)
+%     std::uint8_t flags;            (*@\BioseqCodeNote{Seed flags propagated by collection}@*)
+%     std::uint16_t segment_id;      (*@\BioseqCodeNote{Query segment identifier}@*)
+%   };
+% \end{BioseqCppSnippet}
 
 Figure~\ref{fig:chaining-dotplot} shows viasual interpretation. Valid
 anchors that can be used for chaining lie below and to the left of the current anchor. A chain can move
 between nearby diagonals to represent an insertion or deletion, but large
 diagonal changes receive a penalty or are not considered at all.
 
-\begin{figure}[tbp]
-\centering
-\begin{tikzpicture}[x=0.12cm,y=0.075cm,font=\small]
-  \draw[->] (0,0) -- (78,0) node[right] {reference coordinate \(r\)};
-  \draw[->] (0,0) -- (0,66) node[above] {query coordinate \(q\)};
-  \draw[dashed,ThesisGray!65] (4,5) -- (70,58);
-  \foreach \x/\y in {7/8,14/14,22/21,30/27,39/35,48/42,58/50,68/57}
-    \fill[ThesisBlue!70!black] (\x,\y) circle (2.2pt);
-  \draw[very thick,ThesisBlue!60!black]
-    (7,8)--(14,14)--(22,21)--(30,27)--(39,35)--(48,42)--(58,50)--(68,57);
-  \foreach \x/\y in {10/48,18/39,33/54,43/18,55/26,65/12,72/40}
-    \draw[ThesisRed!75!black,thick] (\x-1.6,\y-1.6)--(\x+1.6,\y+1.6)
-      (\x-1.6,\y+1.6)--(\x+1.6,\y-1.6);
-  \draw[<->,ThesisOrange!80!black,thick] (39,32) -- (39,38);
-  \node[ThesisOrange!80!black,anchor=west] at (42,32)
-    {diagonal deviation};
-  \node[ThesisBlue!70!black,below right] at (54,50) {selected chain};
-  \node[ThesisRed!75!black,above] at (18,39) {incompatible hits};
-\end{tikzpicture}
-\caption{Chaining selects growing, approximately
-collinear path so we can get closer to the final result. Base-level alignment (later stage of the pipeline) will later resolve gaps between anchors.}
-\label{fig:chaining-dotplot}
-\end{figure}
+% \begin{figure}[tbp]
+% \centering
+% \begin{tikzpicture}[x=0.12cm,y=0.075cm,font=\small]
+%   \draw[->] (0,0) -- (78,0) node[right] {reference coordinate \(r\)};
+%   \draw[->] (0,0) -- (0,66) node[above] {query coordinate \(q\)};
+%   \draw[dashed,ThesisGray!65] (4,5) -- (70,58);
+%   \foreach \x/\y in {7/8,14/14,22/21,30/27,39/35,48/42,58/50,68/57}
+%     \fill[ThesisBlue!70!black] (\x,\y) circle (2.2pt);
+%   \draw[very thick,ThesisBlue!60!black]
+%     (7,8)--(14,14)--(22,21)--(30,27)--(39,35)--(48,42)--(58,50)--(68,57);
+%   \foreach \x/\y in {10/48,18/39,33/54,43/18,55/26,65/12,72/40}
+%     \draw[ThesisRed!75!black,thick] (\x-1.6,\y-1.6)--(\x+1.6,\y+1.6)
+%       (\x-1.6,\y+1.6)--(\x+1.6,\y-1.6);
+%   \draw[<->,ThesisOrange!80!black,thick] (39,32) -- (39,38);
+%   \node[ThesisOrange!80!black,anchor=west] at (42,32)
+%     {diagonal deviation};
+%   \node[ThesisBlue!70!black,below right] at (54,50) {selected chain};
+%   \node[ThesisRed!75!black,above] at (18,39) {incompatible hits};
+% \end{tikzpicture}
+% \caption{Chaining selects growing, approximately
+% collinear path so we can get closer to the final result. Base-level alignment (later stage of the pipeline) will later resolve gaps between anchors.}
+% \label{fig:chaining-dotplot}
+% \end{figure}
 
 \info{Why we look for anchors that are colinear?}{In the perfect scenario without gaps \(r_i-q_i\) is constant. An increasing diagonal coordinate indicates that in reference we matched more symbols than in the query (meaning insertion/deletion has occured). Chaining needs to specify costs for abandoning the main diagonal too much (intuitevely we don't want the case in which we introduce very large gap in the reference sequence just to match one or two symbols in the query, because it's improbable that some very large fragment was replaced during evolutionary processes by just a few bases)}
 
@@ -132,16 +132,6 @@ The chaining can be fully decomposed into the following steps:
     fills the base-level fields in the regions supplying exact start/end coordinates, match qualities etc.
 \label{list:chaining-components}
 \end{enumerate}
-
-BioseqDB represents every chain record with the following structure:
-\begin{BioseqCppSnippet}
-  struct chain {
-    int32_t score        = 0;    (*@\BioseqCodeNote{Accepted-chain score}@*)
-    int32_t anchor_count = 0;    (*@\BioseqCodeNote{Anchors in the chain}@*)
-    int32_t anchor_start = 0;    (*@\BioseqCodeNote{Start of the chain slice in A}@*)
-  };
-\end{BioseqCppSnippet}
-Where \texttt{anchor\_start} is the index of the first anchor in the chain in the array \(A\).
 
 For a non-empty
 record \(c\), its anchors occupy consecutive positions in forward order:
@@ -333,7 +323,7 @@ approximation of \(\log_2\). So far in the abstract definition of scoring we did
 query span of predecessor \(j\). (In our example above we used $k$ for all k-mers sizes, but as mentioned before minimap2 with specific settings can compress regions of same repeating symbols so we just replace $k$ with kmer span $\ell_j$. All the logic stays the same) \coderef{minimap2/lchain.c}
 {Minimap2 chaining link score}{comput_sc}{113}
 
-\info{Score units}{In this definition we view scoring function as expressed in number of matched symbols (not some arbitrary large numbers), so the coefficients must be set accordingly so the values are scaled correctly. In the dynamic programming formulation we then can take maximum of $E$ value and $\ell_i$ to make sure that in the worst case scenario we assume that we at least matched the length of the minimizer. There are no formal limitations on this normalization, but it makes reasoning about the scores easier.}
+% \info{Score units}{In this definition we view scoring function as expressed in number of matched symbols (not some arbitrary large numbers), so the coefficients must be set accordingly so the values are scaled correctly. In the dynamic programming formulation we then can take maximum of $E$ value and $\ell_i$ to make sure that in the worst case scenario we assume that we at least matched the length of the minimizer. There are no formal limitations on this normalization, but it makes reasoning about the scores easier.}
 
 It's worth noting that defined scoring is also symmetrical in terms of coordinates i.e the score doesn't take $r_i, q_i$ positions as parameters so reversing coordinate systems doesn't change the outcome.
 However, in dynamic programming we often want to use the locally close predecessor as the best one. 
@@ -373,57 +363,57 @@ This means that we can compute $\text{GlobalScore}(i)$ independently for each an
 This is what was done in minimap2 as described in minigraph paper~\cite{minimap2_rmq_scoring_minigraph}.
 The problem is that the new linear gap scoring is very simplistic and does not exhibit some of the properties I discussed earlier.
 
-\begin{figure}[tbp]
-\centering
-\begin{tikzpicture}[x=.38cm,y=.38cm,font=\footnotesize,>=Latex,
-  link axis/.style={-{Latex[length=1.4mm]},thin},
-  link path/.style={-{Latex[length=1.8mm]},very thick,
-    draw=chainGreen!80!black},
-  link measure/.style={<->,thin,draw=chainBlue!90!black},
-  link summary/.style={draw=black!55,fill=ThesisGray!4,rounded corners=0pt,
-    text width=5.0cm,align=center,inner sep=3pt}]
+% \begin{figure}[tbp]
+% \centering
+% \begin{tikzpicture}[x=.38cm,y=.38cm,font=\footnotesize,>=Latex,
+%   link axis/.style={-{Latex[length=1.4mm]},thin},
+%   link path/.style={-{Latex[length=1.8mm]},very thick,
+%     draw=chainGreen!80!black},
+%   link measure/.style={<->,thin,draw=chainBlue!90!black},
+%   link summary/.style={draw=black!55,fill=ThesisGray!4,rounded corners=0pt,
+%     text width=5.0cm,align=center,inner sep=3pt}]
 
-  \begin{scope}[xshift=0cm]
-    \node[font=\bfseries] at (5.0,11.0) {(a) Close predecessor};
-    \draw[link axis] (-.15,0)--(11.0,0) node[below right] {reference \(r\)};
-    \draw[link axis] (0,-.15)--(0,10.2) node[above left] {query \(q\)};
-    \draw[dashed,draw=chainGray!80!black] (1,0)--(11,10);
-    \node[chain point,label={left:\(a_{j_{\mathrm{near}}}=(7,6)\)}]
-      (nearj) at (7,6) {};
-    \node[chain current,label={above right:\(a_i=(10,9)\)}]
-      (neari) at (10,9) {};
-    \draw[link path] (nearj)--node[midway,above left] {\(g=3\)}
-      (neari);
-    \draw[link measure] (7,-1.0)--node[midway,below] {\(d_r=3\)}
-      (10,-1.0);
-    \draw[link measure] (10.75,6)--node[midway,right] {\(d_q=3\)}
-      (10.75,9);
-    \node[link summary] at (5.0,-4.5)
-      {same diagonal: \(\delta=0\)\\link advances 3 positions in each sequence};
-  \end{scope}
+%   \begin{scope}[xshift=0cm]
+%     \node[font=\bfseries] at (5.0,11.0) {(a) Close predecessor};
+%     \draw[link axis] (-.15,0)--(11.0,0) node[below right] {reference \(r\)};
+%     \draw[link axis] (0,-.15)--(0,10.2) node[above left] {query \(q\)};
+%     \draw[dashed,draw=chainGray!80!black] (1,0)--(11,10);
+%     \node[chain point,label={left:\(a_{j_{\mathrm{near}}}=(7,6)\)}]
+%       (nearj) at (7,6) {};
+%     \node[chain current,label={above right:\(a_i=(10,9)\)}]
+%       (neari) at (10,9) {};
+%     \draw[link path] (nearj)--node[midway,above left] {\(g=3\)}
+%       (neari);
+%     \draw[link measure] (7,-1.0)--node[midway,below] {\(d_r=3\)}
+%       (10,-1.0);
+%     \draw[link measure] (10.75,6)--node[midway,right] {\(d_q=3\)}
+%       (10.75,9);
+%     \node[link summary] at (5.0,-4.5)
+%       {same diagonal: \(\delta=0\)\\link advances 3 positions in each sequence};
+%   \end{scope}
 
-  \begin{scope}[xshift=7.6cm]
-    \node[font=\bfseries] at (5.0,11.0) {(b) Far predecessor};
-    \draw[link axis] (-.15,0)--(11.0,0) node[below right] {reference \(r\)};
-    \draw[link axis] (0,-.15)--(0,10.2) node[above left] {query \(q\)};
-    \draw[dashed,draw=chainGray!80!black] (1,0)--(11,10);
-    \node[chain point,label={above left:\(a_{j_{\mathrm{far}}}=(2,1)\)}]
-      (farj) at (2,1) {};
-    \node[chain current,label={above right:\(a_i=(10,9)\)}]
-      (fari) at (10,9) {};
-    \draw[link path] (farj)--node[midway,above left] {\(g=8\)}
-      (fari);
-    \draw[link measure] (2,-1.0)--node[midway,below] {\(d_r=8\)}
-      (10,-1.0);
-    \draw[link measure] (10.75,1)--node[midway,right] {\(d_q=8\)}
-      (10.75,9);
-    \node[link summary] at (5.0,-4.5)
-      {same diagonal: \(\delta=0\)\\link advances 8 positions in each sequence};
-  \end{scope}
-\end{tikzpicture}
-\caption{A close and a far predecessor for the same current anchor
-\(a_i=(10,9)\): we can see that both candidates lie on the diagonal \(r-q=1\), so both have
-\(\delta=0\). The close link has \(g=3\), but the far link has \(g=8\).}
-\label{fig:chaining-near-far-distance}
-\end{figure}
+%   \begin{scope}[xshift=7.6cm]
+%     \node[font=\bfseries] at (5.0,11.0) {(b) Far predecessor};
+%     \draw[link axis] (-.15,0)--(11.0,0) node[below right] {reference \(r\)};
+%     \draw[link axis] (0,-.15)--(0,10.2) node[above left] {query \(q\)};
+%     \draw[dashed,draw=chainGray!80!black] (1,0)--(11,10);
+%     \node[chain point,label={above left:\(a_{j_{\mathrm{far}}}=(2,1)\)}]
+%       (farj) at (2,1) {};
+%     \node[chain current,label={above right:\(a_i=(10,9)\)}]
+%       (fari) at (10,9) {};
+%     \draw[link path] (farj)--node[midway,above left] {\(g=8\)}
+%       (fari);
+%     \draw[link measure] (2,-1.0)--node[midway,below] {\(d_r=8\)}
+%       (10,-1.0);
+%     \draw[link measure] (10.75,1)--node[midway,right] {\(d_q=8\)}
+%       (10.75,9);
+%     \node[link summary] at (5.0,-4.5)
+%       {same diagonal: \(\delta=0\)\\link advances 8 positions in each sequence};
+%   \end{scope}
+% \end{tikzpicture}
+% \caption{A close and a far predecessor for the same current anchor
+% \(a_i=(10,9)\): we can see that both candidates lie on the diagonal \(r-q=1\), so both have
+% \(\delta=0\). The close link has \(g=3\), but the far link has \(g=8\).}
+% \label{fig:chaining-near-far-distance}
+% \end{figure}
 

@@ -49,175 +49,175 @@ SELECT seq[2:3] FROM table;
 
 \subsubsection{Buffer API}
 
-Table~\ref{tab:dispatch-buffer-api} lists the most important methods of the dispatch buffer that are used during \texttt{ExecCustomScan} call.
-\texttt{Snapshot} here means the set of row versions this statement is allowed to see (this is mechanism for MVCC support in PostgreSQL)~\parencite{postgresql17_mvcc} and is discussed later.
+% Table~\ref{tab:dispatch-buffer-api} lists the most important methods of the dispatch buffer that are used during \texttt{ExecCustomScan} call.
+% \texttt{Snapshot} here means the set of row versions this statement is allowed to see (this is mechanism for MVCC support in PostgreSQL)~\parencite{postgresql17_mvcc} and is discussed later.
 
-\begingroup
-\footnotesize
-\setlength{\tabcolsep}{4pt}
-\renewcommand{\arraystretch}{1.08}
-\setlength{\LTleft}{-0.07\linewidth}
-\setlength{\LTright}{-0.07\linewidth}
-\setlength{\LTcapwidth}{\linewidth}
-\begin{longtable}{@{}
-  >{\raggedright\arraybackslash}p{0.31\linewidth}
-  >{\raggedright\arraybackslash}p{0.41\linewidth}
-  >{\raggedright\arraybackslash}p{0.42\linewidth}@{}}
-\caption{Dispatch-buffer methods used by the Bioseq custom scans.}
-\label{tab:dispatch-buffer-api}\\
-\toprule
-Method group & When the custom scan calls it & What it does \\
-\midrule
-\endfirsthead
-\caption[]{Dispatch-buffer methods used by the Bioseq custom scans (continued).}\\
-\toprule
-Method group & When the custom scan calls it & What it does \\
-\midrule
-\endhead
-\midrule
-\multicolumn{3}{r}{\emph{Continued on next page}}\\
-\endfoot
-\bottomrule
-\endlastfoot
+% \begingroup
+% \footnotesize
+% \setlength{\tabcolsep}{4pt}
+% \renewcommand{\arraystretch}{1.08}
+% \setlength{\LTleft}{-0.07\linewidth}
+% \setlength{\LTright}{-0.07\linewidth}
+% \setlength{\LTcapwidth}{\linewidth}
+% \begin{longtable}{@{}
+%   >{\raggedright\arraybackslash}p{0.31\linewidth}
+%   >{\raggedright\arraybackslash}p{0.41\linewidth}
+%   >{\raggedright\arraybackslash}p{0.42\linewidth}@{}}
+% \caption{Dispatch-buffer methods used by the Bioseq custom scans.}
+% \label{tab:dispatch-buffer-api}\\
+% \toprule
+% Method group & When the custom scan calls it & What it does \\
+% \midrule
+% \endfirsthead
+% \caption[]{Dispatch-buffer methods used by the Bioseq custom scans (continued).}\\
+% \toprule
+% Method group & When the custom scan calls it & What it does \\
+% \midrule
+% \endhead
+% \midrule
+% \multicolumn{3}{r}{\emph{Continued on next page}}\\
+% \endfoot
+% \bottomrule
+% \endlastfoot
 
-\path{configure_params},
-\path{replace_executor_snapshot},
-\path{bind_sequence_source_provider}
-  & \texttt{BeginCustomScan} after the scan has a relation and a snapshot.
-    PostgreSQL parallel workers (only for queries that do not use alignment~\ref{code:simple-table-read-with-slice}) restore a copy of that snapshot and call \texttt{replace\_executor\_snapshot}.
-    The worker must use its own registered \texttt{Snapshot} pointer for later fragment reads.
-  & Stores aligner settings, the user table identity, the borrowed snapshot, and the statement-owned sequence source that scanners will read. \\
-\addlinespace
+% \path{configure_params},
+% \path{replace_executor_snapshot},
+% \path{bind_sequence_source_provider}
+%   & \texttt{BeginCustomScan} after the scan has a relation and a snapshot.
+%     PostgreSQL parallel workers (only for queries that do not use alignment~\ref{code:simple-table-read-with-slice}) restore a copy of that snapshot and call \texttt{replace\_executor\_snapshot}.
+%     The worker must use its own registered \texttt{Snapshot} pointer for later fragment reads.
+%   & Stores aligner settings, the user table identity, the borrowed snapshot, and the statement-owned sequence source that scanners will read. \\
+% \addlinespace
 
-\path{configure_mmsearch},
-\path{configure_mmsearch_per_row},
-\path{configure_mmsearch_per_row_evaluated}
-  & \texttt{BeginCustomScan} once the planner-private list has named the search, or on \texttt{ReScan} when a join parameter changes the query.
-  & Records which columns are the target and (if needed) the per-row query, copies a constant query, and turns the buffer into the writing stage. \\
-\addlinespace
+% \path{configure_mmsearch},
+% \path{configure_mmsearch_per_row},
+% \path{configure_mmsearch_per_row_evaluated}
+%   & \texttt{BeginCustomScan} once the planner-private list has named the search, or on \texttt{ReScan} when a join parameter changes the query.
+%   & Records which columns are the target and (if needed) the per-row query, copies a constant query, and turns the buffer into the writing stage. \\
+% \addlinespace
 
-\path{submit_scan},
-\path{submit_scan_evaluated}
-  & Writing stage of \texttt{ExecCustomScan}, after a TAM row passed the filter conditions.
-    The "evaluated" method is called when parameter in \texttt{mmsearch} is an expression that needs to be evaluated.
-  & Copies that row into a buffer-owned MinimalTuple~\ref{lst:tuple-types} slot and records its row number, primary key, and sequence locator (or evaluated Datums). Does not run alignment yet. \\
-\addlinespace
+% \path{submit_scan},
+% \path{submit_scan_evaluated}
+%   & Writing stage of \texttt{ExecCustomScan}, after a TAM row passed the filter conditions.
+%     The "evaluated" method is called when parameter in \texttt{mmsearch} is an expression that needs to be evaluated.
+%   & Copies that row into a buffer-owned MinimalTuple~\ref{lst:tuple-types} slot and records its row number, primary key, and sequence locator (or evaluated Datums). Does not run alignment yet. \\
+% \addlinespace
 
-\path{ready_to_dispatch},
-\path{has_finished_writing},
-\path{mmsearch_active}
-  & The \texttt{ExecCustomScan} loop, after each submit and after each drained hit.
-  & Returns flags indicating whether the physical buffer has reached 8192 rows, whether the current batch has already been aligned, and whether this scan is an \texttt{mmsearch} scan at all. \\
-\addlinespace
+% \path{ready_to_dispatch},
+% \path{has_finished_writing},
+% \path{mmsearch_active}
+%   & The \texttt{ExecCustomScan} loop, after each submit and after each drained hit.
+%   & Returns flags indicating whether the physical buffer has reached 8192 rows, whether the current batch has already been aligned, and whether this scan is an \texttt{mmsearch} scan at all. \\
+% \addlinespace
 
-\path{run_batch_and_build_cursors}
-  & When the buffer is full, or when the TAM source is exhausted.
-  & Streams the buffered locators into the alignment pipeline, then builds an output cursor for retrieving hits. \\
-\addlinespace
+% \path{run_batch_and_build_cursors}
+%   & When the buffer is full, or when the TAM source is exhausted.
+%   & Streams the buffered locators into the alignment pipeline, then builds an output cursor for retrieving hits. \\
+% \addlinespace
 
-\path{read_next_output}
-  & Reading stage of \texttt{ExecCustomScan}, once writing has finished.
-  & Returns the next hit together with a pointer to the copied scan slot.
-    The scan then fills the match-field \texttt{Const} nodes from Section~\ref{sec:match-placeholder-injection} and projects. \\
-\addlinespace
+% \path{read_next_output}
+%   & Reading stage of \texttt{ExecCustomScan}, once writing has finished.
+%   & Returns the next hit together with a pointer to the copied scan slot.
+%     The scan then fills the match-field \texttt{Const} nodes from Section~\ref{sec:match-placeholder-injection} and projects. \\
+% \addlinespace
 
-\path{clear_slots}
-  & After a full 8192-row batch has been drained while the TAM source still has rows, and on \texttt{ReScan} or \texttt{EndCustomScan}.
-  & Frees every copied MinimalTuple slot and the payload arena so the next physical batch can start empty. \\
-\addlinespace
+% \path{clear_slots}
+%   & After a full 8192-row batch has been drained while the TAM source still has rows, and on \texttt{ReScan} or \texttt{EndCustomScan}.
+%   & Frees every copied MinimalTuple slot and the payload arena so the next physical batch can start empty. \\
+% \addlinespace
 
-Support for joins:
-\path{configure_mmsearch_join},
-\path{begin_join_target},
-\path{prepare_join_target_queries},
-\path{set_join_query_batch},
-\path{run_join_query_batch_and_build_cursors},
-\path{finish_join_target},
-\path{reset_join_runtime_for_rescan},
-\path{abandon_join_runtime_after_pg_error_noexcept}
-  & Methods called only by \texttt{BioseqBatchJoin} custom scan for custom join (discussed in next section~\ref{sec:mmsearch-join-ownership}).
-    PostgreSQL \texttt{ReScan} restarts a plan node from its first row, often with new parameters (for example the inner side of a nested loop for the next outer row, or a cursor rewind).
-    \texttt{ReScanCustomScan} therefore calls the reset helper so leftover join targets and hits are dropped.
-  & Holds one join target in the buffer, streams inner queries in batches of at most 8192, runs alignment against that stored target, then drops the target.
-    The reset and abandon helpers clear join state without asking the caller to redo \texttt{submit\_scan}. \\
+% Support for joins:
+% \path{configure_mmsearch_join},
+% \path{begin_join_target},
+% \path{prepare_join_target_queries},
+% \path{set_join_query_batch},
+% \path{run_join_query_batch_and_build_cursors},
+% \path{finish_join_target},
+% \path{reset_join_runtime_for_rescan},
+% \path{abandon_join_runtime_after_pg_error_noexcept}
+%   & Methods called only by \texttt{BioseqBatchJoin} custom scan for custom join (discussed in next section~\ref{sec:mmsearch-join-ownership}).
+%     PostgreSQL \texttt{ReScan} restarts a plan node from its first row, often with new parameters (for example the inner side of a nested loop for the next outer row, or a cursor rewind).
+%     \texttt{ReScanCustomScan} therefore calls the reset helper so leftover join targets and hits are dropped.
+%   & Holds one join target in the buffer, streams inner queries in batches of at most 8192, runs alignment against that stored target, then drops the target.
+%     The reset and abandon helpers clear join state without asking the caller to redo \texttt{submit\_scan}. \\
 
-\end{longtable}
-\endgroup
+% \end{longtable}
+% \endgroup
 
-The code in \texttt{ExecCustomScan} gets one TAM row, runs filtering conditions (these can reject the row based on metadata) and on success calls \texttt{submit\_scan} to let the buffer copy the tuple.
-When the copies in the buffer reach the set capacity \texttt{dispatch\_batch\_capacity} \(8192 = 2^{13}\), the \texttt{ready\_to\_dispatch} flag changes to true so the scan calls \texttt{run\_batch\_and\_build\_cursors}.
-This method is also invoked when there are no more tuples in the TAM source.
+% The code in \texttt{ExecCustomScan} gets one TAM row, runs filtering conditions (these can reject the row based on metadata) and on success calls \texttt{submit\_scan} to let the buffer copy the tuple.
+% When the copies in the buffer reach the set capacity \texttt{dispatch\_batch\_capacity} \(8192 = 2^{13}\), the \texttt{ready\_to\_dispatch} flag changes to true so the scan calls \texttt{run\_batch\_and\_build\_cursors}.
+% This method is also invoked when there are no more tuples in the TAM source.
 
-\texttt{run\_batch\_and\_build\_cursors} is the method called when the batch starts and scanners and workers from Figure~\ref{fig:execcustomscan-dispatch} run.
-It groups the locators already stored in the MinimalTuple copies, lets scanners fetch fragment bytes through the TAM under the Postgres table snapshot object and then distributes the views to workers.
+% \texttt{run\_batch\_and\_build\_cursors} is the method called when the batch starts and scanners and workers from Figure~\ref{fig:execcustomscan-dispatch} run.
+% It groups the locators already stored in the MinimalTuple copies, lets scanners fetch fragment bytes through the TAM under the Postgres table snapshot object and then distributes the views to workers.
 
-Then the scan needs to read results. Reading stage calls \texttt{read\_next\_output} on every later \texttt{ExecCustomScan} to retrieve the next result (this means that in this semantic first call to \texttt{ExecCustomScan} takes very long as it needs to align first batch, while later calls return tuples one-after-another from the output cursor until they are exhausted and process repeats).
-This is the place where we need to set values of nodes and project the tuple to let Postgres construct final results~\ref{sec:match-placeholder-injection}.
-After Postgres consumes that projected tuple, the next call drops the previous result slot and asks for the next hit.
-When the cursor is empty and the TAM source is not yet exhausted, the node calls \texttt{clear\_slots} and returns to the writing stage (this corresponds to finishing batch and starting collecting rows again)
+% Then the scan needs to read results. Reading stage calls \texttt{read\_next\_output} on every later \texttt{ExecCustomScan} to retrieve the next result (this means that in this semantic first call to \texttt{ExecCustomScan} takes very long as it needs to align first batch, while later calls return tuples one-after-another from the output cursor until they are exhausted and process repeats).
+% This is the place where we need to set values of nodes and project the tuple to let Postgres construct final results~\ref{sec:match-placeholder-injection}.
+% After Postgres consumes that projected tuple, the next call drops the previous result slot and asks for the next hit.
+% When the cursor is empty and the TAM source is not yet exhausted, the node calls \texttt{clear\_slots} and returns to the writing stage (this corresponds to finishing batch and starting collecting rows again)
 
-\paragraph{Execution statistics.}
-Each completed call to \texttt{run\_\allowbreak{}batch\_\allowbreak{}and\_\allowbreak{}build\_\allowbreak{}cursors} writes a\linebreak
-\texttt{pipeline\_\allowbreak{}execution\_\allowbreak{}stats} aggregate onto the buffer, where I collect debugging statistics.
-\texttt{EXPLAIN ANALYZE} reads then through \texttt{execution\_stats()}.
-Table~\ref{tab:dispatch-buffer-stats} presents some of them as the list is long and not every one is relevant to the common user.
+% \paragraph{Execution statistics.}
+% Each completed call to \texttt{run\_\allowbreak{}batch\_\allowbreak{}and\_\allowbreak{}build\_\allowbreak{}cursors} writes a\linebreak
+% \texttt{pipeline\_\allowbreak{}execution\_\allowbreak{}stats} aggregate onto the buffer, where I collect debugging statistics.
+% \texttt{EXPLAIN ANALYZE} reads then through \texttt{execution\_stats()}.
+% Table~\ref{tab:dispatch-buffer-stats} presents some of them as the list is long and not every one is relevant to the common user.
 
-\begingroup
-\footnotesize
-\setlength{\tabcolsep}{4pt}
-\renewcommand{\arraystretch}{1.08}
-\begin{longtable}{@{}
-  >{\raggedright\arraybackslash}p{0.22\linewidth}
-  >{\raggedright\arraybackslash}p{0.34\linewidth}
-  >{\raggedright\arraybackslash}p{0.38\linewidth}@{}}
-\caption{Grouped execution statistics collected by the dispatch buffer.}
-\label{tab:dispatch-buffer-stats}\\
-\toprule
-Group & Fields & Description \\
-\midrule
-\endfirsthead
-\caption[]{Grouped execution statistics collected by the dispatch buffer (continued).}\\
-\toprule
-Group & Fields & Description \\
-\midrule
-\endhead
-\midrule
-\multicolumn{3}{r}{\emph{Continued on next page}}\\
-\endfoot
-\bottomrule
-\endlastfoot
+% \begingroup
+% \footnotesize
+% \setlength{\tabcolsep}{4pt}
+% \renewcommand{\arraystretch}{1.08}
+% \begin{longtable}{@{}
+%   >{\raggedright\arraybackslash}p{0.22\linewidth}
+%   >{\raggedright\arraybackslash}p{0.34\linewidth}
+%   >{\raggedright\arraybackslash}p{0.38\linewidth}@{}}
+% \caption{Grouped execution statistics collected by the dispatch buffer.}
+% \label{tab:dispatch-buffer-stats}\\
+% \toprule
+% Group & Fields & Description \\
+% \midrule
+% \endfirsthead
+% \caption[]{Grouped execution statistics collected by the dispatch buffer (continued).}\\
+% \toprule
+% Group & Fields & Description \\
+% \midrule
+% \endhead
+% \midrule
+% \multicolumn{3}{r}{\emph{Continued on next page}}\\
+% \endfoot
+% \bottomrule
+% \endlastfoot
 
-Backend algorithm
-  & requested algorithm versus actual algorithm
-  & Whether the scan asked for GPU or CPU, and whether the runtime had to use fallback (hardware is unavailable or the algorithm is not supported). \\
-\addlinespace
+% Backend algorithm
+%   & requested algorithm versus actual algorithm
+%   & Whether the scan asked for GPU or CPU, and whether the runtime had to use fallback (hardware is unavailable or the algorithm is not supported). \\
+% \addlinespace
 
-Alignment jobs
-  & counts all started, failed and finished jobs
-  & How many target and query pairs the pipeline tried, how many finished. \\
-\addlinespace
+% Alignment jobs
+%   & counts all started, failed and finished jobs
+%   & How many target and query pairs the pipeline tried, how many finished. \\
+% \addlinespace
 
-Target index
-  & target rows, persisted index rows, missing persisted rows, recomputed rows
-  & Whether minimizer indexes were read from storage or rebuilt for this batch. \\
-\addlinespace
+% Target index
+%   & target rows, persisted index rows, missing persisted rows, recomputed rows
+%   & Whether minimizer indexes were read from storage or rebuilt for this batch. \\
+% \addlinespace
 
-GPU dispatch
-  & seed, chain, backtrack and other stages
-  & Information about which stages actually run on a GPU \\
-\addlinespace
+% GPU dispatch
+%   & seed, chain, backtrack and other stages
+%   & Information about which stages actually run on a GPU \\
+% \addlinespace
 
-Stage timings
-  & per-stage time counters (query sketch, index build, seed, chain, extend, \ldots)
-  & Allows us to extract times for specific pipeline stages. \\
-\addlinespace
+% Stage timings
+%   & per-stage time counters (query sketch, index build, seed, chain, extend, \ldots)
+%   & Allows us to extract times for specific pipeline stages. \\
+% \addlinespace
 
-Integrity flags
-  & mixed environment / mixed index / saturated counters
-  & Additional flags indicating counter overflow or inconsistent information when statistics are aggregated (for example, different execution environments or persisted index identities). These flags are used for debugging. \\
+% Integrity flags
+%   & mixed environment / mixed index / saturated counters
+%   & Additional flags indicating counter overflow or inconsistent information when statistics are aggregated (for example, different execution environments or persisted index identities). These flags are used for debugging. \\
 
-\end{longtable}
-\endgroup
+% \end{longtable}
+% \endgroup
 
 \subsection{Memory reservations (permits)}
 \label{sec:dispatch-memory-admission}
@@ -268,20 +268,20 @@ In BioseqDB there are two types of filter conditions:
 \label{lst:prefilter-condition}
 \end{itemize}
 
-\noindent\begin{minipage}{\linewidth}
-\begin{lstlisting}[style=bioseq-search-sql,caption={Filter input rows and then filter alignment hits.}]
-SELECT t.id, bioseq.dp_score(t.seq) AS score
-FROM targets AS t
-WHERE t.id > 20
-  AND mmsearch(t.seq, $1::bioseq.seq('dna5', 64))
-  AND bioseq.edit(t.seq) < 10
-LIMIT 5;
-\end{lstlisting}
-\end{minipage}
+% \noindent\begin{minipage}{\linewidth}
+% \begin{lstlisting}[style=bioseq-search-sql,caption={Filter input rows and then filter alignment hits.}]
+% SELECT t.id, bioseq.dp_score(t.seq) AS score
+% FROM targets AS t
+% WHERE t.id > 20
+%   AND mmsearch(t.seq, $1::bioseq.seq('dna5', 64))
+%   AND bioseq.edit(t.seq) < 10
+% LIMIT 5;
+% \end{lstlisting}
+% \end{minipage}
 
-\warn{Potential features}{
-  Currently I do not optimise limits so \texttt{LIMIT 5} will still evaluate all tuples in batch even after more than 5 results are found.
-  I also do not provide any optimisations for score ordering, so \texttt{ORDER BY score DESC LIMIT 5} doesn't result in any specialised algorithm.
-  However there are some very speicific cases that would be interesting to optimise. We can use faster chaining if we know that there's only one good hit per sequence. This isn't expressable in SQL with this API, but you can imagine providing 
-  custom limit per one row: \texttt{WHERE bioseq.count(t.seq) = 1}.
-}
+% \warn{Potential features}{
+%   Currently I do not optimise limits so \texttt{LIMIT 5} will still evaluate all tuples in batch even after more than 5 results are found.
+%   I also do not provide any optimisations for score ordering, so \texttt{ORDER BY score DESC LIMIT 5} doesn't result in any specialised algorithm.
+%   However there are some very speicific cases that would be interesting to optimise. We can use faster chaining if we know that there's only one good hit per sequence. This isn't expressable in SQL with this API, but you can imagine providing 
+%   custom limit per one row: \texttt{WHERE bioseq.count(t.seq) = 1}.
+% }

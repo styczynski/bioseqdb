@@ -33,10 +33,6 @@
 %     path: chapters/01_biology
 %     description: Introducion to biological sequences and their context
 %   - !partial
-%     title: Sequence alignment and search strategies
-%     path: chapters/02_alignment_foundations
-%     description: Alignment as dynamic programing (DP) problem
-%   - !partial
 %     title: Minimizer extraction
 %     path: chapters/05_minimizers
 %     description: Extraction of minimizers from sequences
@@ -75,17 +71,24 @@
 % authorship: !partial
 %   title: Authorship and notes
 %   path: chapters/18_authorship
-% resources: !partial
-%   title: Access to code, binaries and other resources
-%   path: chapters/19_provided_resources
 % appendices:
 %   - !partial
 %     title: A runnable SQL walkthrough (simple user guide)
 %     path: appendices/02_sql_walkthrough
 %   - !partial
+%     title: Full benchmarking data tables
+%     path: chapters/16_benchmarking/generated_results
+% not_visible:
+%   - !partial
 %     title: Configuration reference (settings available in BioseqDB)
 %     path: appendices/03_configuration_reference
 % xrenderonly: chapters/05_minimizers
+
+% TEGO JUŻ NIE MA
+%   - !partial
+%     title: Sequence alignment and search strategies
+%     path: chapters/02_alignment_foundations
+%     description: Alignment as dynamic programing (DP) problem
 
 \input{figure_palette.tex}
 
@@ -131,21 +134,22 @@
     \vfilneg
     % Keep the Polish-title label and its two-line value on this title page.
     \enlargethispage{4\baselineskip}
-The field of bioinformatics and genomic data analysis is growing rapidly, however, many tools for fundamental tasks such as alignment calculation and clustering remain 
+The field of bioinformatics and genomic data analysis is growing rapidly, however, many tools for fundamental tasks such as sequence alignment and clustering remain 
 either outdated or difficult to use. Finding a user-friendly system that supports essential bioinformatics workflows is still a major challenge. 
 Current solutions are often outdated, hard to use, and lack integration capabilities that would allow them to work seamlessly 
 with other tools in the research ecosystem. 
 The most popular tool remains the Blast+ toolkit maintained by the National Library of Medicine.
- At the same time, there is a large number of open-source aligners available, such as minimap, mmseqs, bwa, and Kraken. 
+ At the same time, there exist a large number of open-source aligners available, such as minimap, mmseqs, bwa, and Kraken. 
  Many of these tools suffer from significant technical debt, use incompatible data formats, and are generally difficult to deploy and operate at scale.
+ As workaround labs involved in computational biology use manually crafted scripts in bash or Perl and customized scheduling systems to circumvent described issues.
 
-I created BioseqDB to address this shortcominds. BisoeqDB is Postgres extension that provides performant columnar storage with compression for storing very large sequences of any sizes, without the need to preprocess the data.
+I created BioseqDB to address this shortcomings. BisoeqDB is Postgres extension that provides performant columnar storage with compression for storing very large sequences of any sizes, without the need to preprocess the data.
 BioseqDB offers efficient scalar CPU algorithms and optimised SIMD algorithms as well as experimental portable Vulkan kernels for GPU.
 
-BioseqDB enable research labs to upload FASTA/FASTQ files directly into the database and perform alignments that in the worst cases can offer up to 120x speedup when RAM is very limited.
+BioseqDB enable research labs to upload FASTA/FASTQ files directly into the database and perform alignments that in the most beneficial cases, can offer up to 120x speedup when RAM is very limited.
 In average case for very long sequences, the speedup was up to 10x for indexed queries.
 
-In the implemetation I provide multi-platform implementations that can execute on almost any architectures and custom optimisations which benchmarked comparisons.
+In the implemetation I provide multi-platform implementations that can execute on almost any architectures and equip my custom optimisations.
 \end{abstract}
 
 \makeatletter
@@ -164,16 +168,17 @@ In the implemetation I provide multi-platform implementations that can execute o
 
     The thesis is structured in the way that each stage of pipeline prosecessing is discussed in chronological order, while the Postgres storage details are addressed later.
     At the end of the thesis I provide samples of usage to demonstrate all the features and unprocessed benchmark results for different scenarios and machines.
+    Additional information including usage examples, parameters documentations, randomized data experiments and use cases is provided in the BioseqDB project website~\cite{selfref} and in extra appendices to this thesis. Reading them is not required to understand the content of this work.
 
 
-  % Keep the chapter roadmap together before the development timeline.
-  \begin{itemize}
-    \setlength{\itemsep}{0pt}
-    \setlength{\parsep}{0pt}
-    \foreachdata{chapters}{\chapteri} {
-        \chapterbrief{r:\data{chapters.\chapteri.ref}}{\data{chapters.\chapteri.description}}
-    }
-  \end{itemize}
+  % % Keep the chapter roadmap together before the development timeline.
+  % \begin{itemize}
+  %   \setlength{\itemsep}{0pt}
+  %   \setlength{\parsep}{0pt}
+  %   \foreachdata{chapters}{\chapteri} {
+  %       \chapterbrief{r:\data{chapters.\chapteri.ref}}{\data{chapters.\chapteri.description}}
+  %   }
+  % \end{itemize}
 
 \subsubsection{Primary goal}
 
@@ -191,7 +196,7 @@ Long example is available in Appendix~\ref{app:sql-walkthrough}
 
   The main goals of BioseqDB were:
   \begin{itemize}
-    \item Explore existing algorithms and literature and provide easy way to understand various approaches and their trade-offs, so this thesis is a form of educational material
+    \item Explore existing algorithms and literature and provide easy way to understand various approaches and their trade-offs, so this thesis procuced a form of educational material on its website
     \item Port existing algorithms to modern C++ by writing them from scratch, so they run on any device
     \item Integrate state-of-the-art algorithms into one pipeline
     \item Create own optimisations and measure them on randomized data
@@ -216,108 +221,108 @@ Long example is available in Appendix~\ref{app:sql-walkthrough}
     I had oppotunity to open issue and communicate directly with authors of MMSeqs2 or Joe Conway who is one of the major contributors of Postgres and few years ago helped me 
     to understand limitations of parallel execution in Postgres.
 
-    \begin{center}
-    \begin{tikzpicture}[x=1cm,y=1cm,font=\small,
-      timeline date/.style={anchor=east,font=\small\bfseries,
-        inner sep=0pt},
-      timeline event/.style={anchor=west,align=left,text width=11.8cm,
-        inner sep=0pt},
-      timeline dot/.style={circle,inner sep=0pt,minimum size=5pt}]
-      \colorlet{timelineConcept}{ThesisBlue}
-      \colorlet{timelinePython}{ThesisTeal}
-      \colorlet{timelineBioseq}{ThesisOrange}
+    % \begin{center}
+    % \begin{tikzpicture}[x=1cm,y=1cm,font=\small,
+    %   timeline date/.style={anchor=east,font=\small\bfseries,
+    %     inner sep=0pt},
+    %   timeline event/.style={anchor=west,align=left,text width=11.8cm,
+    %     inner sep=0pt},
+    %   timeline dot/.style={circle,inner sep=0pt,minimum size=5pt}]
+    %   \colorlet{timelineConcept}{ThesisBlue}
+    %   \colorlet{timelinePython}{ThesisTeal}
+    %   \colorlet{timelineBioseq}{ThesisOrange}
 
-      % A separate striped bar marks the career period beside the milestones.
-      \fill[timelineConcept!8] (0,-0.4) rectangle (0.18,-4.8);
-      \begin{scope}
-        \clip (0,-0.4) rectangle (0.18,-4.8);
-        \foreach \timelineStripe in {-5,-4.82,...,-0.2} {
-          \draw[timelineConcept!70,line width=0.35pt]
-            (-0.04,\timelineStripe) -- (0.22,{\timelineStripe+0.26});
-        }
-      \end{scope}
-      \draw[timelineConcept!80,line width=0.4pt]
-        (0,-0.4) rectangle (0.18,-4.8);
-      \node[anchor=west,font=\footnotesize,inner sep=0pt]
-        at (0.35,-0.4) {Apr 2020};
-      \node[anchor=west,font=\footnotesize,inner sep=0pt]
-        at (0.35,-4.8) {Aug 2022};
-      \node[rotate=90,align=center,font=\footnotesize,inner sep=0pt]
-        at (-0.55,-2.6)
-        {Deepflare\footnotemark\\Chief Engineering Officer};
+    %   % A separate striped bar marks the career period beside the milestones.
+    %   \fill[timelineConcept!8] (0,-0.4) rectangle (0.18,-4.8);
+    %   \begin{scope}
+    %     \clip (0,-0.4) rectangle (0.18,-4.8);
+    %     \foreach \timelineStripe in {-5,-4.82,...,-0.2} {
+    %       \draw[timelineConcept!70,line width=0.35pt]
+    %         (-0.04,\timelineStripe) -- (0.22,{\timelineStripe+0.26});
+    %     }
+    %   \end{scope}
+    %   \draw[timelineConcept!80,line width=0.4pt]
+    %     (0,-0.4) rectangle (0.18,-4.8);
+    %   \node[anchor=west,font=\footnotesize,inner sep=0pt]
+    %     at (0.35,-0.4) {Apr 2020};
+    %   \node[anchor=west,font=\footnotesize,inner sep=0pt]
+    %     at (0.35,-4.8) {Aug 2022};
+    %   \node[rotate=90,align=center,font=\footnotesize,inner sep=0pt]
+    %     at (-0.55,-2.6)
+    %     {Deepflare\footnotemark\\Chief Engineering Officer};
 
-      % A compact key names the phases without long explanations.
-      \fill[timelineConcept] (0,0.1) circle (2.5pt);
-      \node[anchor=west] at (0.15,0.1) {Team exploration};
-      \fill[timelinePython] (4,0.1) circle (2.5pt);
-      \node[anchor=west] at (4.15,0.1) {Python aligners};
-      \fill[timelineBioseq] (8,0.1) circle (2.5pt);
-      \node[anchor=west] at (8.15,0.1) {BioSeqDB};
+    %   % A compact key names the phases without long explanations.
+    %   \fill[timelineConcept] (0,0.1) circle (2.5pt);
+    %   \node[anchor=west] at (0.15,0.1) {Team exploration};
+    %   \fill[timelinePython] (4,0.1) circle (2.5pt);
+    %   \node[anchor=west] at (4.15,0.1) {Python aligners};
+    %   \fill[timelineBioseq] (8,0.1) circle (2.5pt);
+    %   \node[anchor=west] at (8.15,0.1) {BioSeqDB};
 
-      \draw[black!18,line width=1pt] (2.2,-0.9) -- (2.2,-12.9);
-      \draw[timelineConcept,line width=2pt] (2.2,-0.9) -- (2.2,-4.05);
-      \draw[timelinePython,line width=2pt] (2.2,-5.4) -- (2.2,-6.3);
-      \draw[timelineBioseq,line width=2pt] (2.2,-7.5) -- (2.2,-12.9);
+    %   \draw[black!18,line width=1pt] (2.2,-0.9) -- (2.2,-12.9);
+    %   \draw[timelineConcept,line width=2pt] (2.2,-0.9) -- (2.2,-4.05);
+    %   \draw[timelinePython,line width=2pt] (2.2,-5.4) -- (2.2,-6.3);
+    %   \draw[timelineBioseq,line width=2pt] (2.2,-7.5) -- (2.2,-12.9);
 
-      \foreach \timelineY/\timelineDate/\timelineColor in {
-        -0.9/Feb 2021/timelineConcept,
-        -2.1/May 2021/timelineConcept,
-        -3.0/Mar 2022/timelineConcept,
-        -4.05/May 2022/timelineConcept,
-        -5.4/Dec 2023/timelinePython,
-        -6.3/Nov 2024/timelinePython,
-        -7.5/Dec 2025/timelineBioseq,
-        -8.4/Jan 2026/timelineBioseq,
-        -9.3/May 2026/timelineBioseq,
-        -10.2/Jun 2026/timelineBioseq,
-        -11.1/Jul 2026/timelineBioseq,
-        -12.0/Aug 2026/timelineBioseq,
-        -12.9/Sep 2026/timelineBioseq} {
-        \node[timeline date] at (1.9,\timelineY) {\timelineDate};
-        \node[timeline dot,fill=\timelineColor] at (2.2,\timelineY) {};
-      }
+    %   \foreach \timelineY/\timelineDate/\timelineColor in {
+    %     -0.9/Feb 2021/timelineConcept,
+    %     -2.1/May 2021/timelineConcept,
+    %     -3.0/Mar 2022/timelineConcept,
+    %     -4.05/May 2022/timelineConcept,
+    %     -5.4/Dec 2023/timelinePython,
+    %     -6.3/Nov 2024/timelinePython,
+    %     -7.5/Dec 2025/timelineBioseq,
+    %     -8.4/Jan 2026/timelineBioseq,
+    %     -9.3/May 2026/timelineBioseq,
+    %     -10.2/Jun 2026/timelineBioseq,
+    %     -11.1/Jul 2026/timelineBioseq,
+    %     -12.0/Aug 2026/timelineBioseq,
+    %     -12.9/Sep 2026/timelineBioseq} {
+    %     \node[timeline date] at (1.9,\timelineY) {\timelineDate};
+    %     \node[timeline dot,fill=\timelineColor] at (2.2,\timelineY) {};
+    %   }
 
-      \node[timeline event] at (2.55,-0.9)
-        {Training natural language processing models on large GISAID datasets\\
-         FASTA files were hard to manage\\
-         We found no database tools that met our needs};
-      \node[timeline event] at (2.55,-2.1)
-        {Database idea and design\\
-         \href{https://github.com/soedinglab/MMseqs2/issues/450\#issue-878875419}
-           {MMseqs2 Python-bindings discussion}};
-      \node[timeline event] at (2.55,-3.0)
-        {PostgreSQL internals discussion with Joe Conway};
-      \node[timeline event] at (2.55,-4.05)
-        {\href{https://github.com/styczynski/deepflare-bioseqdb-archive}
-           {Team prototype: BWA-MEM in PostgreSQL}\\
-         Limited features and high maintenance effort\\
-         led the company to focus on MMseqs2};
-      \node[timeline event] at (2.55,-5.4)
-        {\href{https://github.com/styczynski/aadg-genomics-class}
-           {First Python aligner prototype}};
-      \node[timeline event] at (2.55,-6.3)
-        {\href{https://github.com/styczynski/aadg-genomics-class}
-           {Improved Python aligner}};
-      \node[timeline event] at (2.55,-7.5)
-        {First BioSeqDB: original minimap2 and columnar storage};
-      \node[timeline event] at (2.55,-8.4)
-        {First custom seeding algorithms};
-      \node[timeline event] at (2.55,-9.3)
-        {Custom chaining and base alignment\\First working benchmark results};
-      \node[timeline event] at (2.55,-10.2)
-        {End-to-end benchmarks, first Vulkan programs and indexes};
-      \node[timeline event] at (2.55,-11.1)
-        {Sequence slices};
-      \node[timeline event] at (2.55,-12.0)
-        {Query cache and code refactoring};
-      \node[timeline event] at (2.55,-12.9)
-        {Debugging, final end-to-end benchmarks and thesis writing\\
-         \textit{Ongoing in September 2026}};
-    \end{tikzpicture}
-    \label{sec:introduction-timeline}
-    \end{center}
-    {\small\noindent Project history\par}
-    \footnotetext{\fontsize{7.5}{9}\selectfont I was a co-founder (shareholder) until 15 July 2022 (KRS update on 3 Jun 2022) in Covid Genomics Sp. z o.o. (registered in Poland in Jun 2020, KRS 0000846289) which then changed its legal name to CGen Sp. z o.o. (on 3 Jun 2022) and then changed its branding name to Deepflare (on Jul 2022). I was also a Chief Engineering Officer from 1 Apr 2020 till 31 Aug 2022.}
+    %   \node[timeline event] at (2.55,-0.9)
+    %     {Training natural language processing models on large GISAID datasets\\
+    %      FASTA files were hard to manage\\
+    %      We found no database tools that met our needs};
+    %   \node[timeline event] at (2.55,-2.1)
+    %     {Database idea and design\\
+    %      \href{https://github.com/soedinglab/MMseqs2/issues/450\#issue-878875419}
+    %        {MMseqs2 Python-bindings discussion}};
+    %   \node[timeline event] at (2.55,-3.0)
+    %     {PostgreSQL internals discussion with Joe Conway};
+    %   \node[timeline event] at (2.55,-4.05)
+    %     {\href{https://github.com/styczynski/deepflare-bioseqdb-archive}
+    %        {Team prototype: BWA-MEM in PostgreSQL}\\
+    %      Limited features and high maintenance effort\\
+    %      led the company to focus on MMseqs2};
+    %   \node[timeline event] at (2.55,-5.4)
+    %     {\href{https://github.com/styczynski/aadg-genomics-class}
+    %        {First Python aligner prototype}};
+    %   \node[timeline event] at (2.55,-6.3)
+    %     {\href{https://github.com/styczynski/aadg-genomics-class}
+    %        {Improved Python aligner}};
+    %   \node[timeline event] at (2.55,-7.5)
+    %     {First BioSeqDB: original minimap2 and columnar storage};
+    %   \node[timeline event] at (2.55,-8.4)
+    %     {First custom seeding algorithms};
+    %   \node[timeline event] at (2.55,-9.3)
+    %     {Custom chaining and base alignment\\First working benchmark results};
+    %   \node[timeline event] at (2.55,-10.2)
+    %     {End-to-end benchmarks, first Vulkan programs and indexes};
+    %   \node[timeline event] at (2.55,-11.1)
+    %     {Sequence slices};
+    %   \node[timeline event] at (2.55,-12.0)
+    %     {Query cache and code refactoring};
+    %   \node[timeline event] at (2.55,-12.9)
+    %     {Debugging, final end-to-end benchmarks and thesis writing\\
+    %      \textit{Ongoing in September 2026}};
+    % \end{tikzpicture}
+    % \label{sec:introduction-timeline}
+    % \end{center}
+    % {\small\noindent Project history\par}
+    % \footnotetext{\fontsize{7.5}{9}\selectfont I was a co-founder (shareholder) until 15 July 2022 (KRS update on 3 Jun 2022) in Covid Genomics Sp. z o.o. (registered in Poland in Jun 2020, KRS 0000846289) which then changed its legal name to CGen Sp. z o.o. (on 3 Jun 2022) and then changed its branding name to Deepflare (on Jul 2022). I was also a Chief Engineering Officer from 1 Apr 2020 till 31 Aug 2022.}
 
 \clearpage
 \flushbottom
@@ -326,13 +331,13 @@ Long example is available in Appendix~\ref{app:sql-walkthrough}
     \datapartial{chapters.\chapteri}
 }
 
-\chapter*{Authorship and other notes}
-\addcontentsline{toc}{chapter}{Authorship and other notes}
+\chapter*{Other notes}
+\addcontentsline{toc}{chapter}{Other notes}
 \datapartial{authorship}
 
-\chapter*{Provided resources}
-\addcontentsline{toc}{chapter}{Provided resources}
-\datapartial{resources}
+% \chapter*{Provided resources}
+% \addcontentsline{toc}{chapter}{Provided resources}
+% \datapartial{resources}
 
 \else
 \foreachdata{chapters}{\chapteri} {

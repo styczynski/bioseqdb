@@ -13,15 +13,15 @@ An alignment query may run for hours while returning a small result. If two
 sessions submit the same request, running the alignment twice wastes work.
 I created separate small \texttt{bioseq\_cache} extension that is provided along with BioseqDB.
 
-\warn{Experimental support}{
-  This chapter doesn't go into details of chache implementation, because it's still experimental. I didn't perform enough testing to be confident enough about all edge cases correctness 
-  as I needed to be very careful how to lock queries and split work (it needs comparing expression trees to detect query identity or overlap, serializing them to store them, parallel-safe coordination of locking).
-  The subextension isn't loaded by default and user need to execute \path{CREATE} \path{EXTENSION} \path{bioseq_cache} manually and restard Postgres server.
-  There are some problems with this approach as the MVCC Postgres visiblity can change during execution (there could be insert when alignment is running). 
-  This problem wasn't addressed so the user would see old version of the data. That's why I decided to disable caching now.
-  Moreover the "excact results" setting is fully supported now and can be enabled if user loads extension, while "reusable fragments" have most of the code ready except that it was only tested on scalar 
-  types (INTs, FLOATs etc.) and sequence support will require some alterations (planner will fallback to "exact results" anyway)
-}
+% \warn{Experimental support}{
+%   This chapter doesn't go into details of chache implementation, because it's still experimental. I didn't perform enough testing to be confident enough about all edge cases correctness 
+%   as I needed to be very careful how to lock queries and split work (it needs comparing expression trees to detect query identity or overlap, serializing them to store them, parallel-safe coordination of locking).
+%   The subextension isn't loaded by default and user need to execute \path{CREATE} \path{EXTENSION} \path{bioseq_cache} manually and restard Postgres server.
+%   There are some problems with this approach as the MVCC Postgres visiblity can change during execution (there could be insert when alignment is running). 
+%   This problem wasn't addressed so the user would see old version of the data. That's why I decided to disable caching now.
+%   Moreover the "excact results" setting is fully supported now and can be enabled if user loads extension, while "reusable fragments" have most of the code ready except that it was only tested on scalar 
+%   types (INTs, FLOATs etc.) and sequence support will require some alterations (planner will fallback to "exact results" anyway)
+% }
 
 The cache subextension coordinates requests and stores completed results.
 The extension provides two forms of reuse:
@@ -38,53 +38,53 @@ Submission of partial results would be possible, although very complicated to im
 Figure~\ref{fig:cache-lifecycle} shows what happens during the execution of two queries. 
 The cache has expiration TTL time after which the results cannot be reused anymore.
 
-\begin{figure}[htbp]
-\centering
-\begin{tikzpicture}[x=1cm,y=1cm,font=\footnotesize]
-  \draw[scan arrow,black!55] (0,3.0) -- (11.7,3.0)
-    node[right]{time};
-  \node[anchor=east] at (0,2.25) {producer};
-  \node[anchor=east] at (0,.85) {waiter};
-  \node[scan input,minimum width=1.2cm] (claim) at (.9,2.25) {claim};
-  \node[scan input,minimum width=3.6cm] (build) at (3.7,2.25)
-    {compute and store rows};
-  \node[scan output,minimum width=1.8cm] (seal) at (6.9,2.25)
-    {compute hash};
-  \node[scan output,minimum width=1.6cm] (complete) at (9.2,2.25)
-    {complete};
-  \draw[scan arrow] (claim) -- (build);
-  \draw[scan arrow] (build) -- (seal);
-  \draw[scan arrow] (seal) -- (complete);
-  \node[scan box,minimum width=1.25cm] (lookup) at (2.25,.85) {lookup};
-  \draw[thick,dashed,scanBlue] (lookup.east) -- (7.65,.85)
-    node[midway,above=3pt]{wait until everything is completed};
-  \node[scan output,minimum width=1.5cm] (recheck) at (9.2,.85)
-    {check again};
-  \node[scan output,minimum width=1.25cm] (read) at (11.2,.85) {read};
-  \draw[scan arrow] (7.65,.85) -- (recheck);
-  \draw[scan arrow,scanGreen] (complete) -- (recheck)
-    node[midway,right=2pt]{wake};
-  \draw[scan arrow] (recheck) -- (read);
-  \node[scan hit,minimum width=2.6cm] (failed) at (3.7,-.65)
-    {failed attempt};
-  \draw[thick,scanOrange] (build.south) -- (3.7,1.45);
-  \draw[thick,scanOrange] (seal.south) -- (6.9,1.45) -- (1.2,1.45);
-  \fill[scanOrange] (3.7,1.45) circle[radius=1.1pt];
-  \draw[scan arrow,scanOrange] (1.2,1.45) |- (failed.west);
-  \node[anchor=east,text=scanOrange,align=right] at (1.05,1.45)
-    {error or\\early stop};
-  \node[scan hit,minimum width=3.25cm] (invalid) at (9.7,-.65)
-    {expired or invalidated};
-  \draw[scan arrow,scanOrange] (complete.east) -- (12.15,2.25)
-    |- (invalid.east);
-  \node[scan box,minimum height=.5cm] (removed) at (6.75,-1.55)
-    {removed when unused};
-  \draw[scan arrow,black!60] (failed.south) |- (removed.west);
-  \draw[scan arrow,black!60] (invalid.south) |- (removed.east);
-\end{tikzpicture}
-\caption{Consumer just waits for all results from producer and then reads them.}
-\label{fig:cache-lifecycle}
-\end{figure}
+% \begin{figure}[htbp]
+% \centering
+% \begin{tikzpicture}[x=1cm,y=1cm,font=\footnotesize]
+%   \draw[scan arrow,black!55] (0,3.0) -- (11.7,3.0)
+%     node[right]{time};
+%   \node[anchor=east] at (0,2.25) {producer};
+%   \node[anchor=east] at (0,.85) {waiter};
+%   \node[scan input,minimum width=1.2cm] (claim) at (.9,2.25) {claim};
+%   \node[scan input,minimum width=3.6cm] (build) at (3.7,2.25)
+%     {compute and store rows};
+%   \node[scan output,minimum width=1.8cm] (seal) at (6.9,2.25)
+%     {compute hash};
+%   \node[scan output,minimum width=1.6cm] (complete) at (9.2,2.25)
+%     {complete};
+%   \draw[scan arrow] (claim) -- (build);
+%   \draw[scan arrow] (build) -- (seal);
+%   \draw[scan arrow] (seal) -- (complete);
+%   \node[scan box,minimum width=1.25cm] (lookup) at (2.25,.85) {lookup};
+%   \draw[thick,dashed,scanBlue] (lookup.east) -- (7.65,.85)
+%     node[midway,above=3pt]{wait until everything is completed};
+%   \node[scan output,minimum width=1.5cm] (recheck) at (9.2,.85)
+%     {check again};
+%   \node[scan output,minimum width=1.25cm] (read) at (11.2,.85) {read};
+%   \draw[scan arrow] (7.65,.85) -- (recheck);
+%   \draw[scan arrow,scanGreen] (complete) -- (recheck)
+%     node[midway,right=2pt]{wake};
+%   \draw[scan arrow] (recheck) -- (read);
+%   \node[scan hit,minimum width=2.6cm] (failed) at (3.7,-.65)
+%     {failed attempt};
+%   \draw[thick,scanOrange] (build.south) -- (3.7,1.45);
+%   \draw[thick,scanOrange] (seal.south) -- (6.9,1.45) -- (1.2,1.45);
+%   \fill[scanOrange] (3.7,1.45) circle[radius=1.1pt];
+%   \draw[scan arrow,scanOrange] (1.2,1.45) |- (failed.west);
+%   \node[anchor=east,text=scanOrange,align=right] at (1.05,1.45)
+%     {error or\\early stop};
+%   \node[scan hit,minimum width=3.25cm] (invalid) at (9.7,-.65)
+%     {expired or invalidated};
+%   \draw[scan arrow,scanOrange] (complete.east) -- (12.15,2.25)
+%     |- (invalid.east);
+%   \node[scan box,minimum height=.5cm] (removed) at (6.75,-1.55)
+%     {removed when unused};
+%   \draw[scan arrow,black!60] (failed.south) |- (removed.west);
+%   \draw[scan arrow,black!60] (invalid.south) |- (removed.east);
+% \end{tikzpicture}
+% \caption{Consumer just waits for all results from producer and then reads them.}
+% \label{fig:cache-lifecycle}
+% \end{figure}
 
 There's one lock that is taken by any consumer during execution just to access shared state.
 The consumer sleeps and preiodically acquires and releases the lock to check if it can continue execution (polling).
@@ -136,36 +136,36 @@ Here $\uplus$ joins disjoint sets of occurrences. This simple formal description
 Figure~\ref{fig:cache-ranges} shows the same example, including the overlap
 between the two sources.
 
-\begin{figure}[htbp]
-\centering
-\begin{tikzpicture}[x=.10cm,y=1cm,font=\footnotesize]
-  \foreach \x in {0,40,50,60,80,100} {
-    \draw[black!18] (\x,-.15) -- (\x,3.1);
-    \node[anchor=north] at (\x,-.2) {$\x$};
-  }
-  \node[anchor=east] at (-4,2.75) {request};
-  \draw[fill=black!8,draw=black!70] (40,2.52) rectangle (100,2.98);
-  \node[anchor=east] at (-4,1.95) {source 1};
-  \draw[fill=scanBlue!15,draw=scanBlue] (0,1.72) rectangle (60,2.18);
-  \node[anchor=east] at (-4,1.15) {source 2};
-  \draw[fill=scanGreen!16,draw=scanGreen] (50,.92) rectangle (80,1.38);
-  \fill[black!20] (50,.92) rectangle (60,1.38);
-  \node[anchor=east] at (-4,.35) {return from};
-  \draw[fill=scanBlue!20,draw=scanBlue] (40,.12) rectangle (60,.58);
-  \draw[fill=scanGreen!20,draw=scanGreen] (60,.12) rectangle (80,.58);
-  \draw[fill=scanOrange!20,draw=scanOrange] (80,.12) rectangle (100,.58);
-  \node at (50,.35) {source 1};
-  \node at (70,.35) {source 2};
-  \node at (90,.35) {compute};
-  \draw[scan arrow,black!55] (0,-.65) -- (103,-.65)
-    node[right]{row $id$};
-\end{tikzpicture}
-\caption{Example of resuable query with one predicate on the primary ID column.The new request uses source 1 for $[40,60)$, source 2 for
-$[60,80)$, and computes $[80,100)$. The gray overlap in source 2 is omitted
-because source 1 already contains those occurrences. Cached rows outside
-the new request are also omitted.}
-\label{fig:cache-ranges}
-\end{figure}
+% \begin{figure}[htbp]
+% \centering
+% \begin{tikzpicture}[x=.10cm,y=1cm,font=\footnotesize]
+%   \foreach \x in {0,40,50,60,80,100} {
+%     \draw[black!18] (\x,-.15) -- (\x,3.1);
+%     \node[anchor=north] at (\x,-.2) {$\x$};
+%   }
+%   \node[anchor=east] at (-4,2.75) {request};
+%   \draw[fill=black!8,draw=black!70] (40,2.52) rectangle (100,2.98);
+%   \node[anchor=east] at (-4,1.95) {source 1};
+%   \draw[fill=scanBlue!15,draw=scanBlue] (0,1.72) rectangle (60,2.18);
+%   \node[anchor=east] at (-4,1.15) {source 2};
+%   \draw[fill=scanGreen!16,draw=scanGreen] (50,.92) rectangle (80,1.38);
+%   \fill[black!20] (50,.92) rectangle (60,1.38);
+%   \node[anchor=east] at (-4,.35) {return from};
+%   \draw[fill=scanBlue!20,draw=scanBlue] (40,.12) rectangle (60,.58);
+%   \draw[fill=scanGreen!20,draw=scanGreen] (60,.12) rectangle (80,.58);
+%   \draw[fill=scanOrange!20,draw=scanOrange] (80,.12) rectangle (100,.58);
+%   \node at (50,.35) {source 1};
+%   \node at (70,.35) {source 2};
+%   \node at (90,.35) {compute};
+%   \draw[scan arrow,black!55] (0,-.65) -- (103,-.65)
+%     node[right]{row $id$};
+% \end{tikzpicture}
+% \caption{Example of resuable query with one predicate on the primary ID column.The new request uses source 1 for $[40,60)$, source 2 for
+% $[60,80)$, and computes $[80,100)$. The gray overlap in source 2 is omitted
+% because source 1 already contains those occurrences. Cached rows outside
+% the new request are also omitted.}
+% \label{fig:cache-ranges}
+% \end{figure}
 
 With both sources valid, the missing inputs have this equivalent SQL
 description:

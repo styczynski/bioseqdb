@@ -19,50 +19,50 @@ Internally I distinguish several access policies which are specified by the pipe
   \item \textbf{Pack.} In case if borrowing is not possible, algorithm needs to request new memory permit (this is routed through custom pool allocator). Caller is then responsible for this memory chunk.
 \end{enumerate}
 
-\begin{figure}[H]
-\centering
-\begin{tikzpicture}[x=1cm,y=1cm,font=\footnotesize,
-  request/.style={draw=black!60,fill=black!3,minimum width=3.9cm,
-    minimum height=.72cm,align=center},
-  decision/.style={diamond,aspect=2.7,draw=black!60,
-    inner sep=3pt,align=center}]
-  \node[request] (q) at (6.5,4.6) {requested interval $[a,b)$};
-  \node[decision] (need) at (6.5,3.25) {one packed block needed?};
-  \draw[seq nine flow] (q)--(need);
-  \coordinate (stream) at (1.6,1.05);
-  \draw[seq nine flow,seqNineBlue] (need.west)-|node[pos=.18,above] {no} (stream);
-  \node[decision] (safe) at (9.05,1.9) {safe to borrow?};
-  \draw[seq nine flow] (need.east)-|node[pos=.3,above] {yes} (safe);
-  \draw[seq nine flow,seqNineGreen] (safe.west)-|node[pos=.27,above] {yes} (6.45,.45);
-  \draw[seq nine flow,seqNineOrange] (safe.east)-|node[pos=.27,above] {no} (11.5,.45);
-  \foreach \r in {0,1,2} {
-    \foreach \i in {0,1,2}
-      \draw[draw=seqNineBlue,fill=seqNineBlue!12]
-        (.5+.57*\i,.3-.5*\r) rectangle ++(.52,.36);
-  }
-  \draw[seq nine flow,seqNineBlue] (2.35,.46)--(2.35,-.54);
-  \node[align=center] at (1.55,-1.35)
-    {stream chunks\\reuse scratch memory};
-  \draw[fill=black!4,draw=black!50] (4.4,-.32) rectangle (8.3,.2);
-  \draw[draw=seqNineGreen,fill=seqNineGreen!20,thick]
-    (5.375,-.32) rectangle (7.325,.2);
-  \foreach \x in {5.375,6.35,7.325}
-    \draw[black!55] (\x,-.32)--(\x,.2);
-  \node[below,text=seqNineGreen] at (6.35,-.4) {borrow this interval};
-  \node[align=center] at (6.35,-1.5)
-    {existing packed units\\owner stays alive};
-  \foreach \i in {0,...,4}
-    \draw[seqNineOrange,fill=seqNineOrange!15]
-      (10.05+.52*\i,-.32) rectangle ++(.52,.52);
-  \node[below,text=seqNineOrange] at (11.35,-.4) {new packed interval};
-  \node[align=center] at (11.35,-1.5)
-    {allocate with a permit\\retain buffer and permit};
-\end{tikzpicture}
-\caption{Simplified view of different access policies}
-\label{fig:sequence-abstraction-layers}
-\end{figure}
+% \begin{figure}[H]
+% \centering
+% \begin{tikzpicture}[x=1cm,y=1cm,font=\footnotesize,
+%   request/.style={draw=black!60,fill=black!3,minimum width=3.9cm,
+%     minimum height=.72cm,align=center},
+%   decision/.style={diamond,aspect=2.7,draw=black!60,
+%     inner sep=3pt,align=center}]
+%   \node[request] (q) at (6.5,4.6) {requested interval $[a,b)$};
+%   \node[decision] (need) at (6.5,3.25) {one packed block needed?};
+%   \draw[seq nine flow] (q)--(need);
+%   \coordinate (stream) at (1.6,1.05);
+%   \draw[seq nine flow,seqNineBlue] (need.west)-|node[pos=.18,above] {no} (stream);
+%   \node[decision] (safe) at (9.05,1.9) {safe to borrow?};
+%   \draw[seq nine flow] (need.east)-|node[pos=.3,above] {yes} (safe);
+%   \draw[seq nine flow,seqNineGreen] (safe.west)-|node[pos=.27,above] {yes} (6.45,.45);
+%   \draw[seq nine flow,seqNineOrange] (safe.east)-|node[pos=.27,above] {no} (11.5,.45);
+%   \foreach \r in {0,1,2} {
+%     \foreach \i in {0,1,2}
+%       \draw[draw=seqNineBlue,fill=seqNineBlue!12]
+%         (.5+.57*\i,.3-.5*\r) rectangle ++(.52,.36);
+%   }
+%   \draw[seq nine flow,seqNineBlue] (2.35,.46)--(2.35,-.54);
+%   \node[align=center] at (1.55,-1.35)
+%     {stream chunks\\reuse scratch memory};
+%   \draw[fill=black!4,draw=black!50] (4.4,-.32) rectangle (8.3,.2);
+%   \draw[draw=seqNineGreen,fill=seqNineGreen!20,thick]
+%     (5.375,-.32) rectangle (7.325,.2);
+%   \foreach \x in {5.375,6.35,7.325}
+%     \draw[black!55] (\x,-.32)--(\x,.2);
+%   \node[below,text=seqNineGreen] at (6.35,-.4) {borrow this interval};
+%   \node[align=center] at (6.35,-1.5)
+%     {existing packed units\\owner stays alive};
+%   \foreach \i in {0,...,4}
+%     \draw[seqNineOrange,fill=seqNineOrange!15]
+%       (10.05+.52*\i,-.32) rectangle ++(.52,.52);
+%   \node[below,text=seqNineOrange] at (11.35,-.4) {new packed interval};
+%   \node[align=center] at (11.35,-1.5)
+%     {allocate with a permit\\retain buffer and permit};
+% \end{tikzpicture}
+% \caption{Simplified view of different access policies}
+% \label{fig:sequence-abstraction-layers}
+% \end{figure}
 
-\info{Borrowing}{Borrowing can fail if the region for example starts in the middle of storage unit in packed sequence, then we cannot reuse that memory chunk as it's misaligned}
+% \info{Borrowing}{Borrowing can fail if the region for example starts in the middle of storage unit in packed sequence, then we cannot reuse that memory chunk as it's misaligned}
 
 \subsection{Copying ranks from a PostgreSQL sequence}
 \label{sec:sequence-pg-rank-copy}
