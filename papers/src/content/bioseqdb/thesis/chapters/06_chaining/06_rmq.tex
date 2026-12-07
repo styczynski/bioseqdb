@@ -38,59 +38,65 @@ The last complex operation is local scan. After best candidate $j^{*}$ is select
 meaning that two anchors advcance equally and no more than k-mer span (as discussed earlier $k = \ell_{j^\star}$ for HPC disabled~\ref{info:minimap-hpc}). 
 If that's not the case, then minimap2 runs the local scan. The scan goes through all anchors in the query coordinate interval $q_i-D_{\mathrm{in}}\leq q_j\leq q_i-1$.
 This is implemented by first finding the first anchor in the tree with largest $q_i$ value that is strictly less than $q_j$ and then iterating candidates in decreasing order of $q_j$ value (this is ordinary tree traversal).
-The scan itself is implemented via $\Call{ScanLocalInterval}{T_{\mathrm{in}},i,D_{\mathrm{in}},B,S,f,p,t}$ pseudocode function and is very similar to forward chaining loop in minimap2 scalar algorithm~\ref{alg:chaining-b1}. The only difference is that in the forward chaining loop without RMQ
+The scan itself is implemented via $\Call{ScanLocalInterval}{T_{\mathrm{in}},i,D_{\mathrm{in}},B,S,f,p,t}$ pseudocode function and is very similar to forward chaining loop in minimap2 scalar algorithm. The only difference is that in the forward chaining loop without RMQ
 minimap2 iteration was driven by $max\_iter$ limit for anchors not sorted by query coordinate, while in the RMQ scan we don't have $max\_iter$ limit (the minimap2 skip counter is used in the same way - it stops iteration on anchors that don't improve score several times in a row).
 
 \subsection{RMQ in BioseqDB}
 \label{sec:chaining-bioseqdb-rmq-summary}
 
-In BioseqDB I implemented the same algorithm as minimap2 with some differences:
-
-\begin{table}[H]
-\centering
-\caption{Differences between minimap2 and BioseqDB RMQ}
-\label{tab:chaining-bioseqdb-rmq-differences}
-\small
-\setlength{\tabcolsep}{4pt}
-\renewcommand{\arraystretch}{1.12}
-\begin{tabularx}{\linewidth}{@{}
-  >{\raggedright\arraybackslash}p{.19\linewidth}
-  >{\raggedright\arraybackslash}X
-  >{\raggedright\arraybackslash}X@{}}
-\toprule
- & \textbf{Minimap2} & \textbf{BioseqDB}\\
-\midrule
-Local scan & Optional scan with complete scores and the B1 skip rule
-  & Local scan is implemented by disabled by default by setting \(D_{\mathrm{in}}=0\)\\
-\addlinespace
-Query interval & Composite bounds in
-  Algorithm~\ref{alg:chaining-minimap2-rmq}
-  & Includes both \(q_i-D\) and \(q_i\)\\
-\addlinespace
-Bandwidth check & Additionally rejects anchor when \(\delta>B\)
-  & Does not check that \\
-\addlinespace
-RMQ re-chaining & At most one extra forward run and backtracking step
-  with a larger bandwidth & No any re-chaining stage is implemented \\
-\addlinespace
-Backtracking & Uses the minimap2 backtracking algorithm~\ref{alg:chaining-minimap2-backtrack}
-  & Performs scalar BioseqDB backtracking which is similar algorithm to minimap2, however we could potentially use SIMD backtracking (backtracking isn't separate pipeline stage, so SIMD chaining selects both forward/backtrack in SIMD, while RMQ has it's own scalar backtracking)\\
-\bottomrule
-\end{tabularx}
-\end{table}
-
-\warn{Other algorithmic limitations}{
-There are some other limitations:
+In BioseqDB I implemented the same algorithm as minimap2 with some differences that were introduced due to simplicity of implementation and lack of more time to polish the algorithm:
 \begin{itemize}
-  \item Including \(q_j=q_i\) allows a link with no query advance. BioseqDB
-    searches from \((q_i-D,\mathrm{INT64\_MIN})\) to
-    \((q_i,\mathrm{INT64\_MAX})\), so every anchor at either query
-    boundary is eligible for selection (it should have minor impact on performance)
-  \item Omitting the bandwidth reject i.e \(\delta>B\) allows a link farther from the
-    diagonal than the configured \(B\) (this was ommited due to simpler code and RMQ having lesser priority than oder algorithms)
+\item BioseqDB RMQ uses scalar backtracking instead of SIMD due to how RMQ is constructed
+\item Minimap2 additionally checks \(\delta>B\) to reject some anchors, but in BioseqDB I skipped implamantation of that condition, which can generate major performance impact
+\item In BioseqDB I allow \(q_j=q_i\) which means that we select anchor with no query advance (gap in reference), which can generate minor performance impact
 \end{itemize}
-I didn't measure effects of these limtations neither on performance nor on quality of alignments.
-}
+
+% \begin{table}[H]
+%   \centering
+%   \caption{Differences between minimap2 and BioseqDB RMQ}
+%   \label{tab:chaining-bioseqdb-rmq-differences}
+%   \small
+%   \setlength{\tabcolsep}{4pt}
+%   \renewcommand{\arraystretch}{1.12}
+%   \begin{tabularx}{\linewidth}{@{}
+%     >{\raggedright\arraybackslash}p{.19\linewidth}
+%     >{\raggedright\arraybackslash}X
+%     >{\raggedright\arraybackslash}X@{}}
+%   \toprule
+%    & \textbf{Minimap2} & \textbf{BioseqDB}\\
+%   \midrule
+%   Local scan & Optional scan with complete scores and the counter skip rule
+%     & Local scan is implemented by disabled by default by setting \(D_{\mathrm{in}}=0\)\\
+%   \addlinespace
+%   Query interval & Excludes \(q_i-D\) and \(q_i\) and checks only values
+%     Algorithm~\ref{alg:chaining-minimap2-rmq}
+%     & Includes both \(q_i-D\) and \(q_i\)\\
+%   \addlinespace
+%   Bandwidth check & Additionally rejects anchor when \(\delta>B\)
+%     & Does not check that \\
+%   \addlinespace
+%   RMQ re-chaining & At most one extra forward run and backtracking step
+%     with a larger bandwidth & No any re-chaining stage is implemented \\
+%   \addlinespace
+%   Backtracking & Uses the minimap2 backtracking algorithm~\ref{alg:chaining-minimap2-backtrack}
+%     & Performs scalar BioseqDB backtracking which is similar algorithm to minimap2, however we could potentially use SIMD backtracking (backtracking isn't separate pipeline stage, so SIMD chaining selects both forward/backtrack in SIMD, while RMQ has it's own scalar backtracking)\\
+%   \bottomrule
+%   \end{tabularx}
+%   \end{table}
+  
+
+% \warn{Other algorithmic limitations}{
+% There are some other limitations:
+% \begin{itemize}
+%   \item Including \(q_j=q_i\) allows a link with no query advance. BioseqDB
+%     searches from \((q_i-D,\mathrm{INT64\_MIN})\) to
+%     \((q_i,\mathrm{INT64\_MAX})\), so every anchor at either query
+%     boundary is eligible for selection (it should have minor impact on performance)
+%   \item Omitting the bandwidth reject i.e \(\delta>B\) allows a link farther from the
+%     diagonal than the configured \(B\) (this was ommited due to simpler code and RMQ having lesser priority than oder algorithms)
+% \end{itemize}
+% I didn't measure effects of these limtations neither on performance nor on quality of alignments.
+% }
 
 % \info{Future work}{
 %   The backtracking for RMQ can be removed and I could use SIMD backtracking. This would require separating forward/backward chaining into separate pipeline stages. Moreover in the future I can use specialized GPU acceleartion for RMQ (as noted before G3SA contains kernels for RMQ which weren't used).

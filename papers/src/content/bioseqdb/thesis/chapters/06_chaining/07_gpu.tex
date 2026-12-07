@@ -175,15 +175,16 @@
 BioseqDB's \texttt{vulkan\_tiled\_dynamic\_programming} is the usual chaining algorithm that fixes one anchor \(i\) and examines earlier predecessors in
 batches of 32.
 
-The host first sets
+The host code first sets
 \[
   D=\max\{\texttt{max\_gap},\texttt{bandwidth}\}.
 \]
 and sorts anchors to filter them by adjacent reference gap greater than \(D\).
 For a fixed target, lane \(u\) first scores predecessor \(i-u-1\).  The next
-iteration moves all lanes 32 positions to the back.  Every active lane
+iteration moves all lanes 32 positions to the back and every active GPU lane
 calculates the complete value \(f_j+E(j,i)\) to then select one
 pair \((\text{score},j)\).
+This is the most naive and trivial implementation of the chaining on GPU.
 
 % \begin{algorithm}[H]
 % \caption{BioseqDB Vulkan forward chaining for one hard range}

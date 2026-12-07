@@ -4,6 +4,8 @@
 After chains are collected, we must note that several chains can naturally match the same part of a query in differents parts of the target.
 Sometimes there can be significant overlap between better chain and slightly worse one. For this reason minimap2 needs to classify chains 
 into two groups: primary chains and secondary chains and it reports all primary chains but limit reported secondary chains to some set runtime limit~\autocite{mmseqs2_issue_323}.
+I don't go into details of how this classification is done - it relies of lengths and both individual anchor scores and chain scores. BioseqDB uses the same formulas as minimap2 to do this classification~\cite{selfref_bioseqdb_primary_secondary}
+
 % Minimap considers chains from the highest score to the lowest:
 % \begin{itemize}
 %   \item Chains are classified either as \emph{primary} (best one) or \emph{secondary}

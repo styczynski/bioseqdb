@@ -8,25 +8,8 @@ some additional values (if they are requested by the user in query):
   \item \textbf{Mapping quality (MAPQ)} This estimates how subjectively good are the mapping locations (are we confident enough that this is a match)
 \end{itemize}
 
-Minimap defines diverges exactly as mentioned before in Section~\ref{sec:minimizer-divergence-history}:
-\begin{equation}
-  \widehat{\epsilon}=\frac{1}{k}\ln\frac{n}{m},
-  \qquad
-  \widehat{d}=1-\exp(-\widehat{\epsilon})
-            =1-\left(\frac{m}{n}\right)^{1/k}.
-  \label{eq:postprocessing-divergence}
-\end{equation}
-where $n$ is the number of minimizers that are part of chains and $m$ is the number of all query minimizers between first match and last match
-BioseqDB similarily to what minimap2 does, returns
-\(\widehat{d}\), which is approximation of \(\widehat{\epsilon}\) assuming low sequence divergence.
-To obtain \(n\) in BioseqDB I uise cumulative counts of minimizers by position, so subtracting two counts gives the number in an interval without
-sorting the emitted minimizers (this avoids cirtical problem I found earlier, which made this step thousands of time slower - Section~\ref{sec:minimizer-divergence-history}).
-
-For MAPQ, if two reference locations give nearly equal alignment scores, BioseqDB assigns
-low MAPQ, because both alignments may match well and we cannot be confident enough that this location is the correct one.
-
-The maximum MAPQ in minimap2 is 60 and it's similar to usual phred score scale used in base calling (for example in SAM formats), where $P=10^{-Q/10}$~\autocite{sam_format_specification}
-equal to 60 means 1 in million chance for error.
+In BioseqDB I implement the same simple calculation methods like in minimap2 rewritten in modern C++ standard.
+The exact formulas can be found here~\cite{selfref_bioseqdb_divergence_mapq_formulas}. It's worth noting that I couldn't find reliable material about methods used in minimap2, so the formulas are based on manual static code analysis done by me (as is the case for most of the algorithms mentioned in this thesis in context of minimap2)
 
 % BioseqDB uses a direct port of minimap2's heuristic~\autocite{minimap2_mapq_implementation}.
 % The equation is given below. Please note that alignment score is different to score given by chaining stage:

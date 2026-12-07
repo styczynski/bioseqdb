@@ -14,8 +14,7 @@ This is explained in the walkthrough appendix~\ref{app:sql-walkthrough}.
 
 In BioseqDB I used existing implementation of KSW2 (the algorithm by the author of minimap2 that uses AVX SIMD C intrinsics to implement DP calculations)
 from minimap2 and Block Aligner~\cite{minimap2_paper,block_aligner_paper}.
-The DP formulations follow what was described already easlier~\ref{sec:exact-dp}, where KSW2 provides various flavours of functions in its API primarily left/right extension and local mode~\ref{fig:alignment-boundary-modes}.
-KSW2 uses banded alignment where the maximum distances are fixed (for more details on that see chaining for maximum diagonal distance (bandwith)~\ref{fig:chaining-dotplot})
+KSW2 uses banded alignment where the maximum distances are fixed.
 The block aligner is more complex and uses moving square blocks to adaptively set this size of "bandwith", where we compute scores in the score matrix.
 
 % \begin{table}[H]
@@ -51,3 +50,5 @@ current score \(S\) at \((i,j)\) (meaning that we are matching $i$th symbol of t
 \end{equation}
 $e_{g}$ here is gap-extension penalty, which in this context means that we can disard all symbols from the best score to the current position by introducing a gap. This means 
 that effectively we just stop earlier if the distance from the diagonal gets to large, so practically Z-drop is more restrictive for correct setup.
+
+I didn't provide any improvements over KSW2 in BioseqDB except purely technical ones i.e migrating from C++ instrinsics to C++ Highway library and for block aligner the code was directly integrated to enable better compiler optimisations.

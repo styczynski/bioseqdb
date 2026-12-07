@@ -442,15 +442,16 @@ The \texttt{rid} value identifies a reference during indexing and a query segmen
 
 When porting the core of minimap2 algorithms I observed the following facts:
 \begin{enumerate}
-  \item The span contains no useful information as HPC is disabled by default and we don't have to support it at this time. For HPC disabled it can only carry information if the k-mer was at the start of the sequence (this can be checked via \emph{last\_pos} field)
-  \item \emph{rid} is completely useless during most of the pipeline
-  \item \emph{last\_pos} which is the end position of the k-mer is only 31 bits which introduces requirement to split long sequences before using minimap2.
-  \item \emph{kmer\_hash} is wide, but using more bits for hash than binary representation of k-mer is not giving any advantage (for example for DNA4 alpohabet if we encode each symbol in 2 bits then k=15 requires 30 bits for k-mer representation. Hashing 30-bits into 56-bit wide hash doesn't give any advantage as huge part of hashing space won't be used)
+  \item The span contains no useful information as HPC is disabled by default and we don't have to support it at this time. For HPC disabled it can only carry information if the k-mer was at the start of the sequence (this can be checked via \texttt{last\_pos} field)
+  \item \texttt{rid} is completely useless during most of the pipeline
+  \item \texttt{last\_pos} which is the end position of the k-mer is only 31 bits which introduces requirement to split long sequences before using minimap2.
+  \item \texttt{kmer\_hash} is wide, but using more bits for hash than binary representation of k-mer is not giving any advantage (for example for DNA4 alpohabet if we encode each symbol in 2 bits then k=15 requires 30 bits for k-mer representation. Hashing 30-bits into 56-bit wide hash doesn't give any advantage as huge part of hashing space won't be used)
 \end{enumerate}
 
-BioSeqDB's minimizer producers and collectors use special templated type \texttt{minimizer\_representation<L,K>}, which may accomodate different sizes based on input.
+BioSeqDB's minimizer producers and collectors use special templated type \\
+\texttt{minimizer\_representation<L,K>}, which may accomodate different sizes based on input.
 This approach was used in many places throughout the code to make sure the binary representations don't have to be longer than necessary in the most crucial places.
-The longest form still uses \emph{span} set to $k$, but it's not used for anything other than just padding of fields. Here $L$ is the number of
+The longest form still uses \texttt{span} set to $k$, but it's not used for anything other than just padding of fields. Here $L$ is the number of
 position bits and $K$ is the $k$-mer length.  This $L$ is unrelated to the SIMD
 lane count used earlier in the chapter.
 
@@ -535,7 +536,7 @@ For $K=15$, values through $L=33$ still fit in 64 bits, while $L=34$
 requires the two-word form.  The $\langle28,15\rangle$ form has a 35-bit hash
 field, but its minimap2 integer hash occupies only 30 bits.
 
-Currently the main parameter that drives used representation width is the number of position bits $L$ (this is compared against \emph{kmer\_size\_buckets} array).
+Currently the main parameter that drives used representation width is the number of position bits $L$ (this is compared against \texttt{kmer\_size\_buckets} array).
 Theoretically the template can produce a two-byte record, but this bucket isn't suppored at this moment (such small width make's it problematic to adjust as we need to have very short hash, which isn't ideal as shorter k-mers are more prone to collisions or limit the size of sequence to less than 256, which would be very specific optimisation)
 The $\langle2,2\rangle$ on the figure is just the demonstrative example to show that template is supported even in very degenerated edge cases (we don't actually use special form for sequences with less than 4 bases as it would make very little sense).
 

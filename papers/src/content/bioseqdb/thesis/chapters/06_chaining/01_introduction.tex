@@ -1,12 +1,7 @@
 \section{What happens with minimizers}
 \label{sec:chaining-purpose}
 
-When minimizers are generated and we take the intersection (by hash value) of the minimizer sets between the query and the reference, we get a set of seed hits which is encoded as anchors.
-
-\section{Chaining geometries}
-\label{sec:chaining-geometry}
-
-A seed hit is represented by an anchor
+When minimizers are generated and we take the intersection (by hash value) of the minimizer sets between the query and the reference, we get a set of "seed hits" which is encoded as anchors:
 \[
   a_i=(r_i,q_i,\sigma_i,\ell_i,g_i,\phi_i),
 \]
@@ -14,7 +9,7 @@ where \(r_i\) and \(q_i\) are inclusive seed-end coordinates on the reference
 and query, \(\sigma_i\) is the strand, \(\ell_i\) is the query span, \(g_i\)
 identifies a query segment, and \(\phi_i\) stores additional ordering flags.
 
-Below you can see the physical representation of the anchor in memory in minimap2 and in our implementation. We could potentially use adaptive representation similar to minimizers, but anchors are fewer than minimizers, so the benefit would be limited for additional complexity of C++ templates.
+For anchor's representation I didn't use similar adaptive representation as minimizers, because anchors are fewer in numbers than minimizers, so the benefit would be limited for additional complexity of C++ templates.
 
 % \begin{BioseqCppSnippet}
 %   typedef struct {
@@ -38,10 +33,10 @@ Below you can see the physical representation of the anchor in memory in minimap
 %   };
 % \end{BioseqCppSnippet}
 
-Figure~\ref{fig:chaining-dotplot} shows viasual interpretation. Valid
-anchors that can be used for chaining lie below and to the left of the current anchor. A chain can move
-between nearby diagonals to represent an insertion or deletion, but large
-diagonal changes receive a penalty or are not considered at all.
+% Figure~\ref{fig:chaining-dotplot} shows viasual interpretation. Valid
+% anchors that can be used for chaining lie below and to the left of the current anchor. A chain can move
+% between nearby diagonals to represent an insertion or deletion, but large
+% diagonal changes receive a penalty or are not considered at all.
 
 % \begin{figure}[tbp]
 % \centering
@@ -67,7 +62,7 @@ diagonal changes receive a penalty or are not considered at all.
 % \label{fig:chaining-dotplot}
 % \end{figure}
 
-\info{Why we look for anchors that are colinear?}{In the perfect scenario without gaps \(r_i-q_i\) is constant. An increasing diagonal coordinate indicates that in reference we matched more symbols than in the query (meaning insertion/deletion has occured). Chaining needs to specify costs for abandoning the main diagonal too much (intuitevely we don't want the case in which we introduce very large gap in the reference sequence just to match one or two symbols in the query, because it's improbable that some very large fragment was replaced during evolutionary processes by just a few bases)}
+\info{We need to look for colinear anchors}{In the perfect scenario without gaps \(r_i-q_i\) is constant. An increasing diagonal coordinate indicates that in reference we matched more symbols than in the query (meaning insertion/deletion has occured). Chaining needs to specify costs for abandoning the main diagonal too much (intuitevely we don't want the case in which we introduce very large gap in the reference sequence just to match one or two symbols in the query, because it's improbable that some very large fragment was replaced during evolutionary processes by just a few bases)}
 
 As we would like to have some well defined order of anchors, we sort them by strand and reference coordinate first, then by the additional metadata:
 \begin{equation}
@@ -96,9 +91,9 @@ If we repat the process enough for other fragments of query we will establih the
 and target asymetrically as  scoring functions don't distinguish between both inputs. The distinction was rather coming from their role in the alignment flow
 (the larger set of sequences can be called the set of references or targets, while the smaller one could be called queries).
 
-\info{Longest increasing sequence}{If the reference coordinates are increasing, then naive approach would be finding LIS (longest increasing subsequence) of query coordinates. You can think of the chaining as "improving" this simplistic approach by changing query coordinates to more complex scoring function which can handle gaps and other complex cases.}
+% \info{Longest increasing sequence}{If the reference coordinates are increasing, then naive approach would be finding LIS (longest increasing subsequence) of query coordinates. You can think of the chaining as "improving" this simplistic approach by changing query coordinates to more complex scoring function which can handle gaps and other complex cases.}
 
-The sorting mentioned in section~\ref{sec:chaining-geometry} is required, because what we would like to intuitively do is check where the first reference fragment can be placed in query sequence and when we move to the next anchor (increasing reference positon), the position of query should increase too (logically if the middle of query matches somewhere, then we should see the end of it, not the beggining).
+The sorting by reference coordinate is required, because what we would like to do intuitively, is to check where the first reference fragment can be placed in query sequence and when we move to the next anchor (increasing reference positon), the position of query should increase too (logically if the middle of query matches somewhere, then we should see the end of it, not the beggining).
 This introduces some emergent assymetry: it will be very likely to see one anchor in query matched with multiple anchors in referece (query can occur multiple times in reference), however what happens if one reference fragment is matched to multiple query fragments?
 This situation means that is hard to distinguish which part of the query is best to match:
 \begin{itemize}
@@ -106,16 +101,16 @@ This situation means that is hard to distinguish which part of the query is best
   \item $\text{Reference}\gets XYZVW, \text{Query}\gets VXVXVXV$ - we don't know what part (is this start or the end of query, or the middle part?) we should consider without looking at neighbours of $V$.
 \end{itemize}
 
-\warn{Emergent assymetry}{In the following chapters I will present new optimisations that are not discussed in the field of computational biology. The emergent assymetry will play important role when talking about the experimental results in separate chapter~\ref{sec:chaining-cpu-experimental-analysis}.} 
+% \warn{Emergent assymetry}{In the following chapters I will present new optimisations that are not discussed in the field of computational biology. The emergent assymetry will play important role when talking about the experimental results in separate chapter~\ref{sec:chaining-cpu-experimental-analysis}.} 
 
 \section{Chaining components}
 
 We defined the anchors that are input to chaining pipeline stage, however chaining itself isn't a monolith. It can be viewed as composition of several steps. 
 
-\info{Chaining pipeline}{Although chaining can be decomposed into several steps that are dispatched to differrent functions, in BioseqDB this is an internal implementation detail and we don't allow users to alter for example which backtracking backend is used (although we could expose parts of chaining as composable components in the future)}
+% \info{Chaining pipeline}{Although chaining can be decomposed into several steps that are dispatched to differrent functions, in BioseqDB this is an internal implementation detail and we don't allow users to alter for example which backtracking backend is used (although we could expose parts of chaining as composable components in the future)}
 
 Forward chaining (which is the core component) produces the score array \(f\) and predecessor array \(p\). Second most important step is backtracking (as typically in case of DP algorithms which fill some state matrices) reads the sorted anchors, \(f\), and \(p\). The backtracking writes theflat output
-anchor array supplied by the caller, denoted by \(A\) ($A$ can be viewed as type \texttt{anchor A\[\]}).
+anchor array supplied by the caller, denoted by \(A\) ($A$ can be viewed as type \texttt{anchor A}).
 
 The chaining can be fully decomposed into the following steps:
 \begin{enumerate}
@@ -140,22 +135,22 @@ record \(c\), its anchors occupy consecutive positions in forward order:
   A[c.\texttt{anchor\_start}+c.\texttt{anchor\_count}-1].
 \]
 
-The array \(A\) is constructed using $f$ and $p$ arrays. For every anchor \(i\), the two stored values mean:
-\begin{description}
-  \item[\(f_i\)] the score of the best chain that the selected forward
-    algorithm found with anchor \(i\) at its end.
-  \item[\(p_i\)] the index of the anchor immediately before \(i\) in that
-    chain. The value is \(-1\) when the best chain found for \(i\) starts at
-    \(i\)
-\end{description}
-For example,
-\[
-  p_7=5,\qquad p_5=2,\qquad p_2=-1
-  \quad\Longrightarrow\quad
-  7\to5\to2\to-1.
-\]
+% The array \(A\) is constructed using $f$ and $p$ arrays. For every anchor \(i\), the two stored values mean:
+% \begin{description}
+%   \item[\(f_i\)] the score of the best chain that the selected forward
+%     algorithm found with anchor \(i\) at its end.
+%   \item[\(p_i\)] the index of the anchor immediately before \(i\) in that
+%     chain. The value is \(-1\) when the best chain found for \(i\) starts at
+%     \(i\)
+% \end{description}
+% For example,
+% \[
+%   p_7=5,\qquad p_5=2,\qquad p_2=-1
+%   \quad\Longrightarrow\quad
+%   7\to5\to2\to-1.
+% \]
 
-\raggedbottom
+% \raggedbottom
 
 \colorlet{chainGray}{ThesisGray}
 \colorlet{chainBlue}{ThesisBlue}
@@ -190,7 +185,7 @@ Let's assume the minimizer span is always $k$. We now can say that after incorpo
 taking some symbols from query and assuming they form replacement and the rest forms a gap. For example let's say $q_i-q_j > r_i-r_j$. This means that we match more symbols in query than in reference, so indicates some deletion in the reference.
 So we can say $r_i-r_j$ symbols are replaced (or stay the same) while the leftover $(q_i-q_j)-(r_i-r_j)$ symbols form this deletion. This thinking is symmetrical so we just only need to use minimum and absolute value to make it more generic.
 
-Now we introduced $g(j,i)$ (the advance shared by the reference and query) and $\delta(j,i)$ (the remaining advance in whichever sequence moves farther).
+Now we introduced $g(j,i)$ (the advance shared by the reference and query) and $\delta(j,i)$ (the remaining advance in whichever sequence moves further).
 As k-mers represent hashed fragment of length $k$ we can assume that in our match we have exactly $\min\{q_i-q_j, r_i-r_j, k\}$ new symbols that matched.
 Hence we now define our first primitive score as $\min\{q_i-q_j, r_i-r_j, k\} = \min\{g(j,i), k\}$.
 
@@ -205,7 +200,7 @@ For that reason we will use function $\left\lfloor\text{Penalty}(\delta, g)\righ
   \item For large $g$ and $\delta$ our penalty function should be asymptotically the same for both $\delta$ and $g$. This is equivalent of saying that if we encounter very large gaps, then it doesn't matter if we increase the matching region between two fragments or increase the gap as both fragments are very dissimilar: $O_{\delta}(\text{Penalty}(\delta, g = \text{const})) = O_{g}(\text{Penalty}(\delta = \text{const}, g))$
 \end{itemize}
 
-\info{Symmetry}{Using $g$ and $\delta$ as only parameters for penalty function guarantees that scoring is symmetric. Symmetry makes sure that gap costs are the same for both query and reference.}
+% \info{Symmetry}{Using $g$ and $\delta$ as only parameters for penalty function guarantees that scoring is symmetric. Symmetry makes sure that gap costs are the same for both query and reference.}
 
 Our final score is then something of the following structure:
 \begin{equation}
@@ -359,7 +354,7 @@ We can observe that:
   \text{GlobalScore}(i) > \text{GlobalScore}(k)
 \end{aligned}
 \end{equation}
-This means that we can compute $\text{GlobalScore}(i)$ independently for each anchor and use it to calculate global score.
+This means that we can compute $\text{GlobalScore}(i)$ independently for each anchor and use it to calculate global score (this approach is base for implementation of RMQ queries for chaining)
 This is what was done in minimap2 as described in minigraph paper~\cite{minimap2_rmq_scoring_minigraph}.
 The problem is that the new linear gap scoring is very simplistic and does not exhibit some of the properties I discussed earlier.
 
