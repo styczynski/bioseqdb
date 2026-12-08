@@ -1,4 +1,4 @@
-\section{Building MPS}
+\subsection{Building MPS}
 \label{sec:index-construction}
 
 Building MPF index is rather simple as we traverse each fragment and can separately construct hashmaps with minimizers (and hashmaps for fragmenst are relatively
@@ -10,7 +10,7 @@ sort the complete vector, but for maps bigger than RAM this couldn't be done eff
   \item To reduce memory access costs as much as possible MPF treats each fragment as entirely separate sequence, thus minimizers on edges won't be generated (the first and last $k+w-2$ symbols). 
   This reduces minimizer density at edges but means that we access only one fragment to generate index entry.
   \item For MPS I use subtly different approach and I collect all minimizers. This means that during parallelized fragment read, the reader need to read not only own fragment, but also 
-  parts of fragment to the right and left. This is depicted as "context" on the figure below~\ref{fig:index-build-halos}.
+  parts of fragment to the right and left.
 \end{itemize}
 
 % \begin{figure}[htbp]
@@ -80,7 +80,4 @@ sort the complete vector, but for maps bigger than RAM this couldn't be done eff
 
 The spill path uses PostgreSQL's \texttt{BufFile} temporary-file interface.
 The sorter retains sorted runs in RAM when memory admission succeeds and
-spills them when it cannot reserve that memory. It can also move a retained
-run to a temporary file to make room for later work. Thus the merge structure
-in Figure~\ref{fig:index-mps-merge} does not require every run to be written
-to disk.
+spills them when it cannot reserve that memory.

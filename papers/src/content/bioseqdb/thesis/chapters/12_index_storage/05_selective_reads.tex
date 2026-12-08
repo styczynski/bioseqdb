@@ -1,22 +1,20 @@
-\section{Selective reads}
+\subsection{MPF selective reads}
 \label{sec:index-cold-loading}
 \label{sec:index-mps-selective-reads}
 
-Main benefit of MPS is that each group can be a single row within Postgres
-(if $n$, $m$ are not causing the array to spill over multiple chunks~\ref{fig:index-storage-layouts}).
-This means that minimap2 has to read and check every entry in index, while BioseqDB can only read entiore directory row 
+Main benefit of MPS is that each hash group can be a single row within Postgres.
+This means that minimap2 has to read and check every entry in index, while BioseqDB can only read entire hash directory row 
 and using $min(hash)$ and $max(hash)$ values to decide if we should read certain groups of minimizers.
 
-The similar logic applies to grouped MPF index as well, but in case of grouped MPF we can also check count array and if the count is very high, then 
-we can abandon readind reparate position array at all (the most frequent minimizers should be filtered out as they are not good candiates for anchors). 
-
-The hash-major MPS reader performs the following steps:
+The MPS reader performs the following steps:
 \begin{enumerate}
   \item Read and check the complete directory, then find hash ranges that intersect with query hashes.
   \item Read the selected controls to find each key's exact global occurrence count
   \item Apply the occurence count threshold: if the count is high, we don't process this hash
   \item Read the chunks selected by this filtering and read positions form them
 \end{enumerate}
+
+However the MPF indexing was usually faster in benchmarks due to random nature of hashes and the expensive built times of MPS (as we need to spill data to disk during construction).
 
 % \begin{figure}[htbp]
 % \centering

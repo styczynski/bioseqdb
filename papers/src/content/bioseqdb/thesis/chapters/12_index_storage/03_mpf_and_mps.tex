@@ -1,24 +1,24 @@
 \section{BioseqDB indexing abstractions}
 \label{sec:index-abstraction-layers}
 
-Indexes are stored separately in BioseqDB~\ref{lst:types-of-storage-entities-in-bioseqdb} to all internal sequence fragmented tables~\ref{fig:storage-length-buckets} 
-and they are separate entities to the usual indexes in Postgres which provide generic access paths to the tables.
+% Indexes are stored separately in BioseqDB~\ref{lst:types-of-storage-entities-in-bioseqdb} to all internal sequence fragmented tables~\ref{fig:storage-length-buckets} 
+% and they are separate entities to the usual indexes in Postgres which provide generic access paths to the tables.
 
-There is thin layer of abstraction over the indexes, so in the future implementation of other types of indexes is easy. The storage abstraction 
+There is thin layer of abstraction over the indexes storage in BioseqDB, so in the future implementation of other types of indexes is easy. The storage abstraction 
 requires implementer only to specify the type and depending on it we only need to provide logic to write the index chunks.
 One problem with current state of BioseqDB is that the index reading is not abstracted, so we encapsulate details of implementation, but they leak into pipeline (as the pipeline 
 currently needs to understand how we store minimizers).
 
-\info{Seed abstraction}{In the future I want to improve curent implementation to use abstract notion of "seed". I already extensively use templates, so 
-introducing new concept to represents types of seeds isn't a problem. This abstraction will allow to fully decouple indexing from the pipeline.
-Pipeline stages then could automatically detect how to compute certain seeds (like minimizers) and how to read and store them.
-Current BioseqDB implementation only uses minimizers, so I decided not to decicate my time to this idea.
-}
+% \info{Seed abstraction}{In the future I want to improve curent implementation to use abstract notion of "seed". I already extensively use templates, so 
+% introducing new concept to represents types of seeds isn't a problem. This abstraction will allow to fully decouple indexing from the pipeline.
+% Pipeline stages then could automatically detect how to compute certain seeds (like minimizers) and how to read and store them.
+% Current BioseqDB implementation only uses minimizers, so I decided not to decicate my time to this idea.
+% }
 
-I assume here that index store \emph{chunks} which are separate abstraction to the chunks in columnar tables.
-One chunk consists of bytes the index implementation needs to write or store and I assume the chunk cannot be larger than $960MB$ (due to Postgre's TOASTing limits). 
+I assume here that index store chunks which are separate abstraction to the chunks in columnar tables.
+One chunk consists of bytes the index implementation needs to write or store and I assume the chunk cannot be larger than $960MB$ (abritrary limit I chose).
 The chunks are stored in internal tables that does not use columnar storage, they're ordinary heap tables - I decided that columnar storage in this case won't give any advantage (although I didn't A/B test this approach).
-Additionally, index tables are create \texttt{UNLOGGED} to avoid unnecessary logging and to reduce the amount of data written to the disk.
+Additionally, index tables are created using \texttt{UNLOGGED} to avoid unnecessary logging and to reduce the amount of data written to the disk.
 
 There are several supported methods of storing index:
 
@@ -30,7 +30,7 @@ There are several supported methods of storing index:
     % \texttt{minimizers\_per\_sequence} uses this same layout.
     % Its sub-key is the number of one hash group, not a fragment number.
   \item \textbf{\texttt{INLINE\_PER\_SEQUENCE}}.
-    One sequence has a single chunk that is stored as Postgres varlena. This means that entire data stored for one sequence cannot exceed $960MB$ if that happens BioseqDB will error.
+    One sequence has a single chunk that is stored as Postgres varlena and entire data stored for one sequence cannot exceed $960MB$ if that happens BioseqDB will error.
     \texttt{symbol\_counts} is BiosqeDB index that uses this layout. It stores how many times each symbol occurs in that sequence and the payload is so small that it nicely fits into one small row.
   \item \textbf{\texttt{CHUNKED\_PER\_TABLE}}.
     This is special layout that in its implementation exposes only simple methods to access random chunks of the table. The idea is that some indexing structures may want 
@@ -150,20 +150,32 @@ Figure~\ref{fig:index-storage-layouts} shows what three of these layouts are rep
     \draw[arr,indexBlue] (10.22,{4.05-\i*0.56}) -- (11.02,{4.05-\i*0.56});
   }
 \end{tikzpicture}
-\caption[Logical concepts of the three index storage layouts]{Each index is drawn as five rows.
-The green brace represents the fact that the index structure represents all sequences stored in the table.
-The orange arrow shows that one locator corresponds to exactly one chunk (one row in the index table).
-The blue arrow shows that one fragment can have multiple chunks.
-In case of \textbf{\texttt{CHUNKED\_PER\_TABLE}} we only store chunk number and for \textbf{\texttt{CHUNKED\_PER\_FRAGMENT}} I store fragment's number and chunk number.
-}
+\caption[Logical concepts of the three index storage layouts]{Shows the abstraction of index types - either we write to one single chunked blob for entire table, we have single value per sequence or we have multiple chunks per sequence fragment.}
 \label{fig:index-storage-layouts}
+
+\begin{lstlisting}[style=bioseq-index-sql,
+  caption={Example definition of MPF index type that uses \texttt{CHUNKED\_PER\_FRAGMENT} layout},
+  label={lst:chunked-per-fragment-row}]
+CREATE TABLE bioseq_internal.seqidx_mpf_... (
+  query_key   BIGINT NOT NULL, -- which sequence in this shard
+  sub_key     BIGINT NOT NULL, -- which item of that sequence (can be fragment number but doesn't practically have to)
+  -- Then we store byte array defined by index implementation but split across chunks:
+  chunk_no    INT    NOT NULL, -- 0, 1, 2, ... of that item's byte string
+  chunk_bytes INT    NOT NULL, -- how many bytes this chunk holds
+  blob        BYTEA  NOT NULL, -- the bytes of this chunk
+  PRIMARY KEY (query_key, sub_key, chunk_no)
+);
+\end{lstlisting}
 \end{figure}
 
 % Keep the schema introduction, caption and SQL together across page breaks.
+% Definition for MPF index which is of type \textbf{\texttt{CHUNKED\_PER\_FRAGMENT}}:
+
+
 % \noindent\begin{minipage}{\linewidth}
-In reality the fragment's number can be viewed as a generic sub-key. This distorts the original meaning of \textbf{\texttt{CHUNKED\_PER\_FRAGMENT}}, because in relity it's just 
-"per-sequence" but with extra key: $\langle$query\_key,\\sub\_key,\\chunk\_no$\rangle$, while \textbf{\texttt{CHUNKED\_PER\_TABLE}} has $\langle$chunk\_no$\rangle$.
-This idea is depicted below by real SQL schema of internal storage:
+% % In reality the fragment's number can be viewed as a generic sub-key. This distorts the original meaning of \textbf{\texttt{CHUNKED\_PER\_FRAGMENT}}, because in relity it's just 
+% % "per-sequence" but with extra key: $\langle$query\_key,\\sub\_key,\\chunk\_no$\rangle$, while \textbf{\texttt{CHUNKED\_PER\_TABLE}} has $\langle$chunk\_no$\rangle$.
+% % This idea is depicted below by real SQL schema of internal storage:
 
 % \begin{lstlisting}[style=bioseq-index-sql,
 %   caption={One heap row of a per-fragment index.},
@@ -180,22 +192,22 @@ This idea is depicted below by real SQL schema of internal storage:
 % \end{lstlisting}
 % \end{minipage}
 
-The payload of an index is one byte array.
-\texttt{CHUNKED\_PER\_FRAGMENT} stores that array as rows of Listing~\ref{lst:chunked-per-fragment-row}.
-When the array is longer than one chunk, it is divided into chunk 0, chunk 1, and the following chunks.
-Those rows keep the same \texttt{query\_key} and the same \texttt{sub\_key}.
-A reader orders them by \texttt{chunk\_no} and concatenates \texttt{blob}.
+% The payload of an index is one byte array.
+% \texttt{CHUNKED\_PER\_FRAGMENT} stores that array as rows of Listing~\ref{lst:chunked-per-fragment-row}.
+% When the array is longer than one chunk, it is divided into chunk 0, chunk 1, and the following chunks.
+% Those rows keep the same \texttt{query\_key} and the same \texttt{sub\_key}.
+% A reader orders them by \texttt{chunk\_no} and concatenates \texttt{blob}.
 
-\info{Storage details}{
-\label{info:index-storage-details}
-  It's important to note that for minimizers per fragment MPF the sub-key number is the fragment number.
-I use the same column to store another number when the index is not split by fragment.
-Technically this means that \textbf{\texttt{CHUNKED\_PER\_FRAGMENT}} should have its name changed to something more appropriate.
-}
+% \info{Storage details}{
+% \label{info:index-storage-details}
+%   It's important to note that for minimizers per fragment MPF the sub-key number is the fragment number.
+% I use the same column to store another number when the index is not split by fragment.
+% Technically this means that \textbf{\texttt{CHUNKED\_PER\_FRAGMENT}} should have its name changed to something more appropriate.
+% }
 
-In code \texttt{pg\_supported\_indexes} is a special templated that connects those implementation classes to the registered indexes. This is frequent practice used by me - encoding 
-implementation vs. abstraction pairs as tuples in type lists created using template metaprogramming, so if extension is required we only need to write new type and add it into the 
-\texttt{pg\_supported\_indexes} template list. Checks if implementation is valid are done via C++26 concepts~\ref{lst:mpf-index-storage-check}:
+% In code \texttt{pg\_supported\_indexes} is a special templated that connects those implementation classes to the registered indexes. This is frequent practice used by me - encoding 
+% implementation vs. abstraction pairs as tuples in type lists created using template metaprogramming, so if extension is required we only need to write new type and add it into the 
+% \texttt{pg\_supported\_indexes} template list. Checks if implementation is valid are done via C++26 concepts~\ref{lst:mpf-index-storage-check}:
 
 % \begin{BioseqCppSnippet}[caption={Minimizers per fragment require fragment-chunk storage.},
 %   label={lst:mpf-index-storage-check}]
@@ -209,6 +221,8 @@ implementation vs. abstraction pairs as tuples in type lists created using templ
 % };
 % \end{BioseqCppSnippet}
 
+\clearpage
+
 \section{BioseqDB supported indexing}
 \label{sec:index-logical-layouts}
 
@@ -216,22 +230,16 @@ There are 3 implementations of indexes inside BioseqDB:
 \begin{itemize}
   \item \textbf{\texttt{minimizers\_per\_fragment}} (shortened to \texttt{mpf}) stores minimizers calculated per one fragment and uses \textbf{\texttt{CHUNKED\_PER\_FRAGMENT}} layout.
   \item \textbf{\texttt{minimizers\_per\_sequence}} (shortened to \texttt{mps}) stores minimizers calculated per sequence, but as the number of minimizers grows
-    they would not fit in a single chunk, thus one may consider using \textbf{\texttt{CHUNKED\_PER\_TABLE}}.
-    However, as mentioned, the sub-key~\ref{info:index-storage-details} is a number, so in MPS I use this number as a hash-group id, not as a hash.
-    The rows stay in the \textbf{\texttt{CHUNKED\_PER\_FRAGMENT}} layout even though
-    these numbers are not fragment numbers, as seen on the figure below~\ref{fig:index-mpf-mps}.
+    they would not fit in a single chunk, this format still uses \textbf{\texttt{CHUNKED\_PER\_FRAGMENT}} layout, but instead of storing one minimizer hashmap per fragment it stores one big hashmap per entire sequence~\ref{fig:index-mpf-mps}.
   \item \textbf{\texttt{symbol\_counts}}: stores counter of occurences of each symbol in a sequence, uses \textbf{\texttt{INLINE\_PER\_SEQUENCE}} layout, because the counter struct is very small,
     so Postgres inlines the varlena into the row.
 \label{lst:types-of-indexes-in-bioseqdb}
 \end{itemize}
 
-
-
-
 The main idea behind MPF and MPS was:
 \begin{itemize}
   \item \textbf{MPF}: I can keep small hashmaps separated so random queries during seeding stage, where we need to find common minimizers between query and target, can hit
-  CPU caches more often as the accesses are localized.
+  CPU caches more often as the accesses are localized. 
   \item \textbf{MPS}: The most frequent minimizers are trimmed by minimap2 and MPF trimming is done per fragment, so it's less reliable and can remove minimizers 
   that are locally frequent, but globally rare reducing total number of minimizers and speeding up processing at the cost of potentially missing some matches. Additionally,
   MPF needs to perform multiple hash lookups if we want to determine all locations of minimizer's occurences so there's also performance penalty. This penalty can be 
@@ -239,15 +247,7 @@ The main idea behind MPF and MPS was:
   Thus we can see there are several important trade-offs and it's not clear if the implementation of MPS should be more or less performant in theory.
   In case of BioseqDB as it would be very inneficient to store all minimizers individually, I decided to still generate minimizers per fragment, but store them and merge later
   during process that can potentially spill to disk (if the entire index fits into RAM then no spillage occurs, but if it doesn't there are heavy performance penalties).
-  Additionally I must note that MPS uses the trick described here~\ref{info:index-storage-details}, so the sub-key is a hash-group number, not fragment number.
-  This implies that if the query is short there will be not many groups to check, and as each group is held as heap rows, then MPS can be very fast, because it reads only the list of one group, not the entire index.
 \end{itemize}
-
-The figure~\ref{fig:index-mpf-mps} below shows 6 minimizer occurrences in a sequence, and panel~(c) shows the byte strings that store them.
-Panels~(a) and~(b) show the same six minimizers in two groupings.
-Panel~(c)and later illustrate the encoding of the strctures in binary strings (every rectangle onward is the binary string \texttt{blob} of one heap row from Listing~\ref{lst:chunked-per-fragment-row}), where 
-the label on the left is that row's \texttt{query\_key} and \texttt{sub\_key}.
-If a string is longer than one chunk, later chunks continue it under the same two numbers.
 
 % \subsubsection{Binary coding of non-grouped MPF}
 

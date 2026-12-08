@@ -1,6 +1,6 @@
-\begingroup
-\raggedbottom
-\subsection{What the results show}
+% \begingroup
+% \raggedbottom
+\subsection{Results interpretation}
 \label{sec:benchmark-interpretation}
 
 BioseqDB was evaluated on JOIN between query and reference tables where reference table contained only one sequence and reference table contained 1024 randomly generated sequences.
@@ -45,13 +45,12 @@ reuse the same kind of reference index and share most of the query pipeline.
   {Two minimizer implementations with MPF, Scalar-DP and Block held fixed.}
   {tab:bench-indexed-minimizers}
 
-\warn{An indexed row does not measure reference-index construction}{
 The benchmark requires a compatible persisted \emph{reference} index. It builds
 that index before restarting PostgreSQL, and does not rebuild its minimizers
 inside the measured query. The query sequences themselves have no persisted
 minimizer index: their minimizers are extracted to search the reference.
 Changing the minimizer therefore does not measure reference construction
-again, so the results above measure the same thing for the "index" case.}
+again, so the results above measure the same thing for the "index" case.
 
 In each small table, the upper duration is A: the complete query measurement,
 and the lower duration is B: the A time with substracted time for recorded CIGAR/MAPQ.
@@ -64,7 +63,7 @@ The exact specifications and measurement methotolopgy can be found in the benchm
 The minimap2 baseline is always gray in the tables, while preferred configuration (grouped-MPF with all SIMD routes) is marked with yellow colour.
 
 \Needspace{13\baselineskip}
-\subsubsection{Paying for the reference once}
+\subsubsection{I "pay" for the reference once}
 \label{sec:bench-index-benefit}
 
 The preferred BioseqDB configuration beats minimap2 when the reference index
