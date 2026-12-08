@@ -12,7 +12,7 @@ Postgres support array subscription operations natively, so I decided to support
 %   This incompatibility might be something to reconsider in the future.
 % }
 
-I provided utility functions for common operations like reversing and reverse-complementing slices as well, example available in listing~\ref{lst:sequence-sql-examples}.
+I provided utility functions for common operations like reversing\newline and reverse-complementing slices as well. An example is available in listing~\ref{lst:sequence-sql-examples}.
 \begin{lstlisting}[style=seq-nine-sql,
   caption={Zero-based slices and sequence transforms in SQL.},
   label={lst:sequence-sql-examples}]
@@ -27,14 +27,14 @@ SELECT s[2:10]::text AS middle,                       -- GTAACCGT
 FROM v;
 \end{lstlisting}
 
-The bounds follow a small set of intuitive rules simiar to design of slices in Python~\cite{python_common_sequence_operations}:
+The bounds follow a small set of intuitive rules similar to design of slices in Python\supercite{python_common_sequence_operations}:
 \begin{itemize}
   \item A missing lower bound means zero and missing upper bound means the
         sequence length.
   \item A negative bound counts from the end (example: for length 12, \(-4\) means 8) and bounds outside the sequence are clamped to its ends.
   \item An upper bound below the lower bound gives an empty slice, so \texttt{s[4:2]} has length zero.
   \item User can extract any element (symbol) from slice, which has separate SQL type \texttt{LETTER}. An out-of-range element, such as \texttt{s[12]} in this example,
-        gives SQL \texttt{NULL}. An explicit null slice bound also gives \texttt{NULL} i.e $s[a:\text{NULL}]$ is equivalent to $s[\text{NULL}:a]$ and is also equivalent to $s[\text{NULL}:\text{NULL}]$ (all of them result in \texttt{NULL})
+        gives SQL \texttt{NULL}. An explicit null slice bound also gives \texttt{NULL} i.e., $s[a:\text{NULL}]$ is equivalent to $s[\text{NULL}:a]$ and is also equivalent to $s[\text{NULL}:\text{NULL}]$ (all of them result in \texttt{NULL}).
 \end{itemize}
 
 Slicing can be implemented by just holding slice coordinates, without actually loading any sequences, using very simple coordinate arithmetic.

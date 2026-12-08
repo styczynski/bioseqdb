@@ -2,7 +2,7 @@
 
 \section{Authorship}
 
-I developed BioSeqDB over approximately three years with most of that time was dedicated to learning how alignment software works in general. Early work included
+I developed BioSeqDB over approximately three years with most of that time dedicated to learning how alignment software works in general. Early work included
 Python aligner prototypes written approximately two years ago. I
 designed the system and implemented the BioSeqDB-specific algorithms,
 representations and optimizations presented as my contributions in the
@@ -11,31 +11,31 @@ also required substantial integration, testing and performance work.
 
 BioseqDB code was designed and implemented by me:
 \begin{itemize}
-  \item Created ports of existing algorithms based on their high-level design into portable GPU kernels and SIMD kernels including my own custom optimisations (all the algorithms are custom implementations authored by me and include some novel optimisations)
-  \item Designed and implemented C++ interfaces, Postgres interfaces
-  \item Ported Citus/Hydra columnar storage to new PostgreSQL versions and adapted it to my custom needs
-  \item Benchmarking utilities
+  \item Created ports of existing algorithms based on their high-level design into portable GPU kernels and SIMD kernels including my own custom optimisations (all the algorithms are custom implementations authored by me and include some novel optimisations).
+  \item Designed and implemented C++ interfaces, Postgres interfaces.
+  \item Ported Citus/Hydra columnar storage to new PostgreSQL versions and adapted it to my custom needs.
+  \item Benchmarking utilities.
 \end{itemize}
 
 \subsection{AI disclosure}
 
 Frontier LLMs were involved in the following components:
 \begin{itemize}
-\item Creating custom code generation module that reads C++ attributes and generates boilerplace SQL and C++
-\item Creating website (with exclusion that documentation was written by me)
-\item Refactoring of the code (original code was refactored by LLM, which only includes very limited scopes like renaming functions, renaming files, fixing clang tidy warnings and errors and writing in-code doxygen descriptiopns). Please note that the work was purely limited to trivial refactors of the code and all implementation of any algorithms explained here was done purely by myself. 
+\item Creating a custom code generation module that reads C++ attributes and generates boilerplate SQL and C++
+\item Creating the website (with exclusion that documentation was written by me).
+\item Refactoring of the code (original code was refactored by LLM, which only includes very limited scopes like renaming functions, renaming files, fixing clang tidy warnings and errors and writing in-code doxygen descriptions). Please note that the work was purely limited to trivial refactors of the code and all implementation of any algorithms explained here was done purely by myself.
 \end{itemize}
 
 
 \section{Support}
 
-I would additionally like to thank entire Postgres dev team especially all Slack chanells members for their support and helpfulness.
+I would additionally like to thank the entire Postgres dev team, especially all Slack channels members for their support and helpfulness.
 
 \section{Artifacts, source code and packages}
 
 I provide the following resources along with the thesis:
 \begin{itemize}
-\item All source code \href{https://github.com/styczynski/bioseqdb}{GitHub}
-\item Documentation, tutorials and user references \href{https://bioseqdb.com/}{BioseqDB website}
+\item All source code\supercite{bioseqdb_source}.
+\item Documentation, tutorials and user references\supercite{selfref}.
 \end{itemize}
 

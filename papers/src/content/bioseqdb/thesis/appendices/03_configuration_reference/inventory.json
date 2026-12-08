@@ -589,7 +589,7 @@
       "purpose": "Enables automatic index incremental update when row is inserted into the table.",
       "value_descriptions": {
         "false": "Save new source rows without automatic index builds.",
-        "true": "Currently grouped MPF index (the default one) does not support this function and reports an error."
+        "true": "Currently MPF index (the default one) does not support this function and reports an error."
       },
       "notes": "You can always still manually update index via update_index function."
     },
@@ -1458,7 +1458,7 @@
       "default": "direct_compact_hash_lookup",
       "unit": null,
       "group": "index",
-      "purpose": "Changes how grouped MPF works when reading is performed",
+      "purpose": "Changes how MPF works when reading is performed",
       "value_descriptions": {
         "direct_compact_hash_lookup": "By default read hash directly from the hash bucket.",
         "control_block_scan": "Search the directory row for the hash bucket first"
@@ -1486,7 +1486,7 @@
       ],
       "unit": null,
       "group": "index",
-      "purpose": "Selects if we want to use grouped MPF version of index or non-grouped one (for writing only)",
+      "purpose": "Selects if we want to use MPF version of index or non-grouped one (for writing only)",
       "value_descriptions": {
         "true": "Prefer grouped version of MPF index over non-grouped (for writing only)",
         "false": "Use only non-grouped MPF when possible (for writing only)"

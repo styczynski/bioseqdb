@@ -101,14 +101,14 @@
     font=\scriptsize,minimum size=.32cm}]
 
 %% ---------------------------------------------------------------- (a)
-\node[panel] at (0,19.35)
-  {(a) One batch of rows gets read session instance with multiple scanners and each scanner has its own slots for caching};
+\node[panel,anchor=south west,text width=14.9cm,align=left] at (0,19.12)
+  {(a) One batch of rows gets a read session instance with multiple scanners and each scanner has its own slots for caching};
 \node[lead] at (0,19.0)
-  {Read session is created lazilly on first access};
+  {Read session is created lazily on first access};
 
 \draw[frame] (0,15.05) rectangle (2.7,18.55);
 \node[anchor=north west,font=\scriptsize\itshape,text=black!70]
-  at (.08,18.48) {one batch};
+  at (.08,18.56) {one batch};
 \foreach \i/\r in {0/7,1/8,2/9} {
   \draw[draw=seqNineBlue,fill=seqNineBlue!10]
     (.2,17.4-.95*\i) rectangle (2.5,18.1-.95*\i);
@@ -145,8 +145,8 @@
   (9.8,17.05) rectangle (12.4,17.95);
 \node at (11.1,17.5) {decoded chunk};
 
-\draw[frame] (9.65,15.05) rectangle (12.55,16.65);
-\node[anchor=north west,font=\scriptsize] at (9.75,16.58)
+\draw[frame] (9.65,15.05) rectangle (12.55,16.57);
+\node[anchor=north west,font=\scriptsize] at (9.75,16.50)
   {columnar relation};
 \foreach \i in {0,...,3} {
   \draw[draw=black!50,fill=black!5]
@@ -156,7 +156,7 @@
 
 \draw[seq nine flow,seqNineOrange] (8.85,17.9)--(9.65,17.5);
 \node[arrowlab,text=seqNineOrange,above] at (9.25,17.88) {miss};
-\draw[seq nine flow,seqNineOrange] (11.1,16.85)--(11.1,16.65);
+\draw[seq nine flow,seqNineOrange] (11.1,16.85)--(11.1,16.57);
 \node[arrowlab,text=seqNineOrange,anchor=west] at (11.25,16.75) {miss};
 \draw[seq nine flow,seqNineOrange] (9.65,17.3)--(8.85,17.55);
 \node[arrowlab,text=seqNineOrange,below] at (9.25,17.28) {copy};
@@ -167,14 +167,14 @@
 %% ---------------------------------------------------------------- (b)
 \node[panel] at (0,14.35)
   {(b) Reading is single-threaded with distribution to multiple thread workers};
-\draw[frame,fill=black!2] (0,11.35) rectangle (8.35,13.95);
+\draw[frame,fill=black!2] (0,11.35) rectangle (8.35,14.06);
 \node[anchor=north west,font=\scriptsize\itshape,text=black!70]
-  at (.1,13.88) {the PostgreSQL backend running the query};
-\draw[draw=black!50,fill=white] (.25,12.45) rectangle (3.45,13.55);
+  at (.1,14.00) {the PostgreSQL backend running the query};
+\draw[draw=black!50,fill=white] (.25,12.45) rectangle (3.45,13.42);
 \node[align=center] at (1.85,13.0) {the scanners\\of panel (a)};
 \draw[draw=seqNineOrange,fill=seqNineOrange!12]
-  (4.55,12.45) rectangle (8.1,13.55);
-\node[align=center] at (6.325,13.0) {one packed copy in memory};
+  (4.55,12.45) rectangle (8.1,13.42);
+\node[align=center] at (6.325,12.96) {one packed copy\\in memory};
 \draw[seq nine flow] (3.45,13.0)--(4.55,13.0);
 \foreach \i/\w in {0/1,1/2,2/3} {
   \draw[draw=seqNineGreen,fill=seqNineGreen!12]
@@ -231,7 +231,7 @@
 
 %% ---------------------------------------------------------------- (d)
 \begin{scope}[shift={(0,-1.32)}]
-\node[panel] at (0,6.35)
+\node[panel] at (0,6.98)
   {(d) Timeline of the scan with lifetimes of objects};
 
 \foreach \x in {4.85,5.85,6.95,8.2,9.55,10.75,13.75}
@@ -299,34 +299,34 @@
   {time};
 \end{scope}
 \end{tikzpicture}
-\caption{Illustration of structures used and operations performed on sequences during scan lifecycle}
+\caption{Illustration of structures used and operations performed on sequences during the scan lifecycle.}
 \label{fig:sequence-scan-lifecycle}
 \end{figure}
 
-Figure~\ref{fig:sequence-scan-lifecycle} shows how what is happening under the hood during the Postgres scan, but only in context of my C++ API:
+Figure~\ref{fig:sequence-scan-lifecycle} shows what is happening under the hood during the Postgres scan, but only in context of my C++ API:
 \begin{itemize}
-  \item (a)~Rows are referenced only by small locator objects. The scan works differently than usual Postgres scans as it doesn't immidietely do any processing, instead it 
+  \item (a)~Rows are referenced only by small locator objects. The scan works differently than usual Postgres scans as it doesn't immediately do any processing, instead it
   collects locators and group in batches. Each such locator row gets its own scanner with 16 fragment slots for caching. 
   The scanner is an internal object that implements reading mechanics for Postgres (small template abstraction that allows to provide generic reading/writing mechanics and pass them to my C++ pipeline code).
-  Each slot is used to cache some sequence framgment - if there's a miss, then I look in the decoded chunk cache
+  Each slot is used to cache some sequence fragment - if there's a miss, then I look in the decoded chunk cache
   (this is lower-layer decompression cache for sequences chunks which may store multiple unrelated sequences). If the fragment isn't available in chunk cache, I look up the relation itself, which involves calling custom table access method (TAM) and reading the disk.
   \item (b)~Each query batch has it's own session, which is destroyed when batch processing is finished.
-  The session is different entity to the chunk cache so relation isn't reopen when batch is finished and we keep large sequence chunks still in memory.
+  The session is a different entity to the chunk cache so the relation isn't reopened when the batch is finished and we keep large sequence chunks still in memory.
   At the start of the batch the backend first builds one materialized copy in memory and distributes that copy to workers from the pool.
   It's important that in this architecture we only have one backend thread which is responsible for reading relation.
   This means that the actual pipeline is run by single thread that submits various work to worker pool.
   I needed to read the relation on a single thread to avoid race conditions on PostgreSQL's process-local state which is not thread-safe -
   PostgreSQL starts (forks) a new server process for each client connection, and even parallel SQL starts extra background worker processes rather than extra threads inside the 
-  same backend~\autocite{postgresql17_tutorial_arch,postgresql17_how_parallel_query}.
+  same backend\supercite{postgresql17_tutorial_arch,postgresql17_how_parallel_query}.
   The same read could still be done in parallel by giving each reader its own backend: one way would be to fork a background worker with a database connection
   (which in this context is problematic as forking with pool running will result in segfaults due to limitation of used threading library) 
-  or open a second client session through libpq (libpq is thread-safe when each thread uses its own connection)~\autocite{postgresql17_bgworker,postgresql17_libpq_threading}.
+  or open a second client session through libpq (libpq is thread-safe when each thread uses its own connection)\supercite{postgresql17_bgworker,postgresql17_libpq_threading}.
   I did not take those paths for fragment reads during a query as it would complicate the implementation and this is something to be done in the future.
   \item (c)~Then a view object is built from two pointers - \texttt{state} is a piece tree together with the session that holds one scanner per source row and \texttt{ops} contains length, two flags and 
   two function pointers. The view is small abstraction that is used as container passed to multithreaded workers (providing function pointer serves as abstraction layer to divide non-Postgres code with actual Postgres implementation).
-  If the view is red I also save pointer to the cleanup (deallocation) callback, which serves as way to let Postgres know how to clean scanner slot if scan failes.
+  If the view is red I also save pointer to the cleanup (deallocation) callback, which serves as way to let Postgres know how to clean scanner slot if scan fails.
   \item (d)~At every batch end, in this order: (1)~release all worker's views, (2)~finish each scanner so its slot copies go, (3)~drop the session's memory.
-  The worker pool and the snapshot (snaphot is Postgres MVCC mechanism) naturally outlive the batch as discussed here.
+  The worker pool and the snapshot (snapshot is Postgres MVCC mechanism) naturally outlive the batch as discussed here.
   It might happen that we encounter an error and failing query skips C++ destructors, so steps 1--3 also run from a memory context callback (saved view release callback)
 \label{lst:sequence-scan-lifecycle-steps}
 \end{itemize}

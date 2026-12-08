@@ -1,7 +1,7 @@
 \section{Indexing for queries}
 \label{sec:index-storage-role}
 
-In previous chapter~\ref{sec:pg-storage-role} I describe how columnar and sequence storage layers are implemented in BioseqDB.
-The storage of sequences itself is not enough. We would like to be able to store computed minimizers (seeds/sketches)~\ref{lst:minimap-minimizer-cpp-decl} in a way that enables performant computations of alignments.
-They should be computed once when sequence is loaded from file or updated and then reused for subsequent select queries.
-I would like to describe existing aligners indexing strategies shortly as minimap2 indexing forms a base to BioseqDB indexing structures.
+In the previous chapter~\ref{sec:pg-storage-role} I describe how columnar and sequence storage layers are implemented in BioseqDB.
+The storage of sequences itself is not enough. We would like to be able to store computed minimizers (seeds/sketches) in a way that enables performant computations of alignments.
+They should be computed once when the sequence is loaded from a file or updated and then reused for subsequent select queries.
+I would like to describe existing aligner indexing strategies shortly as minimap2 indexing forms a base for BioseqDB indexing structures.

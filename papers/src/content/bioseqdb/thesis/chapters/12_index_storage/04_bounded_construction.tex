@@ -1,7 +1,7 @@
 \subsection{Building MPS}
 \label{sec:index-construction}
 
-Building MPF index is rather simple as we traverse each fragment and can separately construct hashmaps with minimizers (and hashmaps for fragmenst are relatively
+Building MPF index is rather simple as we traverse each fragment and can separately construct hashmaps with minimizers (and hashmaps for fragments are relatively
 small compared to all RAM capacity).
 Constructing MPS is more complex as I need to somehow store all minimizer globally and this can potentially be bigger than entire RAM capacity.
 Index builder could collect every $(hash,position,strand)$ record and
@@ -9,7 +9,7 @@ sort the complete vector, but for maps bigger than RAM this couldn't be done eff
 \begin{itemize}
   \item To reduce memory access costs as much as possible MPF treats each fragment as entirely separate sequence, thus minimizers on edges won't be generated (the first and last $k+w-2$ symbols). 
   This reduces minimizer density at edges but means that we access only one fragment to generate index entry.
-  \item For MPS I use subtly different approach and I collect all minimizers. This means that during parallelized fragment read, the reader need to read not only own fragment, but also 
+  \item For MPS, I use a subtly different approach and I collect all minimizers. This means that during parallelized fragment read, the reader needs to read not only own fragment, but also
   parts of fragment to the right and left.
 \end{itemize}
 

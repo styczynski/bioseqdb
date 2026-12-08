@@ -9,12 +9,12 @@ and using $min(hash)$ and $max(hash)$ values to decide if we should read certain
 The MPS reader performs the following steps:
 \begin{enumerate}
   \item Read and check the complete directory, then find hash ranges that intersect with query hashes.
-  \item Read the selected controls to find each key's exact global occurrence count
-  \item Apply the occurence count threshold: if the count is high, we don't process this hash
-  \item Read the chunks selected by this filtering and read positions form them
+  \item Read the selected controls to find each key's exact global occurrence count.
+  \item Apply the occurrence count threshold: if the count is high, we don't process this hash.
+  \item Read the chunks selected by this filtering and read positions from them.
 \end{enumerate}
 
-However the MPF indexing was usually faster in benchmarks due to random nature of hashes and the expensive built times of MPS (as we need to spill data to disk during construction).
+However, the MPF indexing was usually faster in benchmarks due to random nature of hashes and the expensive built times of MPS (as we need to spill data to disk during construction).
 
 % \begin{figure}[htbp]
 % \centering

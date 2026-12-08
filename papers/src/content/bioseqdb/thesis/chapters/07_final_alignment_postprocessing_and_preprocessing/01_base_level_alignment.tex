@@ -2,9 +2,9 @@
 \label{sec:final-alignment-role}
 \label{sec:final-alignment-cpu-contracts}
 
-In this short chapter I want to discuss last parts of the pipeline's algorithms. The first one is the base-level alignment.
-Chaining will tell us approximetely where two sequences match, but it isn't sufficient to tell which exact symbols correspond to which. The base-level alignment performs the dynamic programming specified in the introductory sections~\ref{sec:exact-dp} as
-now instead of matching entire target, we can just process target subsequence of size similar to the query size.
+In this short chapter I want to discuss the last parts of the pipeline's algorithms. The first one is the base-level alignment.
+Chaining will tell us approximately where two sequences match, but it isn't sufficient to tell which exact symbols correspond to which. The base-level alignment performs the dynamic programming specified in the introductory sections~\ref{sec:exact-dp} as
+now instead of matching the entire target, we can just process a target subsequence of size similar to the query size.
 
 \info{Conditional CIGAR execution}{
 BioseqDB doesn't call base-level alignment if no \path{bioseq.cigar()} is requested~\ref{lst:xdrop-zdrop-strategies}, so
@@ -12,10 +12,10 @@ then \path{bioseq.score()} only reflects the chaining score. If \path{bioseq.cig
 This is explained in the walkthrough appendix~\ref{app:sql-walkthrough}.
 }
 
-In BioseqDB I used existing implementation of KSW2 (the algorithm by the author of minimap2 that uses AVX SIMD C intrinsics to implement DP calculations)
-from minimap2 and Block Aligner~\cite{minimap2_paper,block_aligner_paper}.
+In BioseqDB I used an existing implementation of KSW2 (the algorithm by the author of minimap2 that uses AVX SIMD C intrinsics to implement DP calculations)
+from minimap2 and Block Aligner\supercite{minimap2_paper,block_aligner_paper}.
 KSW2 uses banded alignment where the maximum distances are fixed.
-The block aligner is more complex and uses moving square blocks to adaptively set this size of "bandwith", where we compute scores in the score matrix.
+The block aligner is more complex and uses moving square blocks to adaptively set this size of "bandwidth", where we compute scores in the score matrix.
 
 % \begin{table}[H]
 % \centering
@@ -48,7 +48,7 @@ current score \(S\) at \((i,j)\) (meaning that we are matching $i$th symbol of t
 \end{aligned}
 \label{eq:zdrop}
 \end{equation}
-$e_{g}$ here is gap-extension penalty, which in this context means that we can disard all symbols from the best score to the current position by introducing a gap. This means 
-that effectively we just stop earlier if the distance from the diagonal gets to large, so practically Z-drop is more restrictive for correct setup.
+$e_{g}$ here is gap-extension penalty, which in this context means that we can discard all symbols from the best score to the current position by introducing a gap. This means
+that effectively we just stop earlier if the distance from the diagonal gets too large, so practically Z-drop is more restrictive for correct setup.
 
-I didn't provide any improvements over KSW2 in BioseqDB except purely technical ones i.e migrating from C++ instrinsics to C++ Highway library and for block aligner the code was directly integrated to enable better compiler optimisations.
+I didn't provide any improvements over KSW2 in BioseqDB except purely technical ones i.e., migrating from C++ intrinsics to C++ Highway library and for block aligner the code was directly integrated to enable better compiler optimisations.

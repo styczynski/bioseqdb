@@ -41,7 +41,7 @@ Trying every earlier anchor would make this dynamic program expensive. Minimap2 
 \begin{itemize}
   \item \texttt{max\_iter} limits how many previous anchors we scan: this is the number of highest-numbered array positions before \(i\).
   \item \texttt{max\_skip} is the limit on skip counter \(s\). It starts at zero for every new \(i\) and is increased by one on visited anchor that fails to improve the score and decreased by one on visited anchor that improves the score. If skip counter exceeds limit we finish scan loop early and do not scan other previous anchors.
-  \item \texttt{m} is an extra candidate that is tested after the scan loop. It is the anchor with the highest score among all previously tested anchors (this is a measure to prevent skipping good chains due to too aggressive skip counter limit)
+  \item \texttt{m} is an extra candidate that is tested after the scan loop. It is the anchor with the highest score among all previously tested anchors (this is a measure to prevent skipping good chains due to too aggressive skip counter limit).
   \item \texttt{CanScore(j,i)} checks the anchor distances to make sure the anchor lies within the band (close to diagonal). It uses $D_x$ and $D_y$ for limits on reference and query distances respectively and $B$ for distance from diagonal.
 \end{itemize}
 
@@ -60,28 +60,28 @@ where \(B=\texttt{bw}\) where all parameters like $\texttt{bw}$ are minimap2's C
   D_y=\max(\texttt{max\_dist\_y},B).
 \]
 
-After a candidate \(j\) passes this checks, we calculate $E(i,j)$ score and then update $p_j$ if we see better score. We want to that $p_j$ was updated in scan for $i$. This can be understood as building chains in parallel where we want to save information about predecessor for each anchor:
+After a candidate \(j\) passes these checks, we calculate $E(i,j)$ score and then update $p_j$ if we see better score. We want to record that $p_j$ was updated in scan for $i$. This can be understood as building chains in parallel where we want to save information about predecessor for each anchor:
 \[
   t_{p_j}\gets i \qquad\text{when }p_j\geq0.
 \]
 If some time later in other scan we see that $t_{p_j}=i$ then we know that $p_j$ was updated in scan for $i$ (we already tested candidate with a larger anchor). If already visited anchor \(x\)
 fails to improve \(f_i\), then \(s\) increases by one. An improvement subtracts one from a positive
 \(s\) and the loop stops only when
-\(s>\texttt{max\_skip}\)
+\(s>\texttt{max\_skip}\).
 
 % \info{Interpretation}{This marking with skip counter can be intuitevely understood as a situation in which we try to improve the best chain by adding new anchor. If repeatedly this chain fails to improve the score, we don't want to waste more time on it.}
 
 \subsection{BioseqDB SIMD DP: exact and bounded batch}
 \label{sec:chaining-simd-forward}
 
-For one target anchor \(a_i\), scalar minimap2 froward chaining algorithm tests possible predecessors one at a
+For one target anchor \(a_i\), scalar minimap2 forward chaining algorithm tests possible predecessors one at a
 time.  During the scan it starts at \(a_{i-1}\) and walks towards the lower end of the search
 window. In SIMD implementation I did the same, but rewrite the scan: We place each predecessor candidate in batches of size $L$ (each batch is one SIMD vector) - one vector call can
 calculate as many as \(L\) values of \(E(j,i)\). We have two kinds of SIMD algorithm:
 
 \begin{enumerate}
   \item \texttt{exact\_visited}:
-        It it the most naive implementation: it calculates up to \(L\) pair scores together in a SIMD vector, but the rest of the code is still scalar like in minimap2.
+        It is the most naive implementation: it calculates up to \(L\) pair scores together in a SIMD vector, but the rest of the code is still scalar like in minimap2.
 
   \item \texttt{bounded\_batch\_}\allowbreak\texttt{approximate}:
         Algorithm does few technical optimisations like removing "visited" array used by minimap2, which is only used to detect cycles, which due to construction of algorithm don't occur.
@@ -123,13 +123,13 @@ candidate or an inactive lane receives \(-\infty\).
 
 Figure~\ref{fig:chaining-simd-lane-placement} depicts that now instead of single candidate being checked, we check batches:
 \begin{itemize}
-    \item \(C_{b,\lambda}\) holds total score for the candidates
-    \item \(\mathbf j_b\) holds position of the candidate which corresponds to $j$ in original minimap2 algorithm (the best end of chain for the current anchor)
-    \item \(\mathbf H^{(b)}\) holds the best score for the batch
-    \item \(\mathbf P^{(b)}\) is shown later on the next figure and holds the index for \(\mathbf H^{(b)}\)
+    \item \(C_{b,\lambda}\) holds total score for the candidates.
+    \item \(\mathbf j_b\) holds position of the candidate which corresponds to $j$ in original minimap2 algorithm (the best end of chain for the current anchor).
+    \item \(\mathbf H^{(b)}\) holds the best score for the batch.
+    \item \(\mathbf P^{(b)}\) is shown later on the next figure and holds the index for \(\mathbf H^{(b)}\).
 \end{itemize}
 
-Note that only \(\mathbf H^{(b)}\) and \(\mathbf P^{(b)}\) are presisted between scans. The superscript \((-1)\) over $H$ means that we got this value from previous scan.
+Note that only \(\mathbf H^{(b)}\) and \(\mathbf P^{(b)}\) are persisted between scans. The superscript \((-1)\) over $H$ means that we got this value from previous scan.
 
 \begin{figure}[H]
 \centering
@@ -221,14 +221,14 @@ Note that only \(\mathbf H^{(b)}\) and \(\mathbf P^{(b)}\) are presisted between
 \caption{How predecessor candidates are placed in four SIMD lanes. The lane number \(\lambda\)
 selects the corresponding column in all three vectors.  Blue boxes are
 candidate indices, orange boxes are calculated scores, and green boxes
-are best scores (the scores are improved vertically).  When a lane improves its new maximum has an orange outline.  Batch 3 is partial (we exhausted all candidates), so its two dashed lanes are inactive and their
+are best scores (the scores are improved vertically).  When a lane improves, its new maximum has an orange outline.  Batch 3 is partial (we exhausted all candidates), so its two dashed lanes are inactive and their
 totals are \(-\infty\).}
 \label{fig:chaining-simd-lane-placement}
 \end{figure}
 
 
 
-We operate on batches so we need to adjust our definition of skip counter.
+We operate on batches, so we need to adjust our definition of skip counter.
 Let \(S=\texttt{max\_chain\_skip}\):
 \begin{equation}
  U=\max\!\left\{1,\left\lfloor\frac{S}{L}\right\rfloor+1\right\}

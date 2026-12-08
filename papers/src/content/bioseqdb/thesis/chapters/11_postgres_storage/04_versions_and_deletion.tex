@@ -9,7 +9,7 @@ modify sequence data in the same time.
 Deleting sequence require performing two operations:
 \begin{itemize}
   \item Deleting row for fragment, which under the hood will mark the row as deleted in the row-mask metadata. 
-  \item As fragment is separate abstraction layer than columnar storage, I also store versions of rows in locators, so deletion just needs to invalidate that version (epoch)
+  \item As fragment is separate abstraction layer than columnar storage, I also store versions of rows in locators, so deletion just needs to invalidate that version (epoch).
 \end{itemize}
 
 % Each epoch has stored separate row in the catalog table (so it's one entry per sequence version):
@@ -48,7 +48,7 @@ The specific epoch's \texttt{state} follows very simple linear transitions:
 \begin{itemize}
   \item \textbf{Unpublished} ($0$). An insert has allocated an epoch (sequence version) and written fragments.
    Locator is then filled with state $0$ which is default one. It means that the locator in the user table is not yet written
-   (so the fragment is there, but there's no saved locator that points to it)
+   (so the fragment is there, but there's no saved locator that points to it).
   \item \textbf{Ready} ($1$). Locator was written to a table, so I update the epoch state to mark that this sequence version is used somewhere
    (not doing that might lead to dangling fragments that occupy storage but have no existing locator). This state is crucial to prevent a situation in which locator write fails or is rolled back, but fragment was written.
   \item \textbf{Invalid} ($2$). Locator cannot read this row version anymore, the underlying fragment shouldn't be accessed.

@@ -3,8 +3,8 @@
 \subsection{Results interpretation}
 \label{sec:benchmark-interpretation}
 
-BioseqDB was evaluated on JOIN between query and reference tables where reference table contained only one sequence and reference table contained 1024 randomly generated sequences.
-The cases where divided by me into two groups:
+BioseqDB was evaluated on a JOIN between query and the reference tables where the reference table contained only one sequence and the reference table contained 1024 randomly generated sequences.
+The cases were divided by me into two groups:
 \begin{itemize}
   \item \textbf{Index:} build the reference index first, restart PostgreSQL,
   then measure the query, including access to the stored index.
@@ -12,28 +12,28 @@ The cases where divided by me into two groups:
   and the query together. The query batch shares that temporary index.
 \end{itemize}
 
-I measured two times: A and B, where A (always top number) represents total processing time and B represents the sum of time with excluded CIGAR/MAPQ work.
-For heavy parallelisation this doesn't mean that B was exactly equal to all processing time for seeding, chaining till final alignment, but it's good measurement to validate where the majority of work can be spent.
+I measured two times: A and B, where A (always the top number) represents total processing time and B represents the sum of time with excluded CIGAR/MAPQ work.
+For heavy parallelisation this doesn't mean that B was exactly equal to all processing time for seeding, chaining till final alignment, but it's a good measurement to validate where the majority of work can be spent.
 In the future I plan to measure exactly which stages take the longest time with better instrumentation.
 
 The full tables below present only specific cell values, because the code for benchmarking selected tuples in non-deterministic order depending on processing speeds.
-The most important benchmarking values were still collected as main points of my interest were comparisons between DNA4/DNA5, different lengths, different k/w parameters and some 
-configurations wheren't optimised in reality (SIMD-ref role as naive SIMD scan implementation for example was to see how this performs in practice).
+The most important benchmarking values were still collected as the main points of my interest were comparisons between DNA4/DNA5, different lengths, different k/w parameters and some
+configurations weren't optimised in reality (SIMD-ref role as naive SIMD scan implementation for example was to see how this performs in practice).
 
 Overall the main outcomes are as follows:
 \begin{enumerate}
-  \item BioseqDB is the first tool to my knowing that integrates database with aligner software, so benchmarks are first of this kind.
-  \item Memory admission system and custom grouped-MPF index allow to achieve speedups for already built index by 3x to 8x compared to minimap2 in typical cases and 100x where heavy swapping occurs for long sequences
-  \item BioseqDB for preexisting index beats all common aligners and doesn't require any data preparation (other tools required customized scripts to split the long sequences into chunks)
-  \item BioseqDB without index is usually slower than minimap2, but faster than other similar aligner tools (this is acceptable due to nature of the typical use cases)
-  \item BisoeqDB exposed failures in terms of very inneficient GPU implementation and anomalous implementations of some of other coinfigurations (like scalar)
-  \item External aligners excluding BLAST, required me to split sequences beforehand and some of the splits were relatively small, 
-  meaning that the job for the tool (Winnowmap) was significantly easier. This means that BioseqDB is only capable solution outside of BLAST that can directly load very large sequences. When reading tables please note that this preprocessing 
-  bias the measured times for other aligners.
+  \item BioseqDB is the first tool, to my knowing, that integrates database with aligner software, so benchmarks are first of this kind.
+  \item Memory admission system and custom MPF index allow us to achieve speedups for an already built index by 3x to 8x compared to minimap2 in typical cases and 100x where heavy swapping occurs for long sequences.
+  \item BioseqDB for a preexisting index beats all common aligners and doesn't require any data preparation (other tools required customized scripts to split the long sequences into chunks).
+  \item BioseqDB without index is usually slower than minimap2, but faster than other similar aligner tools (this is acceptable due to the nature of the typical use cases).
+  \item BioseqDB exposed failures in terms of a very inefficient GPU implementation and anomalous implementations of some of other configurations (like scalar).
+  \item External aligners, excluding BLAST, required me to split sequences beforehand and some of the splits were relatively small,
+  meaning that the job for the tool (Winnowmap) was significantly easier. This means that BioseqDB is the only capable solution outside of BLAST that can directly load very large sequences. When reading tables, please note that this preprocessing
+  biases the measured times for other aligners.
 \end{enumerate}
 
 \Needspace{13\baselineskip}
-\subsubsection{Problems with indexed comaprison for minimizers}
+\subsubsection{Problems with indexed comparison for minimizers}
 \label{sec:bench-indexed-minimizers}
 
 Scalar and SIMD-ref have similar indexed times in this example, where they
@@ -45,7 +45,7 @@ reuse the same kind of reference index and share most of the query pipeline.
   {Two minimizer implementations with MPF, Scalar-DP and Block held fixed.}
   {tab:bench-indexed-minimizers}
 
-The benchmark requires a compatible persisted \emph{reference} index. It builds
+The benchmark requires a compatible persisted reference index. It builds
 that index before restarting PostgreSQL, and does not rebuild its minimizers
 inside the measured query. The query sequences themselves have no persisted
 minimizer index: their minimizers are extracted to search the reference.
@@ -53,21 +53,21 @@ Changing the minimizer therefore does not measure reference construction
 again, so the results above measure the same thing for the "index" case.
 
 In each small table, the upper duration is A: the complete query measurement,
-and the lower duration is B: the A time with substracted time for recorded CIGAR/MAPQ.
+and the lower duration is B: the A time with subtracted time for recorded CIGAR/MAPQ.
 This means that in BioseqDB B represents all the time excluding final alignment.
 You can find complete raw result tables in Benchmark results Section~\ref{sec:benchmark-results}.
 
-The measurements were performed on AWS machines of various classes always of size xlarge and local machine with MacOS ARM64.
-The exact specifications and measurement methotolopgy can be found in the benchmark section as well.
+The measurements were performed on AWS machines of various classes always of size xlarge and a local machine with macOS ARM64.
+The exact specifications and measurement methodology can be found in the benchmark section as well.
 
-The minimap2 baseline is always gray in the tables, while preferred configuration (grouped-MPF with all SIMD routes) is marked with yellow colour.
+The minimap2 baseline is always gray in the tables, while the preferred configuration (MPF with all SIMD routes) is marked with yellow colour.
 
 \Needspace{13\baselineskip}
 \subsubsection{I "pay" for the reference once}
 \label{sec:bench-index-benefit}
 
 The preferred BioseqDB configuration beats minimap2 when the reference index
-is available, but loses when index construction is included in this example.
+is available, but loses when index construction is included in this example. This is nevertheless a great success demonstrating that BioseqDB can speed up subsequent queries greatly.
 
 \BenchmarkSlice{aws-2-k15-w10}
   {minimap2,mpf-bounded-simd-block}
@@ -75,15 +75,12 @@ is available, but loses when index construction is included in this example.
   {The preferred configuration on M7I, with and without a prepared reference index.}
   {tab:bench-index-benefit}
 
-BioseqDB can then read its prepared lookup structures, as shown in
-Figures~\ref{fig:index-join-read-paths} and~\ref{fig:index-selective-load}, which is great success. User can usually spend more time once waiting for data load to benefit from faster queries.
-
 \Needspace{23\baselineskip}
 \subsubsection{RMQ/SIMD chaining performance}
 \label{sec:bench-chaining-choice}
 
 The preferred SIMD configuration is competitive, but the fastest chaining
-choice changes with the testing case and the machine. Suprisingly on MacOS where the most of the development was done SIMD-DP is the fastest one.
+choice changes with the testing case and the machine. Surprisingly, on macOS, where most of the development was done, SIMD-DP is the fastest one.
 I didn't measure region-specific timings (forward chaining/backward chaining) in this benchmark, so in the future I could spend more time investigating how algorithms compare in terms of memory accesses and 
 other datasets.
 
@@ -111,14 +108,14 @@ other datasets.
 
 I collect all other observations below:
 \begin{itemize}
-\item The local DNA5 the performance is much lower for the measurement without index than in its index measurement. "N" bases can be troublesome as the bit-packing representation if less-performant as padding for bits occupy more space.
-This also means that usual SIMD instructions needs extra bitshifts to extract the bits.
-\item Block Aligner improves complete time compared to KSW2
-\item MPF is both faster to query and faster to construct
-\item On M7A/M7I MPS configuration loses to minimap2 on complete time even though its B time is lower, which may indicate subtle bug.
-\item C7G measurement benchmark reported that indexed query is slower than no-index query, which means that BioseqDB requires further SIMD optimisation and with high probability contains bugs that became only visible on that architecture
-\item GPU native algorithms are slower than CPU, which indicate that my kernels are very far from being optimal (either naive reimplementation of CPU algorithms isn't feasible and/or there are implementation bugs)
-\item GPU failed for bigger tests, which indicates that algorithms require memory-management improvements as current allcoation exceeded GPU's VRAM
+\item For local DNA5, the performance is much lower for the measurement without index than in its index measurement. "N" bases can be troublesome as the bit-packing representation is less performant as padding for bits occupies more space.
+This also means that usual SIMD instructions need extra bitshifts to extract the bits.
+\item Block Aligner improves the complete time compared to KSW2.
+\item MPF is both faster to query and faster to construct.
+\item On M7A/M7I, the MPS configuration loses to minimap2 on complete time even though its B time is lower, which may indicate a subtle bug.
+\item C7G measurement benchmark reported that the indexed query is slower than the no-index query, which means that BioseqDB requires further SIMD optimisation and with high probability contains bugs that became only visible on that architecture.
+\item GPU native algorithms are slower than CPU algorithms, which indicates that my kernels are very far from being optimal (either naive reimplementation of CPU algorithms isn't feasible and/or there are implementation bugs).
+\item GPU failed for bigger tests, which indicates that algorithms\newline require memory-management improvements as the current allocation exceeded GPU's VRAM.
 \end{itemize}
 
 

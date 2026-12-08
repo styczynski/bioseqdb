@@ -19,36 +19,36 @@
 \section{Designing sequence abstraction}
 \label{sec:sequence-abstractions}
 
-Suppose user stores large genome sequence in one row, but only wants to align specific small part of it (let's say we know location of one protein-coding human gene and are interested only in finding occurences of that gene).
-It would be very wasteful if I didn't provide built-in functionality to load only that small region. This region could be stored on disk, so we only have it's locator poiting to a specific chunk in the table.
+Suppose user stores large genome sequence in one row, but only wants to align specific small part of it (let's say we know location of one protein-coding human gene and are interested only in finding occurrences of that gene).
+It would be very wasteful if I didn't provide built-in functionality to load only that small region. This region could be stored on disk, so we only have it's locator pointing to a specific chunk in the table.
 
 \info{Physical storage}{
-  "Locator" refers to a small structure holding sequence metadata and pointer to its actal location in the storage system.
-  More on is explained in physcial storage chapter~\ref{sec:pg-storage-role}.
-  For now, I assume it's only an opaque pointer to sequence and use term "hydration" describing the process of converting it into a sequence itself or its fragment (as continous byte array in RAM).
+  "Locator" refers to a small structure holding sequence metadata and pointer to its actual location in the storage system.
+  More on is explained in physical storage chapter~\ref{sec:pg-storage-role}.
+  For now, I assume it's only an opaque pointer to sequence and use term "hydration" describing the process of converting it into a sequence itself or its fragment (as continuous byte array in RAM).
 }
 
 On the other hand, we can load sequences from fasta file, where parser can be writing to RAM, so our sequence could refer to location in memory, where all sequences are pooled into one memory region to avoid constant allocation/reallocation.
 In yet another case, in tests we would like to use standard library containers to prepare and examine sequences (potentially even somebody could directly call some internal BioseqDB functions as standalone alignment library).
-This created a design challenge: same sequence can be passed as relationship locator, region in memory pool in RAM, can be provided as a whole as standrad container or as only a fragment (if user wants to operate only on specific slice or if it does not fit in RAM or RAM is limited, so we cannot fit entire sequence directly there)
+This created a design challenge: same sequence can be passed as relationship locator, region in memory pool in RAM, can be provided as a whole as standard container or as only a fragment (if user wants to operate only on specific slice or if it does not fit in RAM or RAM is limited, so we cannot fit entire sequence directly there)
 These fragments should also be shareable, so parallel alignment to the same sequence doesn't have to load them multiple times.
 
 
 There are several existing libraries for interfacing with genomic sequences.
-SeqAn\autocite{REINERT2017157,seqanManual} is a C++ library that provides modern interface for composing efficient sequence-analysis
+SeqAn\supercite{REINERT2017157,seqanManual} is a C++ library that provides modern interface for composing efficient sequence-analysis
 software from generic C++ components. Its library includes sequence
 representations, indexes and configurable alignment algorithms with SIMD
 alignment. SeqAn, however, has many limitations - SIMD algorithms are mostly limited to auto-vectoriztion provided by the compiler (which doesn't have to be portable in most cases) and offers very narrow set of features for custom pipelines.
-It would be hard to directly reuse it for implementation of mentioned features~\cite{seqanSequencesInDepth}. Using SeqAn would require deep integration, hence I decided to address the design challenges by designing 
-own C++ system of templates with different specializations driven by C++ concepts (inspired by HPC MPI code~\cite{uhl2026conceptspracticecmpi}).
+It would be hard to directly reuse it for implementation of mentioned features\supercite{seqanSequencesInDepth}. Using SeqAn would require deep integration, hence I decided to address the design challenges by designing
+own C++ system of templates with different specializations driven by C++ concepts (inspired by HPC MPI code\supercite{uhl2026conceptspracticecmpi}).
 
-The architecture of BioseqDB pipeline is very custom and uses only SeqAn's alphabet layer~\autocite{seqan3AlphabetsDocs}.
+The architecture of BioseqDB pipeline is very custom and uses only SeqAn's alphabet layer\supercite{seqan3AlphabetsDocs}.
 This means that libraries using SeqAn code as base, could be just slightly adjusted to be able to work with BioseqDB pipelines.
 
-The lazy interface is really important for BioseqDB to improve it's performance utilising late-materialization strategies similar to those described in literature~\autocite{Chernishev2022ACS}
+The lazy interface is really important for BioseqDB to improve it's performance utilising late-materialization strategies similar to those described in literature\supercite{Chernishev2022ACS}
 The core of the implementation is template-driven type \path{compact_sequence_range<R>} that has many specializations for various alphabets (it can capture reference to existing stdlib container, to a raw byte array or manage it's own memory).
 The interface then undergoes type-erasure so the templated type can be used as single concrete type from C (Postgres calling C interfaces).
-I provide extensive description here~\cite{selfref_bioseqdb_abstractions}.
+I provide extensive description here\supercite{selfref_bioseqdb_abstractions}.
 
 \section{Packed symbols and a common C++ interface}
 \label{sec:compact-sequence-range}
@@ -57,30 +57,30 @@ I provide extensive description here~\cite{selfref_bioseqdb_abstractions}.
 The template-driven design allows usage of any arbitrary alphabet for sequences, though for now I only support DNA4 and DNA5.
 
 Sequence is encoded using bitpacking - the symbols are converted into integers values with specified fixed number of bits per symbol, then several symbols are packed into one single storage unit. Storage unit can be integer of any physical size.
-This is generalisation of bitpacking strategies commonly used in other software like packed-seq~\cite{packed_seq_library} Rust library developed by author of SIMD minimizers paper. packed-seq Rust library offers non-alphabet-generic packing~\cite{packed_seq_docs}.
-My design was more inspired by SeqAn approach where packing container is available, but very limited in features~\cite{seqanManual}.
+This is generalisation of bitpacking strategies commonly used in other software like packed-seq\supercite{packed_seq_library} Rust library developed by author of SIMD minimizers paper. packed-seq Rust library offers non-alphabet-generic packing\supercite{packed_seq_docs}.
+My design was more inspired by SeqAn approach where packing container is available, but very limited in features\supercite{seqanManual}.
 
 SeqAn alphabet assigns each symbol an integer called rank (encoding of symbol). For DNA4,
 the four ranks are \(A=0\), \(C=1\), \(G=2\), and \(T=3\). Each \path{compact_sequence_range<R>} type needs to know certain properties of the encoding that are held using CRTP in \path{compact_sequence_range<R>::traits} type. 
 
-In my storage abstraction, symbols never spill to other storage units (symbols are aligned to storage units) i.e to retrieve some symbol you always need to access at most one storage unit.
+In my storage abstraction, symbols never spill to other storage units (symbols are aligned to storage units) i.e., to retrieve some symbol you always need to access at most one storage unit.
 The properties in traits type are either types or constexpr static expressions/functions:
 \begin{itemize}
-  \item \path{alphabet_type} - type of the alphabet
-  \item \path{storage_unit} - type of the underlying storage unit (\path{uint8_t}, \path{uint16_t}, \path{uint32_t}, \path{uint64_t}) - this is parameter of SQL type as well when user request sequence column type: \path{bioseq.seq('DNA4', 64)}
-  \item \path{alphabet_size} - number of symbols in the alphabet
-  \item \path{unit_width} - width in bits of the storage unit: \(\text{sizeof(storage\_unit)} \times 8\)
+  \item \path{alphabet_type} - type of the alphabet.
+  \item \path{storage_unit} - type of the underlying storage unit (\path{uint8_t}, \path{uint16_t}, \path{uint32_t}, \path{uint64_t}) - this is parameter of SQL type as well when the user requests a sequence column type: \path{bioseq.seq('DNA4', 64)}.
+  \item \path{alphabet_size} - number of symbols in the alphabet.
+  \item \path{unit_width} - width in bits of the storage unit: \(\text{sizeof(storage\_unit)} \times 8\).
   \item \path{bits_per_char} - stored bits per symbol. The default packed
   representation uses \(\left\lceil\log_2(\text{alphabet\_size})\right\rceil\),
   giving two bits for DNA4 and three for DNA5.
-  \item \path{letters_per_unit} - number of symbols that can be packed into one storage unit: \(\left\lfloor\frac{\text{unit\_width}}{\text{bits\_per\_char}}\right\rfloor\)
-  \item \path{unit_used_bits} - number of bits used in the storage unit (for alphabet sizes that are not a power of two, some bits must stay unassigned): \(\text{letters\_per\_unit} \times \text{bits\_per\_char}\)
-  \item \path{unit_leftover_bits} - number of bits leftover in the storage unit: \(\text{unit\_width} - \text{unit\_used\_bits}\)
-  \item \path{char_mask} - mask for the last symbol in the storage unit
-  \item \path{rev_char_mask} - mask for the first symbol in the storage unit
-  \item \path{used_storage_mask} - mask for the used bits in the storage unit
-  \item Conversion functions for converting between storage unit and symbol: \path{letter_to_symbol}, \path{letter_to_char}, \path{letter_complement}
-  \item Utilities for generating k-mer masks: \path{kmer_mask}
+  \item \path{letters_per_unit} - number of symbols that can be packed into one storage unit: \(\left\lfloor\frac{\text{unit\_width}}{\text{bits\_per\_char}}\right\rfloor\).
+  \item \path{unit_used_bits} - number of bits used in the storage unit (for alphabet sizes that are not a power of two, some bits must stay unassigned): \(\text{letters\_per\_unit} \times \text{bits\_per\_char}\).
+  \item \path{unit_leftover_bits} - number of bits left over in the storage unit: \newline\(\text{unit\_width} - \text{unit\_used\_bits}\).
+  \item \path{char_mask} - mask for the last symbol in the storage unit.
+  \item \path{rev_char_mask} - mask for the first symbol in the storage unit.
+  \item \path{used_storage_mask} - mask for the used bits in the storage unit.
+  \item Conversion functions for converting between storage unit and symbol: \path{letter_to_symbol}, \path{letter_to_char}, \path{letter_complement}.
+  \item Utilities for generating k-mer masks: \path{kmer_mask}.
 \end{itemize}
 
 The figure below~\ref{fig:lsb-packed-layout} shows an example of how I bitpack DNA4 sequence in storage units.
@@ -126,7 +126,7 @@ slots are padding, which occurs at the end of the sequence as rarely sequence si
   Resulting binary still is optimised down to more convenient size, however I put lots of burden onto the compiler and linker.
   The goal of user-supplied storage widths was to observe how they affect performance and if they affect it at all. 
   
-  Currently in some parts of the pipeline I still cast the stored types to \text{uint32\_t}, this happens because some algorithms like SIMD chaining require
+  Currently, in some parts of the pipeline I still cast the stored types to \text{uint32\_t}, this happens because some algorithms like SIMD chaining require
   larger widths to store indices and scores. Extracting  symbols directly from storage unit is a complex process involving lots of bitwise operations, 
   so at this time most algorithms (SIMD/GPU) cannot operate directly on packed sequences as this would require lots of additional engineering effort.
   I needed to add conversion helpers that copy requested ranges of sequence into non-bitpacked sequence that is easier to work with.

@@ -62,7 +62,7 @@ For anchor's representation I didn't use similar adaptive representation as mini
 % \label{fig:chaining-dotplot}
 % \end{figure}
 
-\info{We need to look for colinear anchors}{In the perfect scenario without gaps \(r_i-q_i\) is constant. An increasing diagonal coordinate indicates that in reference we matched more symbols than in the query (meaning insertion/deletion has occured). Chaining needs to specify costs for abandoning the main diagonal too much (intuitevely we don't want the case in which we introduce very large gap in the reference sequence just to match one or two symbols in the query, because it's improbable that some very large fragment was replaced during evolutionary processes by just a few bases)}
+\info{We need to look for colinear anchors}{In the perfect scenario without gaps \(r_i-q_i\) is constant. An increasing diagonal coordinate indicates that in reference we matched more symbols than in the query (meaning insertion/deletion has occurred). Chaining needs to specify costs for abandoning the main diagonal too much (intuitively we don't want the case in which we introduce very large gap in the reference sequence just to match one or two symbols in the query, because it's improbable that some very large fragment was replaced during evolutionary processes by just a few bases).}
 
 As we would like to have some well defined order of anchors, we sort them by strand and reference coordinate first, then by the additional metadata:
 \begin{equation}
@@ -78,26 +78,26 @@ As we would like to have some well defined order of anchors, we sort them by str
 \label{eq:chaining-order}
 \end{equation}
 
-Comparison is lexicographic in \(K_r\), \(K_q\), and the full \(q_i\). The hashing doesn't need full 64 bits for query position i.e if query coordinates $q_i$ exceed \(2^{32}\) we still have correct order as the leftmostpart is still the fragment number $g_i$ (fragments won't be larger than $2^{32}$). Fragmentation of sequences is discussed later in the storage chapter.
+Comparison is lexicographic in \(K_r\), \(K_q\), and the full \(q_i\). The hashing doesn't need full 64 bits for query position i.e., if query coordinates $q_i$ exceed \(2^{32}\) we still have correct order as the leftmost part is still the fragment number $g_i$ (fragments won't be larger than $2^{32}$). Fragmentation of sequences is discussed later in the storage chapter.
 
 The ordering is required, because the chaining wants to process anchors in sequential order (increasing query positions), while we build chains of anchors using reference positions.
 
 \section{Intuitive interpretation}
 \label{sec:chaining-interpretation}
 
-We need to first understand how intuitively human would align sequences. First we choose a random fragment of query and use text search in our editor to find that exact fragment. The longer fragment is better, because it's less likely that we found it just because of random subsitutions ocurring.
-At first we won't find it, but we repeatadly delete chacters from the fragment start or end until match is found. Each match corresponds to possible location in the target sequence.
-If we repat the process enough for other fragments of query we will establih the most probable locations of query in the target sequence (by seeing groups of matches). Throughout this chapter we will never gave any reason to treat query
-and target asymetrically as  scoring functions don't distinguish between both inputs. The distinction was rather coming from their role in the alignment flow
+We need to first understand how a human would intuitively align sequences. First, we choose a random fragment of query and use text search in our editor to find that exact fragment. The longer fragment is better, because it's less likely that we found it just because of random substitutions occurring.
+At first, we won't find it, but we repeatedly delete characters from the fragment start or end until a match is found. Each match corresponds to a possible location in the target sequence.
+If we repeat the process enough for other fragments of query we will establish the most probable locations of query in the target sequence (by seeing groups of matches). Throughout this chapter we will never give any reason to treat query
+and target asymmetrically as  scoring functions don't distinguish between both inputs. The distinction was rather coming from their role in the alignment flow.
 (the larger set of sequences can be called the set of references or targets, while the smaller one could be called queries).
 
 % \info{Longest increasing sequence}{If the reference coordinates are increasing, then naive approach would be finding LIS (longest increasing subsequence) of query coordinates. You can think of the chaining as "improving" this simplistic approach by changing query coordinates to more complex scoring function which can handle gaps and other complex cases.}
 
-The sorting by reference coordinate is required, because what we would like to do intuitively, is to check where the first reference fragment can be placed in query sequence and when we move to the next anchor (increasing reference positon), the position of query should increase too (logically if the middle of query matches somewhere, then we should see the end of it, not the beggining).
-This introduces some emergent assymetry: it will be very likely to see one anchor in query matched with multiple anchors in referece (query can occur multiple times in reference), however what happens if one reference fragment is matched to multiple query fragments?
+The sorting by reference coordinate is required, because what we would like to do intuitively, is to check where the first reference fragment can be placed in query sequence and when we move to the next anchor (increasing reference position), the position of query should increase too (logically if the middle of query matches somewhere, then we should see the end of it, not the beginning).
+This introduces some emergent asymmetry: it will be very likely to see one anchor in query matched with multiple anchors in reference (query can occur multiple times in reference), however what happens if one reference fragment is matched to multiple query fragments?
 This situation means that is hard to distinguish which part of the query is best to match:
 \begin{itemize}
-  \item $\text{Reference}\gets XYZVW, \text{Query}\gets YZV$ - it's immediately obvious that for $V$ in the reference we found the end of query
+  \item $\text{Reference}\gets XYZVW, \text{Query}\gets YZV$ - it's immediately obvious that for $V$ in the reference we found the end of query.
   \item $\text{Reference}\gets XYZVW, \text{Query}\gets VXVXVXV$ - we don't know what part (is this start or the end of query, or the middle part?) we should consider without looking at neighbours of $V$.
 \end{itemize}
 
@@ -109,7 +109,7 @@ We defined the anchors that are input to chaining pipeline stage, however chaini
 
 % \info{Chaining pipeline}{Although chaining can be decomposed into several steps that are dispatched to differrent functions, in BioseqDB this is an internal implementation detail and we don't allow users to alter for example which backtracking backend is used (although we could expose parts of chaining as composable components in the future)}
 
-Forward chaining (which is the core component) produces the score array \(f\) and predecessor array \(p\). Second most important step is backtracking (as typically in case of DP algorithms which fill some state matrices) reads the sorted anchors, \(f\), and \(p\). The backtracking writes theflat output
+Forward chaining (which is the core component) produces the score array \(f\) and predecessor array \(p\). The second most important step is backtracking, which (as typically in the case of DP algorithms which fill some state matrices) reads the sorted anchors, \(f\), and \(p\). The backtracking writes the flat output
 anchor array supplied by the caller, denoted by \(A\) ($A$ can be viewed as type \texttt{anchor A}).
 
 The chaining can be fully decomposed into the following steps:
@@ -181,23 +181,23 @@ Similar to the minimizer chapter here we will discuss different approaches to ch
 \label{sec:chaining-score-model}
 
 Let's say we have two anchors with coordinates $q_j, q_i$ and $r_j, r_i$ on the query and reference.
-Let's assume the minimizer span is always $k$. We now can say that after incorporating $(r_j, r_i)$ anchor we will cover $q_i-q_j$ symbols on the query and $r_i-r_j$ symbols on the reference, however those two jumps can be interpreted as
+Let's assume the minimizer span is always $k$. We now can say that after incorporating $(r_j, r_i)$ anchor we will cover $q_i-q_j$ symbols on the query and $r_i-r_j$ symbols on the reference. However, those two jumps can be interpreted as
 taking some symbols from query and assuming they form replacement and the rest forms a gap. For example let's say $q_i-q_j > r_i-r_j$. This means that we match more symbols in query than in reference, so indicates some deletion in the reference.
 So we can say $r_i-r_j$ symbols are replaced (or stay the same) while the leftover $(q_i-q_j)-(r_i-r_j)$ symbols form this deletion. This thinking is symmetrical so we just only need to use minimum and absolute value to make it more generic.
 
 Now we introduced $g(j,i)$ (the advance shared by the reference and query) and $\delta(j,i)$ (the remaining advance in whichever sequence moves further).
-As k-mers represent hashed fragment of length $k$ we can assume that in our match we have exactly $\min\{q_i-q_j, r_i-r_j, k\}$ new symbols that matched.
-Hence we now define our first primitive score as $\min\{q_i-q_j, r_i-r_j, k\} = \min\{g(j,i), k\}$.
+As k-mers represent hashed fragments of length $k$, we can assume that in our match we have exactly $\min\{q_i-q_j, r_i-r_j, k\}$ new symbols that matched.
+Hence, we now define our first primitive score as $\min\{q_i-q_j, r_i-r_j, k\} = \min\{g(j,i), k\}$.
 
-This scoring has some problems with the most important one being that it doesn't penalize the case when we have a large gap in the reference sequence just to match one or two symbols in the query. This is improbable that some very large fragment was replaced during evolutionary processes by just a few bases.
+This scoring has some problems with the most important one being that it doesn't penalize the case when we have a large gap in the reference sequence just to match one or two symbols in the query. It is improbable that some very large fragment was replaced during evolutionary processes by just a few bases.
 For that reason we will use function $\left\lfloor\text{Penalty}(\delta, g)\right\rfloor$. The penalty function should satisfy the following properties:
 \begin{itemize}
-  \item There's no penalty for doing nothing at all: $\text{Penalty}(0, 0) = 0$
-  \item For $g \leq k \land \delta = 0$ there's no gap so there's shouldn't be any penalty: $\text{Penalty}(0, g) = 0$
-  \item Penalty should be monotonically increasing with respect to $\delta$: $\text{Penalty}(\delta, g) \leq \text{Penalty}(\delta+1, g)$
-  \item Penalty should be increasing slower than linearly with respect to $g$: $\text{Penalty}(\delta, g+1) < \text{Penalty}(\delta, g) + 1$. This guarantees that increasing $g$ without touching $\delta$ benefits overall score (we prefer replacement region over gap region)
-  \item For small $g$ and $\delta$ our penalty function should prefer increase in $g$ rather than $\delta$. This is equivalent of saying that we want to stay close to the diagonal and reduce the gap size introduced: $\text{Penalty}(\delta+1, g) \geq \text{Penalty}(\delta, g+1)$
-  \item For large $g$ and $\delta$ our penalty function should be asymptotically the same for both $\delta$ and $g$. This is equivalent of saying that if we encounter very large gaps, then it doesn't matter if we increase the matching region between two fragments or increase the gap as both fragments are very dissimilar: $O_{\delta}(\text{Penalty}(\delta, g = \text{const})) = O_{g}(\text{Penalty}(\delta = \text{const}, g))$
+  \item There's no penalty for doing nothing at all: $\text{Penalty}(0, 0) = 0$.
+  \item For $g \leq k \land \delta = 0$ there's no gap, so there shouldn't be any penalty: $\text{Penalty}(0, g) = 0$.
+  \item Penalty should be monotonically increasing with respect to $\delta$: \newline$\text{Penalty}(\delta, g) \leq \text{Penalty}(\delta+1, g)$.
+  \item Penalty should be increasing slower than linearly with respect to $g$: $\text{Penalty}(\delta, g+1) < \text{Penalty}(\delta, g) + 1$. This guarantees that increasing $g$ without touching $\delta$ benefits overall score (we prefer replacement region over gap region).
+  \item For small $g$ and $\delta$ our penalty function should prefer increase in $g$ rather than $\delta$. This is equivalent of saying that we want to stay close to the diagonal and reduce the gap size introduced: $\text{Penalty}(\delta+1, g) \geq \text{Penalty}(\delta, g+1)$.
+  \item For large $g$ and $\delta$ our penalty function should be asymptotically the same for both $\delta$ and $g$. This is equivalent of saying that if we encounter very large gaps, then it doesn't matter if we increase the matching region between two fragments or increase the gap as both fragments are very dissimilar: $O_{\delta}(\text{Penalty}(\delta, g = \text{const})) = O_{g}(\text{Penalty}(\delta = \text{const}, g))$.
 \end{itemize}
 
 % \info{Symmetry}{Using $g$ and $\delta$ as only parameters for penalty function guarantees that scoring is symmetric. Symmetry makes sure that gap costs are the same for both query and reference.}
@@ -315,12 +315,11 @@ P(j,i)=
 \end{equation}
 The function \(\operatorname{mglog}_{2}\) is minimap2's polynomial
 approximation of \(\log_2\). So far in the abstract definition of scoring we didn't mention diagonal, but nonnegative coefficient \(\lambda_g\) can be viewed as diagonal-gap penalty (further away from diagonal we penalize more), where the nonnegative coefficient \(\lambda_s\) is the penalty for distance. The value \(\ell_j\) is the
-query span of predecessor \(j\). (In our example above we used $k$ for all k-mers sizes, but as mentioned before minimap2 with specific settings can compress regions of same repeating symbols so we just replace $k$ with kmer span $\ell_j$. All the logic stays the same) \coderef{minimap2/lchain.c}
-{Minimap2 chaining link score}{comput_sc}{113}
+query span of predecessor \(j\). (In our example above we used $k$ for all k-mer sizes, but as mentioned before, minimap2 with specific settings can compress regions of same repeating symbols so we just replace $k$ with the kmer span $\ell_j$. All the logic stays the same)\supercite{minimap2_chaining_link_score}.
 
 % \info{Score units}{In this definition we view scoring function as expressed in number of matched symbols (not some arbitrary large numbers), so the coefficients must be set accordingly so the values are scaled correctly. In the dynamic programming formulation we then can take maximum of $E$ value and $\ell_i$ to make sure that in the worst case scenario we assume that we at least matched the length of the minimizer. There are no formal limitations on this normalization, but it makes reasoning about the scores easier.}
 
-It's worth noting that defined scoring is also symmetrical in terms of coordinates i.e the score doesn't take $r_i, q_i$ positions as parameters so reversing coordinate systems doesn't change the outcome.
+It's worth noting that defined scoring is also symmetrical in terms of coordinates i.e., the score doesn't take $r_i, q_i$ positions as parameters so reversing coordinate systems doesn't change the outcome.
 However, in dynamic programming we often want to use the locally close predecessor as the best one. 
 
 We see that scoring is not easy to work with as it depends on both anchors. If we used a linear gap scoring similar to what we discussed in alignment foundations chapter~\ref{sec:alignment-model} we would get a score that is not dependent on both anchors.
@@ -331,7 +330,7 @@ Note that the following is true due to trivial relationship between arithmetic a
   \delta(j,i) + 2*g(j,i) = \phi(j,i)
 \end{aligned}
 \end{equation}
-So we can simplify our scoring function to be only dependent on $\phi(j,i)$ (I replaced $min(\ell_j, g(j,i))$ with just $\ell_j$ and replaced penalty function with a simple linear function dependent on $\phi(j,i)$):
+So we can simplify our scoring function to be only dependent on $\phi(j,i)$ (I replaced $min(\ell_j,\allowbreak g(j,i))$ with just $\ell_j$ and replaced penalty function with a simple linear function dependent on $\phi(j,i)$):
 \begin{equation}
 \begin{aligned}
   E(j,i) = \ell_j - \lambda_{\phi} * \phi(j,i)
@@ -355,7 +354,7 @@ We can observe that:
 \end{aligned}
 \end{equation}
 This means that we can compute $\text{GlobalScore}(i)$ independently for each anchor and use it to calculate global score (this approach is base for implementation of RMQ queries for chaining)
-This is what was done in minimap2 as described in minigraph paper~\cite{minimap2_rmq_scoring_minigraph}.
+This is what was done in minimap2 as described in minigraph paper\supercite{minimap2_rmq_scoring_minigraph}.
 The problem is that the new linear gap scoring is very simplistic and does not exhibit some of the properties I discussed earlier.
 
 % \begin{figure}[tbp]

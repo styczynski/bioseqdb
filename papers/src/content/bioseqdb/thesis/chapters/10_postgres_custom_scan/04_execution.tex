@@ -7,18 +7,18 @@
 \subsection{Handling tuples in dispatch buffer}
 \label{sec:dispatch-buffer-api}
 
-Postgres offsers \texttt{TupleTableSlot*} type, which represents reusable holder for a tuple.
+Postgres offers the \texttt{TupleTableSlot*} type, which represents a reusable holder for a tuple.
 The Postgres executor keeps one scan slot on the expression node and asks the table access method to fill that same holder on every fetch.
 
-This holder consist of a tuple descriptor, current column values, null flags, and a small operations (functions pointers) table that knows how to read or copy the physical layout currently stored inside it~\parencite{postgresql17_tuptable}.
-The tuple descriptor is the struct holding information about the columns schema (how many attributes it has, names of the attributes and their types with additonal metadata).
+This holder consists of a tuple descriptor, current column values, null flags, and a small operations (function pointers) table that knows how to read or copy the physical layout currently stored inside it\supercite{postgresql17_tuptable}.
+The tuple descriptor is the struct holding information about the columns schema (how many attributes it has, names of the attributes and their types with additional metadata).
 
-PostgreSQL offsers the following types of slots~\coderef{postgres17/src/include/executor/tuptable.h}{Builtin tuple table slot types}{TTSOpsMinimalTuple}{38}:
+PostgreSQL offers the following types of slots\supercite{postgresql17_tuptable}:
 \begin{itemize}
   \item \textbf{Buffer heap tuple} (\texttt{TTSOpsBufferHeapTuple}).
         The slot points at a row that still lives in a shared buffer page.
   \item \textbf{Heap tuple} (\texttt{TTSOpsHeapTuple}).
-        The slot owns a \texttt{palloc} copy of a full on-disk row with system columns (added by Postgres)~\parencite{postgresql17_storage_page_layout}.
+        The slot owns a \texttt{palloc} copy of a full on-disk row with system columns (added by Postgres)\supercite{postgresql17_storage_page_layout}.
   \item \textbf{Minimal tuple} (\texttt{TTSOpsMinimalTuple}).
         The slot owns a compact copy of the user columns only without system columns added by Postgres.
         Sort, hash, and materialize nodes use this type because it is smaller than a heap tuple.
@@ -26,12 +26,12 @@ PostgreSQL offsers the following types of slots~\coderef{postgres17/src/include/
         Instead of storing entire row it stores arbitrary data in array (usually pointers to the actual values, so we can reference existing tuple).
 \end{itemize}
 
-The TAM has one slot that is used to return tuples and it's overwriten with each tuple fetch (\texttt{getnextslot} call). This means that dispatch buffer has to store the tuple somewhere.
+The TAM has one slot that is used to return tuples and it's overwritten with each tuple fetch (\texttt{getnextslot} call). This means that dispatch buffer has to store the tuple somewhere.
 In a dispatch buffer method called \texttt{submit\_scan} I allocate a fresh slot with \texttt{TTSOpsMinimalTuple}, copy the current user columns with \texttt{ExecCopySlotMinimalTuple}, 
 and store it with \texttt{ExecStoreMinimalTuple}.
 The third argument is \texttt{shouldFree=true}, so the copied slot owns the bytes and will \texttt{pfree} them when the buffer later drops the slot.
 
-Sequence tuples in the dispatch buffer needs to represent lazy-loadable seqences, so during their lifetime they can become of of the 3 types (I need to distinguish them, because in code they are all just minimal tuples, but semantically express different  concepts):
+Sequence tuples in the dispatch buffer needs to represent lazy-loadable sequences, so during their lifetime they can become one of the 3 types (I need to distinguish them, because in code they are all just minimal tuples, but semantically express different  concepts):
 \begin{itemize}
   \item \textbf{Locator}: This object is what is usually stored in the user table and represents entire sequence stored in separate internal table. This is "unhydrated" sequence.
   \item \textbf{Expanded}: Postgres has a flag \path{VARATT_IS_EXTERNAL_EXPANDED} (I call this in a code "expanded recipe") to mark the value is not a flat byte array yet, but complex structure in memory. This happens when
@@ -70,7 +70,7 @@ The third form is used when returning data to user.
 % \midrule
 % \endhead
 % \midrule
-% \multicolumn{3}{r}{\emph{Continued on next page}}\\
+% \multicolumn{3}{r}{Continued on next page}\\
 % \endfoot
 % \bottomrule
 % \endlastfoot
@@ -177,7 +177,7 @@ The third form is used when returning data to user.
 % \midrule
 % \endhead
 % \midrule
-% \multicolumn{3}{r}{\emph{Continued on next page}}\\
+% \multicolumn{3}{r}{Continued on next page}\\
 % \endfoot
 % \bottomrule
 % \endlastfoot
@@ -227,22 +227,18 @@ This system is very effective to prevent OOM errors and using SWAP that degrades
 \label{sec:scan-row-stability}
 
 PostgreSQL holds its current input row in temporary storage called a tuple
-slot, but another transaction may also update that row. \texttt{Snapshot} in Postgres describes which row versions a statement is allowed to see. PostgreSQL uses this snapshot for visibility checks when reading rows~\parencite{postgresql17_mvcc}.
-\texttt{configure\_params} borrows this snapshot object so later fragment reads and bulk fetches observe the same MVCC view as the original TAM fetch:
+slot, but another transaction may also update that row. \texttt{Snapshot} in Postgres describes which row versions a statement is allowed to see. PostgreSQL uses this snapshot for visibility checks when reading rows\supercite{postgresql17_mvcc}.
+\texttt{configure\_params} borrows this snapshot object, so later fragment reads and bulk fetches observe the same MVCC view as the original TAM fetch:
 
 \begin{itemize}
-  \item \textbf{Copying values:} Dispatch buffer always copies the original tuple into an owned MinimalTuple slot, so Postgres won't overwirte this data.
+  \item \textbf{Copying values:} The dispatch buffer always copies the original tuple into an owned MinimalTuple slot, so Postgres won't overwrite this data.
   \item \textbf{Saving Postgres snapshot object:} PostgreSQL uses a snapshot to
     decide which row versions a command can see. Sequence reads use the scan's Snapshot to check that the stored reference points to a visible source version (visibility check).
-    The idea is that stored source fragments are immutable and an update publishes a new version, while an older snapshot can still read its earlier version.\footnote{PostgreSQL 17,
-    \href{https://www.postgresql.org/docs/17/transaction-iso.html}
-    {Transaction Isolation}.}
-  \item \textbf{Saving row numbers:} Each row internally holds a row number that is used to indentify results.
+    The idea is that stored source fragments are immutable and an update publishes a new version, while an older snapshot can still read its earlier version.\supercite{postgresql17_transaction_isolation}
+  \item \textbf{Saving row numbers:} Each row internally holds a row number that is used to identify results.
   \item \textbf{Opening relation:} In scan I use 
     \texttt{ACCESS SHARE} relation lock to prevent conflicting operations such as dropping or
-    rewriting a relation while it is in use (concurrent updates and deletes are still possible, but avoided due to snapshot mechanism)\footnote{PostgreSQL 17,
-    \href{https://www.postgresql.org/docs/17/explicit-locking.html}
-    {Explicit Locking}.}
+    rewriting a relation while it is in use (concurrent updates and deletes are still possible, but avoided due to snapshot mechanism)\supercite{postgresql17_explicit_locking}.
 \end{itemize}
 I use existing Postgres mechanisms to support MVCC so it didn't require any additional custom code.
 
@@ -254,8 +250,8 @@ In BioseqDB there are two types of filter conditions:
 
 \begin{itemize}
   \item \textbf{A row condition} such as \texttt{t.id > 20} depends only on
-    stored columns, so is evaluated before alignment. Sometimes columns that are comparable (like Postgres primitive types) can allow min/max chunk prunning to be used.
-    This is special strategy to skip entire columnar chunks with data~\ref{lst:storage-minmax-pruning}
+    stored columns, so is evaluated before alignment. Sometimes columns that are comparable (like Postgres primitive types) can allow min/max chunk pruning to be used.
+    This is a special strategy to skip entire columnar chunks with data~\ref{lst:storage-minmax-pruning}.
   \item \textbf{A hit condition} This is special case of alignment prefilter. I have a separate stage in the pipeline that can be invoked to run cheaper estimation of edit distance for each sequence.
   If I detect special predicate of form   
   \texttt{bioseq.edit(t.seq) < 10} I run pipeline with prefilter enabled. This is different to the case above, because it still requires batching tuples and running pipeline, but it allows for faster termination.

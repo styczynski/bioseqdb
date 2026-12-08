@@ -1,9 +1,9 @@
 \section{Columnar storage}
 \label{sec:pg-storage-columnar}
 
-ClickBench is a benchmark for analytical DBMS and it also reported results for both Hydra and Citus. 
-Figure~\ref{fig:storage-clickbench-motivation} uses historical benchmark submissions on AWS machines~\autocite{clickbench_2023_columnar}. 
-The benchmark consisted of around 43 queries over a dataset of around 100 million rows (3 runs with minum of second two taken as into the sum).
+ClickBench is a benchmark for analytical DBMS, and it also reported results for both Hydra and Citus.
+Figure~\ref{fig:storage-clickbench-motivation} uses historical benchmark submissions on AWS machines\supercite{clickbench_2023_columnar}.
+The benchmark consisted of around 43 queries over a dataset of around 100 million rows (3 runs with minimum of second two taken as into the sum).
 
 \begin{figure}[htbp]
 \centering
@@ -44,12 +44,12 @@ repository snapshot of 20 September 2023. Each submission uses
 \texttt{c6a.4xlarge} machine with 16 vCPUs, 32~GiB RAM, and 500~GB of GP2
 storage. PostgreSQL and Citus
 results are dated 1 July 2022, and Hydra results 19 September 2023.
-The times use the sum of shorter of runs two and three for every query. Note that these are "best-fit" results so the configuration was different. It's good however for quick comparison of performance.}
+The times use the sum of shorter of runs two and three for every query. Note that these are "best-fit" results, so the configuration was different. It's good however for quick comparison of performance.}
 \label{fig:storage-clickbench-motivation}
 \end{figure}
 
 Both columnar submissions store about 19~GB, compared with PostgreSQL's
-77.8~GB. This was due to support of compression on stored columns. Hydra~\autocite{hydra_columnar_source} had much better performance due to introduction of vectorized SQL execution for aggregates and column cache that wasn't present in Citus~\autocite{citus_distributed_2021}.
+77.8~GB. This was due to support of compression on stored columns. Hydra\supercite{hydra_columnar_source} had much better performance due to introduction of vectorized SQL execution for aggregates and column cache that wasn't present in Citus\supercite{citus_distributed_2021}.
 These results do not translate directly to BioseqDB as the benchmarks tests some arbitrarily-built queries, however it motivated me to put big effort into writing BioseqDB using Hydra codebase as inspiration and incorporating it into BioseqDB as mentioned in previous section~\ref{sec:pg-storage-role}.
 I also used inspiration to use similar compression schemes.
 
@@ -64,16 +64,16 @@ I also used inspiration to use similar compression schemes.
 BioseqDB columnar layout has three levels:
 
 \begin{itemize}
-  \item A stripe is a batch of chunks coresponding to set of rows. Normally one stripe holds maximum of 150.000 rows.
-  \item A chunk group is a group of chunks for the same rows inside a stripe. By default one chunk group holds maximum of 10.000 rows.
+  \item A stripe is a batch of chunks corresponding to set of rows. Normally one stripe holds maximum of 150.000 rows.
+  \item A chunk group is a group of chunks for the same rows inside a stripe. By default, one chunk group holds maximum of 10.000 rows.
   \item A column chunk is the most basic entity that just holds values for one group as a one column. It also stores aggregated values (count, min, max) to enable 
   faster aggregate operations (vectorization) and the bitmask (marking which values are NULLs).
 \end{itemize}
 
-Stripe and chunk-group sizes are set in options per table, where larger ones allows more efficient compression and smaller ones allows more fine-grained read access~\autocite{citus_columnar_compression_2021}.
+Stripe and chunk-group sizes are set in options per table, where larger ones allows more efficient compression and smaller ones allows more fine-grained read access\supercite{citus_columnar_compression_2021}.
 
 Figure~\ref{fig:storage-heap-to-stripe} shows this model for the six rows.
-By default Postgres row-based storage (heap tuple) stores \texttt{id}, \texttt{sample\_id}, and the
+By default, Postgres row-based storage (heap tuple) stores \texttt{id}, \texttt{sample\_id}, and the
 sequence locator together. The stripe then is just a columnar representation of these rows.
 Each column occupies its own sequence of chunks. A chunk group is only an abstract concept for chunks that are related to the same rows.
 The last group of a stripe can be shorter if total row count isn't a multiple of chunk group size.
@@ -153,28 +153,28 @@ The last group of a stripe can be shorter if total row count isn't a multiple of
     fill=storageOrange!12] at (9.70,-1.08)
     {min $1$, max $3$\\count $3$};
   \node[draw=storageOrange,fill=storageOrange!8,minimum width=12.00cm,
-    minimum height=1.28cm,inner sep=0pt,anchor=north west]
+    minimum height=1.38cm,inner sep=0pt,anchor=north west]
     (groupdetail) at (0.15,-1.68) {};
   \node[anchor=west,font=\bfseries,text=storageOrange] at (0.35,-1.88)
     {One chunk group};
   \node[anchor=west,text=black!65] at (4.55,-1.88)
     {shared by every column};
-  \node at (2.25,-2.28) {delete bits};
+  \node at (2.25,-2.15) {delete bits};
   \foreach \i/\b in {0/0,1/0,2/0}
     \node[storage cell,minimum width=.50cm,inner sep=2pt,fill=storageOrange!12]
-      at (1.55+0.70*\i,-2.68) {\b};
-  \node at (7.20,-2.28) {deleted rows};
+      at (1.55+0.70*\i,-2.65) {\b};
+  \node at (7.20,-2.15) {deleted rows};
   \node[storage cell,minimum width=1.20cm,inner sep=2pt,fill=storageOrange!12]
-    at (7.20,-2.68) {$0$};
+    at (7.20,-2.65) {$0$};
   \draw[storage arrow,storageBlue]
     (idchunk.south) -- (7.40,2.18) -- (12.60,2.18) -- (12.60,-0.71)
     -- (chunkdetail.east);
   \node[fill=white,inner sep=2pt,text=storageBlue] at (9.90,2.18)
     {One column chunk};
 \end{tikzpicture}
-\caption{Example showing six rows that build one stripe. In this one stripe we can see 3 different columns that were divided into 2 different groups (2*3=6 groups in total).
-The groups later are saved as one or multiple chunks, each marks presence bits (if the value is NULL) and saving values and aggregates for faster batch processing.
-Additionally we alsoi save group metadata object that stores bitmap of all deleted rows of such group (across all group's chunks)}
+\caption{Example showing six rows that build one stripe. In this one stripe, we can see 3 different columns that were divided into 2 different groups (2*3=6 groups in total).
+The groups later are saved as one or multiple chunks, each marking presence bits (if the value is NULL) and saving values and aggregates for faster batch processing.
+Additionally, we also save a group metadata object that stores bitmap of all deleted rows of such group (across all the group's chunks).}
 \label{fig:storage-heap-to-stripe}
 \end{figure}
 
@@ -185,10 +185,10 @@ If the number of rows per stripe is reached (max stripe size) then stripe is "fl
 Commonly the maximums of stripe row counts will be hit, but there's additional check if the current chunk group for specific column
 buffer exceeds $1GB$ limit, then it forces flush of the entire stripe.
 This means that if we store large BLOB along very small column,
-the BLOB will force the stripe to end i.e stripes always need to account for the same number of rows in each column
+the BLOB will force the stripe to end i.e., stripes always need to account for the same number of rows in each column
 (this also implies that the decision to store sequences via locators increases efficiency
 of that storage model as more tuples with non-sequence fields can be packed into single stripe).
-Additionally there's hard limit on maximum size of $256MiB$ for a single value in row.
+Additionally, there's a hard limit on maximum size of $256MiB$ for a single value in row.
 
 % \warn{Storing large BLOBs}{
 %   Users should avoid storing large BLOBs along small columns - either store BLOBs of similar sizes together or only store smaller payloads in the same table.
@@ -355,10 +355,10 @@ Additionally there's hard limit on maximum size of $256MiB$ for a single value i
 % \end{algorithmic}
 % \endgroup
 
-In's important that closing the writer also flushes any leftover stripe, so all in-memory buffers are saved to disk when transaction is committed.
+It's important that closing the writer also flushes any leftover stripe, so all in-memory buffers are saved to disk when transaction is committed.
 
 As presented on figure~\ref{fig:storage-heap-to-stripe} column chunk stores a presence bitmap, a value buffer of only the
-present values, and aggregated values used later for delettion and vectorized aggregation: the smallest
+present values, and aggregated values used later for deletion and vectorized aggregation: the smallest
 and largest non-NULL values (when the type has a comparison function), and a
 row count (\texttt{value\_count}) counting all values in the chunk including NULLs.
 
@@ -370,7 +370,7 @@ to rewrite the columns themselves. The wasted storage can be however reclaimed:
     one stripe and whose decompressed size is below $1\,\mathrm{GB}$. A single
     last stripe is rewritten only when more than $20\%$ of its rows are
     deleted. The rewrite copies undeleted rows into a new stripe and drops the old ones.
-  \item The internal tables storing sequence fragments cannot be rewritten as each locator needs to store the row number. Supporting VACUUM for sequence fragments would need to be dispatched to all tables including user table. Currently VACUUM is only supported on the user table.
+  \item The internal tables storing sequence fragments cannot be rewritten as each locator needs to store the row number. Supporting VACUUM for sequence fragments would need to be dispatched to all tables including user table. Currently, VACUUM is only supported on the user table.
   \item \texttt{VACUUM FULL} can rewrite the whole table to reclaim wasted space.
 \end{itemize}
 
@@ -378,8 +378,8 @@ to rewrite the columns themselves. The wasted storage can be however reclaimed:
 
 In BioseqDB it's unnecessary to read all chunks all the time. My two optimisations are:
 \begin{enumerate}
-  \item \emph{Projection} means that only selected columns from \texttt{SELECT} query are red. This is trivial optimisation.
-  \item \emph{Min/max pruning} is more interesting one. For an ordered column,
+  \item Projection means that only selected columns from a \texttt{SELECT} query are read. This is trivial optimisation.
+  \item Min/max pruning is more interesting one. For an ordered column,
     the writer records the smallest and largest non-NULL values in each chunk (in aggregates fields seen in figure~\ref{fig:storage-heap-to-stripe}).
     The BioseqDB TAM presented in figure~\ref{fig:bioseqscan-hook-lifecycle} can determine if none of the values in the chunk group satisfy the filter.
     If that happens, entire chunk group is skipped.
@@ -467,7 +467,7 @@ In BioseqDB it's unnecessary to read all chunks all the time. My two optimisatio
 
 If the NULLs are very frequent the presence bitmask will save the space by not storing values at all. Apart from that I also use compression algorithms to compress stripe in memory before it's written.
 The Hydra code that BioseqDB columnar TAM was based on supported PGLZ, LZ4, or Zstandard, depending on the
-build and table options. In BioseqDB all compression is enabled by default and in the future I could use data-dependent compression schemes~\autocite{abadi2006compression}.
+build and table options. In BioseqDB all compression is enabled by default and in the future I could use data-dependent compression schemes\supercite{abadi2006compression}.
 
 \section{Raw byte storage}
 \label{sec:pg-storage-pages}
@@ -475,7 +475,7 @@ build and table options. In BioseqDB all compression is enabled by default and i
 After stripe is serialized (compressed) and flushed it needs to be written to disk.
 \begin{itemize}
   \item Physically first written is the presence bitmap, then the value buffer for a column, then each column. These are placed in the user relation database pages.
-  \item Catalog (this is the group data, so: row counts, aggregates and deletion mask) is written separately from the stripe data and it's placed in usual heap rows i.e BioseqDB introduces separate relations for storing chunks information.
+  \item Catalog (this is the group data, so: row counts, aggregates and deletion mask) is written separately from the stripe data and it's placed in usual heap rows i.e., BioseqDB introduces separate relations for storing chunks information.
 \end{itemize}
 
 % Catalog is represented by four relations inside the BioseqDB:
@@ -533,7 +533,7 @@ After stripe is serialized (compressed) and flushed it needs to be written to di
 
 When writing stripe data I need to take care of page boundaries.
 Let $\mathrm{BLCKSZ}$ be the PostgreSQL page size in bytes (this is compile-time constant provided by Postgres), $H$ the
-page-header size (technically $\mathrm{sizeof(PageHeaderData)}$)~\autocite{postgresql17_storage_page_layout}, and $P=\mathrm{BLCKSZ}-H$ the remaining page capacity.
+page-header size (technically $\mathrm{sizeof(PageHeaderData)}$)\supercite{postgresql17_storage_page_layout}, and $P=\mathrm{BLCKSZ}-H$ the remaining page capacity.
 If $x\geq0$ is the total offset of the $x$-th byte, then page coordinates are defined as:
 \[
   \operatorname{block}(x)=2+\left\lfloor x/P\right\rfloor,
@@ -576,13 +576,11 @@ BioseqDB will write multiple pages for each stripe, so I need to take additional
 % \label{fig:storage-pages}
 % \end{figure}
 
-The original idea comes from Citus page writer that it's avaialble in their public repository\coderef
-{citusstorage/src/backend/columnar/columnar_storage.c}
-{Citus columnar page mapping}{columnar_storage.c}{118}
+The original idea comes from the Citus page writer that is available in their public repository\supercite{citus_columnar_page_mapping}.
 
 To allow concurrent access (queries during inserts) I need to note that the writer does the following things:
 \begin{itemize}
   \item \textbf{Reservation:} Identifiers for chunks and groups is done under the relation extension lock.
-  \item \textbf{Write:} Writes to pages are done using PostgreSQL buffer locks and generic write-ahead logging (WAL)~\autocite{postgresql17_generic_wal}.
+  \item \textbf{Write:} Writes to pages are done using PostgreSQL buffer locks and generic write-ahead logging (WAL)\supercite{postgresql17_generic_wal}.
   \item \textbf{Record completed data:} The logic uses Postgres' Snapshots so data will be visible only after the transaction is committed.
 \end{itemize}

@@ -169,14 +169,14 @@
 \endlastfoot
 % GUC: bioseq.index.insert_maintenance.enabled
 \multirow[t]{2}{=}{\nolinkurl{bioseq.index.insert_maintenance.enabled}} & \multirow[t]{2}{=}{bool} & {\bfseries \nolinkurl{off}}\par(default) & Enables automatic index incremental update when row is inserted into the table. Save new source rows without automatic index builds. You can always still manually update index via update\_index function.\\*
- &  & \nolinkurl{on} & Currently grouped MPF index (the default one) does not support this function and reports an error.\\[4pt]
+ &  & \nolinkurl{on} & Currently MPF index (the default one) does not support this function and reports an error.\\[4pt]
 \midrule
 % GUC: bioseq.index.sequence_read.enabled
 \multirow[t]{2}{=}{\nolinkurl{bioseq.index.sequence_read.enabled}} & \multirow[t]{2}{=}{bool} & {\bfseries \nolinkurl{on}}\par(default) & Controls whether the pipeline executor can read indexes. If the option is disabled, then pipeline will always recompute all seeds from scratch. Normally allow reading BioseqDB indices. There's also per-search option passed via aligner\_options: index\_read\_requirement codes 1 and 2 override this setting.\\*
  &  & \nolinkurl{off} & Force pipeline to always recompute all seeds from scratch.\\[4pt]
 \midrule
 % GUC: bioseq.index.async_persistence.enabled
-\multirow[t]{2}{=}{\nolinkurl{bioseq.index.async_persistence.enabled}} & \multirow[t]{2}{=}{bool} & {\bfseries \nolinkurl{off}}\par(default) & Very experimental setting that allows main process to asynchronously update missing indices for sequences: If query does not have seeds in index for certain sequence and needs to compute them, after the query the index will be updated. Do not stage asynchronous persistence work. Grouped MPF index (default) does not implement this feature and using it with this option enabled will produce an error. Additionally you need to enable bioseq.index.recompute\_async\_persistence.enabled as well.\\*
+\multirow[t]{2}{=}{\nolinkurl{bioseq.index.async_persistence.enabled}} & \multirow[t]{2}{=}{bool} & {\bfseries \nolinkurl{off}}\par(default) & Very experimental setting that allows main process to asynchronously update missing indices for sequences: If query does not have seeds in index for certain sequence and needs to compute them, after the query the index will be updated. Do not stage asynchronous persistence work. MPF index (default) does not implement this feature and using it with this option enabled will produce an error. Additionally you need to enable bioseq.index.recompute\_async\_persistence.enabled as well.\\*
  &  & \nolinkurl{on} & Allow the limited ordinary-MPS submission path when its other requirements are met.\\[4pt]
 \midrule
 % GUC: bioseq.index.recompute_async_persistence.enabled
@@ -197,11 +197,11 @@
 \nolinkurl{bioseq.index_build.run_buffer_bytes}\par\textit{hidden, superuser} & int & {\bfseries \nolinkurl{0}}\par(default)\par $0\ldots 2147483647$\par bytes & For MPS overrides the external-sort run buffer size. Zero computes a size from the common BioseqDB memory budget.\\[4pt]
 \midrule
 % GUC: bioseq.aligner.fragment_minimizer.lookup_route
-\multirow[t]{2}{=}{\nolinkurl{bioseq.aligner.fragment_minimizer.lookup_route}} & \multirow[t]{2}{=}{enum} & {\bfseries \nolinkurl{direct_compact_hash_lookup}}\par(default) & Changes how grouped MPF works when reading is performed By default read hash directly from the hash bucket. The directory row should be faster in theory, but it's disabled, because I'm not sure if it's correct\\*
+\multirow[t]{2}{=}{\nolinkurl{bioseq.aligner.fragment_minimizer.lookup_route}} & \multirow[t]{2}{=}{enum} & {\bfseries \nolinkurl{direct_compact_hash_lookup}}\par(default) & Changes how MPF works when reading is performed By default read hash directly from the hash bucket. The directory row should be faster in theory, but it's disabled, because I'm not sure if it's correct\\*
  &  & \nolinkurl{control_block_scan} & Search the directory row for the hash bucket first\\[4pt]
 \midrule
 % GUC: bioseq.aligner.grouped_soa_generation.enabled
-\multirow[t]{2}{=}{\nolinkurl{bioseq.aligner.grouped_soa_generation.enabled}} & \multirow[t]{2}{=}{bool} & {\bfseries \nolinkurl{on}}\par(default) & Selects if we want to use grouped MPF version of index or non-grouped one (for writing only) Prefer grouped version of MPF index over non-grouped (for writing only) Changing this does not rewrite existing indexes, only applies to new ones and does not affect reading!\\*
+\multirow[t]{2}{=}{\nolinkurl{bioseq.aligner.grouped_soa_generation.enabled}} & \multirow[t]{2}{=}{bool} & {\bfseries \nolinkurl{on}}\par(default) & Selects if we want to use MPF version of index or non-grouped one (for writing only) Prefer grouped version of MPF index over non-grouped (for writing only) Changing this does not rewrite existing indexes, only applies to new ones and does not affect reading!\\*
  &  & \nolinkurl{off} & Use only non-grouped MPF when possible (for writing only)\\[4pt]
 \end{longtable}
 \endgroup

@@ -1,12 +1,12 @@
 \section{Designing SQL API for an aligner}
 \label{sec:postgres-custom-scan-scope}
 
-In the previous chapter I presented how the sequence abstrations work and how they interact with the workers, we also had opportunity to look on how batching is done on figure~\ref{fig:sequence-scan-lifecycle}.
+In the previous chapter I presented how the sequence abstractions work and how they interact with the workers. We also had the opportunity to look at how batching is done on figure~\ref{fig:sequence-scan-lifecycle}.
 This chapter focuses on the main problem - how I incorporated this infrastructure into Postgres.
 
-First, I want to discsuss how we can design SQL API for the aligner. Currently BioseqDB can be used in the following way:
+First, I want to discuss how we can design SQL API for the aligner. Currently, BioseqDB can be used in the following way:
 
-\begin{minipage}{\linewidth}
+\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}[style=bioseq-search-sql,caption={Search once and return the fields of each hit.}]
 CREATE TABLE targets (
   id bigint PRIMARY KEY,
@@ -24,11 +24,11 @@ WHERE t.id > 20
 \end{minipage}
 
 The first \texttt{mmsearch} argument is the target sequence and the second
-is the query, - here query is supplied by \texttt{\$1} (text parameter in prepared statement). The
-\texttt{score} alias means the dynamic-programming score of the current hit,
-CIGAR string describes the alignment and we also request position of the match in the sequence coming from target table.
+is the query. Here, the query is supplied by \texttt{\$1} (text parameter in a prepared statement). The
+\texttt{score} alias means the dynamic-programming score of the current hit. The
+CIGAR string describes the alignment, and we also request the position of the match in the sequence coming from the target table.
 
-One insteresting observation is that naturally each alignment can produce multiple hits, so this operation can return multiple rows for a single input row.
+One interesting observation is that naturally each alignment can produce multiple hits, so this operation can return multiple rows for a single input row.
 This means that the underlying scan code needs to fetch row, save it and then return multiple copies of the underlying row values back to Postgres.
 We intuitively expect that there will be two kinds of selected expressions: Some of them will not depend on alignment (in this case it's primary key), so they will be the same for all these hits,
 while some of them like score and cigar will be different.
@@ -60,10 +60,10 @@ while some of them like score and cigar will be different.
 % \label{fig:scan-occurrences}
 % \end{figure}
 
-The first idea for implementation of such search was the simplest one - implementing alignment as callable Postgres function,
-which is very easy to do in C++. The function accepts query as raw SQL string:
+The first idea for implementation of such search was the simplest one - implementing alignment as a callable Postgres function,
+which is very easy to do in C++. The function accepts the query as a raw SQL string:
 
-\begin{minipage}{\linewidth}
+\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}[style=bioseq-search-sql,caption={An early interface sketch passes SQL as text.}]
 SELECT * FROM search_sql(
   'targets',
@@ -72,7 +72,7 @@ SELECT * FROM search_sql(
 \end{lstlisting}
 \end{minipage}
 
-This however introduces serveral problems:
+This, however, introduces several problems:
 \begin{itemize}
   \item \textbf{Which is the column we want to align?} We can make a choice to hardcode column name to be \texttt{seq} at all times, but this limits flexibility heavily.
    Other choice is to allow passing the aligned column name as a parameter, which resolves this problem.
@@ -94,18 +94,16 @@ WHERE h.target_id = 27;
 
 The listing illustrates point stated by me: the function sees the target table through the string \texttt{'targets'}, but it's used in a context, where we will do only one alignment. If the function doesn't interpret its context, then
 it will perform alignment on entire table.
-The solution could be to pass this reponsibility to the user, but this generates huge inconvenience - for more complex queries, user would need to transfer SQL statements to and from the raw text pased to search function and manually be responsible for optimisation. In that case this should mean that
-when we forgot to do that the different is enormous - the statement will align two tables instead of one (could be orders of magnitude slower).
+The solution could be to pass this responsibility to the user, but this generates huge inconvenience - for more complex queries, user would need to transfer SQL statements to and from the raw text passed to search function and manually be responsible for optimisation. In that case this should mean that
+when we forgot to do that the difference is enormous - the statement will align two tables instead of one (could be orders of magnitude slower).
 
 SQL already has a direct way to express one-to-many output. A set-returning
 function in a \texttt{LATERAL} join could return a record for every
-hit.\footcite{postgresql17_set_returning_functions}. The \texttt{LATERAL} clause
-lets that call refer to the current target row.\footnote{PostgreSQL 17,
-\href{https://www.postgresql.org/docs/17/queries-table-expressions.html\#QUERIES-LATERAL}
-{\texttt{LATERAL} Subqueries}.}
+hit.\supercite{postgresql17_set_returning_functions} The \texttt{LATERAL} clause
+lets that call refer to the current target row.\supercite{postgresql17_lateral}
 
 \noindent\begin{minipage}{\linewidth}
-\begin{lstlisting}[style=bioseq-search-sql,caption={Different API example}]
+\begin{lstlisting}[style=bioseq-search-sql,caption={Different API example.}]
 -- Alternative API sketch, not an existing BioSeqDB function
 SELECT t.id, h.score, h.start, h.cigar
 FROM targets AS t
@@ -115,14 +113,14 @@ WHERE t.id > 20;
 \end{minipage}
 
 This means that optimiser can work with queries, but user needs to do \texttt{CROSS JOIN LATERAL} for each alignment, which adds lots of boilerplate code.
-Additionally we loose ability to perform conditional evaluation in this case. Sometimes alignment may not require CIGAR which is more expensive operation as it requires running base alignment and the \texttt{SELECT} clause may only
+Additionally, we lose ability to perform conditional evaluation in this case. Sometimes alignment may not require CIGAR which is more expensive operation as it requires running base alignment and the \texttt{SELECT} clause may only
 specify score. This prevents us from evaluating alignments differently based on what fields are needed.
 
-To more easily indentify what parts of the alignment are needed (because otherwise we would need to track where the record type is used and how), I decided to separate returned record type into calls to functions.
+To more easily identify what parts of the alignment are needed (because otherwise we would need to track where the record type is used and how), I decided to separate returned record type into calls to functions.
 The function takes sequence as argument and returns some information about alignment. This concept is presented below.
 
 \noindent\begin{minipage}{\linewidth}
-\begin{lstlisting}[style=bioseq-search-sql,caption={Problematic "hidden state" example}]
+\begin{lstlisting}[style=bioseq-search-sql,caption={Problematic "hidden state" example.}]
 -- Hypothetical functions with shared hidden state
 SELECT id, last_score(seq)
 FROM targets
@@ -132,20 +130,18 @@ WHERE save_search(seq, $1)
 \end{minipage}
 
 Now the fields are easy to track as we can directly look for a call to a function in the AST expression tree. 
-However if the extension implemented only Postgres function this example couldn't work. 
+However, if the extension implemented only a Postgres function, this example couldn't work.
 We would need to pass some internal state between function calls - \texttt{save\_search} would need to save some pointer
 to lazy execution object invisible to the user so it can be later called by \texttt{last\_score}. This way we compute only what we need.
 Declaring these functions \texttt{VOLATILE} limits some planner transformations, but does not
-guarantee execution order between them\footnote{PostgreSQL 17,
-\href{https://www.postgresql.org/docs/17/xfunc-volatility.html}
-{Function Volatility Categories}.}
+guarantee execution order between them\supercite{postgresql17_volatility}.
 This means that it's not possible to reliably pass this hidden lazy object between functions.
 
 We can see that example above is much cleaner than \texttt{LATERAL} join and easier to understand, but to implement it we need to 
 tell Postgres how we want to execute this query - in which order expressions are evaluated and create our own tuples inside.
-Historically before PostgreSQL 9.5 only way this could be done was via foreign-data wrapper~\autocite{postgresql91_release,postgresql17_ddl_foreign_data}~\autocite{postgresql93_release,postgresql17_postgres_fdw} interface, which treated remote table as opaque object.
-Later Postgres version introduced custom scans~\autocite{postgresql95_release,postgresql17_custom_scan} and table access methods~\autocite{postgresql12_release,postgresql17_tableam}. There's overlap in all these interfaces, but the main advantage of TAMs and custom scans was
-that the logic wasn't only tied to one specific table and there was deeper and more cleaner integration with the executor.
+Historically, before PostgreSQL 9.5, the only way this could be done was via a foreign-data wrapper\supercite{postgresql91_release,postgresql17_ddl_foreign_data,postgresql93_release,postgresql17_postgres_fdw} interface, which treated the remote table as opaque object.
+Later Postgres versions introduced custom scans\supercite{postgresql95_release,postgresql17_custom_scan} and table access methods\supercite{postgresql12_release,postgresql17_tableam}. There's overlap in all these interfaces, but the main advantage of TAMs and custom scans was
+that the logic wasn't only tied to one specific table and there was deeper and cleaner integration with the executor.
 
 % \begin{enumerate}
 %   \item PostgreSQL~9.1 added foreign tables and the foreign-data wrapper (FDW) API, a partial implementation of SQL/MED~\autocite{postgresql91_release,postgresql17_ddl_foreign_data}.
@@ -188,7 +184,7 @@ that the logic wasn't only tied to one specific table and there was deeper and m
 
 In the BioseqDB I implemented the following components:
 \begin{itemize}
-  \item Custom scans - allow to implement syntax suggested here with selective evaluation of the pipeline, efficient batching integrated with optimizer, so I rely on optimisations from Postgres as well.
-  Theoretically custom scan can replace scans to any table, but I don not offer support for tables other than BioseqDB tables (created using \texttt{CREATE TABLE USING bioseq} TAM)
-  \item Table access method - stores data in columnar format, so I can load large chunks of metadata and sequence in single row fetch
+  \item Custom scans - allow me to implement the syntax suggested here with selective evaluation of the pipeline, efficient batching integrated with optimizer, so I rely on optimisations from Postgres as well.
+  Theoretically, a custom scan can replace scans to any table, but I do not offer support for tables other than BioseqDB tables (created using the \texttt{CREATE TABLE USING bioseq} TAM).
+  \item Table access method - stores data in columnar format, so I can load large chunks of metadata and sequence in single row fetch.
 \end{itemize}

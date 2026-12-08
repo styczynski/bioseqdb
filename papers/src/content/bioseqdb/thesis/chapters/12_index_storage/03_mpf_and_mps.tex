@@ -5,7 +5,7 @@
 % and they are separate entities to the usual indexes in Postgres which provide generic access paths to the tables.
 
 There is thin layer of abstraction over the indexes storage in BioseqDB, so in the future implementation of other types of indexes is easy. The storage abstraction 
-requires implementer only to specify the type and depending on it we only need to provide logic to write the index chunks.
+requires implementer only to specify the type and depending on it, we only need to provide logic to write the index chunks.
 One problem with current state of BioseqDB is that the index reading is not abstracted, so we encapsulate details of implementation, but they leak into pipeline (as the pipeline 
 currently needs to understand how we store minimizers).
 
@@ -16,16 +16,16 @@ currently needs to understand how we store minimizers).
 % }
 
 I assume here that index store chunks which are separate abstraction to the chunks in columnar tables.
-One chunk consists of bytes the index implementation needs to write or store and I assume the chunk cannot be larger than $960MB$ (abritrary limit I chose).
-The chunks are stored in internal tables that does not use columnar storage, they're ordinary heap tables - I decided that columnar storage in this case won't give any advantage (although I didn't A/B test this approach).
+One chunk consists of bytes the index implementation needs to write or store and I assume the chunk cannot be larger than $960MB$ (arbitrary limit I chose).
+The chunks are stored in internal tables that do not use columnar storage. They're ordinary heap tables - I decided that columnar storage in this case won't give any advantage (although I didn't A/B test this approach).
 Additionally, index tables are created using \texttt{UNLOGGED} to avoid unnecessary logging and to reduce the amount of data written to the disk.
 
 There are several supported methods of storing index:
 
 \begin{itemize}
   \item \textbf{\texttt{CHUNKED\_PER\_FRAGMENT}}.
-    One fragment~\ref{info:sequence-fragments} of a sequence can have multiple chunks in the index.
-    % They are grouped by a \emph{sub-key}, an extra number chosen by the index.
+    One fragment of a sequence can have multiple chunks in the index.
+    % They are grouped by a sub-key, an extra number chosen by the index.
     % For \texttt{minimizers\_per\_fragment} that number is the fragment, so one fragment can fill several chunks.
     % \texttt{minimizers\_per\_sequence} uses this same layout.
     % Its sub-key is the number of one hash group, not a fragment number.
@@ -150,11 +150,11 @@ Figure~\ref{fig:index-storage-layouts} shows what three of these layouts are rep
     \draw[arr,indexBlue] (10.22,{4.05-\i*0.56}) -- (11.02,{4.05-\i*0.56});
   }
 \end{tikzpicture}
-\caption[Logical concepts of the three index storage layouts]{Shows the abstraction of index types - either we write to one single chunked blob for entire table, we have single value per sequence or we have multiple chunks per sequence fragment.}
+\caption[Logical concepts of the three index storage layouts]{Shows the abstraction of index types - either we write to one single chunked blob for the entire table, we have a single value per sequence or we have multiple chunks per sequence fragment.}
 \label{fig:index-storage-layouts}
 
 \begin{lstlisting}[style=bioseq-index-sql,
-  caption={Example definition of MPF index type that uses \texttt{CHUNKED\_PER\_FRAGMENT} layout},
+  caption={Example definition of MPF index type that uses \texttt{CHUNKED\_PER\_FRAGMENT} layout.},
   label={lst:chunked-per-fragment-row}]
 CREATE TABLE bioseq_internal.seqidx_mpf_... (
   query_key   BIGINT NOT NULL, -- which sequence in this shard
@@ -230,8 +230,8 @@ There are 3 implementations of indexes inside BioseqDB:
 \begin{itemize}
   \item \textbf{\texttt{minimizers\_per\_fragment}} (shortened to \texttt{mpf}) stores minimizers calculated per one fragment and uses \textbf{\texttt{CHUNKED\_PER\_FRAGMENT}} layout.
   \item \textbf{\texttt{minimizers\_per\_sequence}} (shortened to \texttt{mps}) stores minimizers calculated per sequence, but as the number of minimizers grows
-    they would not fit in a single chunk, this format still uses \textbf{\texttt{CHUNKED\_PER\_FRAGMENT}} layout, but instead of storing one minimizer hashmap per fragment it stores one big hashmap per entire sequence~\ref{fig:index-mpf-mps}.
-  \item \textbf{\texttt{symbol\_counts}}: stores counter of occurences of each symbol in a sequence, uses \textbf{\texttt{INLINE\_PER\_SEQUENCE}} layout, because the counter struct is very small,
+    they would not fit in a single chunk, this format still uses \textbf{\texttt{CHUNKED\_PER\_FRAGMENT}} layout, but instead of storing one minimizer hashmap per fragment it stores one big hashmap per entire sequence.
+  \item \textbf{\texttt{symbol\_counts}}: stores a counter of occurrences of each symbol in a sequence, uses \linebreak[2]\textbf{\texttt{INLINE\_PER\_SEQUENCE}} layout, because the counter struct is very small,
     so Postgres inlines the varlena into the row.
 \label{lst:types-of-indexes-in-bioseqdb}
 \end{itemize}
@@ -242,11 +242,11 @@ The main idea behind MPF and MPS was:
   CPU caches more often as the accesses are localized. 
   \item \textbf{MPS}: The most frequent minimizers are trimmed by minimap2 and MPF trimming is done per fragment, so it's less reliable and can remove minimizers 
   that are locally frequent, but globally rare reducing total number of minimizers and speeding up processing at the cost of potentially missing some matches. Additionally,
-  MPF needs to perform multiple hash lookups if we want to determine all locations of minimizer's occurences so there's also performance penalty. This penalty can be 
+  MPF needs to perform multiple hash lookups if we want to determine all locations of minimizer's occurrences, so there's also a performance penalty. This penalty can be
   also mitigated by the fact that MPF is easier to parallelize.
-  Thus we can see there are several important trade-offs and it's not clear if the implementation of MPS should be more or less performant in theory.
-  In case of BioseqDB as it would be very inneficient to store all minimizers individually, I decided to still generate minimizers per fragment, but store them and merge later
-  during process that can potentially spill to disk (if the entire index fits into RAM then no spillage occurs, but if it doesn't there are heavy performance penalties).
+  Thus, we can see there are several important trade-offs and it's not clear if the implementation of MPS should be more or less performant in theory.
+  In case of BioseqDB as it would be very inefficient to store all minimizers individually, I decided to still generate minimizers per fragment, but store them and merge later
+  during process that can potentially spill to disk (if the entire index fits into RAM then no spillage occurs, but if it doesn't, there are heavy performance penalties).
 \end{itemize}
 
 % \subsubsection{Binary coding of non-grouped MPF}
@@ -258,10 +258,10 @@ The main idea behind MPF and MPS was:
 % Usually in headers there's additional metadata and some of it is redundant as the exact shapes evolved during my implementation. 
 % There are versions and special magic values to potentially error if index was corrupted.
 
-% \subsubsection{Binary coding of grouped MPF}
+% \subsubsection{Binary coding of MPF}
 
 % I tried to improve MPF by doing something more sophisticated. The MPF can changed format based on grouped generation setting flag.
-% Panel~(d) shows how grouped MPF looks like:
+% Panel~(d) shows how MPF looks like:
 % \begin{itemize}
 %     \item This is similar to MPF buit instead of storing array of structures (AoS) we store structure of arrays (SoA) so hash, start, and count are now three arrays in a row.
 %     \item I use special bit i.e $2^{61}$ to store positions array separately in separate row.
@@ -274,7 +274,7 @@ The main idea behind MPF and MPS was:
 %     \item The directory item also contains information that is redundant for example \path{controls\_first} is number of first chunk storing hash/start/count binary string.
 %     This is always $0$ as the binary strings are split into chunks, which are zero-indexed. The same logic applies to other fields and the entry size 
 %     could be massively reduced.
-%     \item Grouped-MPF is very generic format and it also supports variable-width entries. The width of hash/start/count/positions can be adjusted independently for example 
+%     \item MPF is very generic format and it also supports variable-width entries. The width of hash/start/count/positions can be adjusted independently for example
 %     for very short sequences we could use $2B$ \path{position} array and for very low minimizer density we could use $2B$ for \path{start\_array} or 
 %     for very unrepetitive sequences where unique minimizers are very common, we could use $2B$ for \path{count\_array}.
 %     Practically, current code uses currently same widths for most of the fields and hash is adjusted depending on $k$ and
@@ -286,7 +286,7 @@ The main idea behind MPF and MPS was:
 % % \begin{table}[htbp]
 % % \centering
 % % \small
-% % \caption{Fields of one 128-byte grouped MPF directory entry.}
+% % \caption{Fields of one 128-byte MPF directory entry.}
 % % \label{tab:grouped-mpf-directory-entry}
 % % \begin{tabularx}{\linewidth}{@{}llX@{}}
 % % \toprule
@@ -445,9 +445,9 @@ The main idea behind MPF and MPS was:
 % %   \node[lab] at (9.31,4.00) {count\\4\,B};
 % %   \draw[zoom,indexBlue] (7.70,4.80) -- (7.70,4.35);
 
-% %   % (d) grouped MPF. Separate byte strings. No arrow back to the control in (c).
+% %   % (d) MPF. Separate byte strings. No arrow back to the control in (c).
 % %   \node[anchor=south west,font=\bfseries\footnotesize] at (0.15,1.98)
-% %     {(d) Grouped MPF};
+% %     {(d) MPF};
 % %   \node[lab,anchor=east] at (3.25,1.50)
 % %     {$\langle$query\_key,\\sub\_key$\rangle$};
 % %   \fill[indexBlue!16] (4.50,1.15) rectangle (7.75,1.85);
@@ -571,10 +571,10 @@ The main idea behind MPF and MPS was:
 % %   \node[lab] at (13.275,-6.65) {group number\\8\,B};
 % %   \draw[zoom,indexBlue] (10.20,-5.19) -- (10.20,-6.20);
 % % \end{tikzpicture}
-% % \caption[Byte strings of ordinary MPF, grouped MPF, and MPS]{
+% % \caption[Byte strings of ordinary MPF, MPF, and MPS]{
 % %   Each row with two key in brackets $\langle$query\_key, sub\_key$\rangle$ represent binary string that will be split into multiple chunks that could be find 
 % %   by complex key $\langle$query\_key, sub\_key, chunk\_number$\rangle$.
-% %   There's always one special sub-key for directory for grouped MPF and MPS, these formats also store two rows per one sub-key.
+% %   There's always one special sub-key for directory for MPF and MPS, these formats also store two rows per one sub-key.
 % % }
 % % \label{fig:index-mpf-mps}
 % % \end{figure}

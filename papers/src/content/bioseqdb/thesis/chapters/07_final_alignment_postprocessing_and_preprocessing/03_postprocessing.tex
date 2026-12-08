@@ -4,12 +4,12 @@
 After the alignment is done, BioseqDB computes CIGAR string, extracts all values returned by the final aligner (like exact coordinates, score etc.), and also calculates
 some additional values (if they are requested by the user in query):
 \begin{itemize}
-  \item \textbf{Divergence} Matching minimizers give an estimate of the fraction of differing bases
-  \item \textbf{Mapping quality (MAPQ)} This estimates how subjectively good are the mapping locations (are we confident enough that this is a match)
+  \item \textbf{Divergence} Matching minimizers give an estimate of the fraction of differing bases.
+  \item \textbf{Mapping quality (MAPQ)} This estimates how subjectively good are the mapping locations (are we confident enough that this is a match).
 \end{itemize}
 
 In BioseqDB I implement the same simple calculation methods like in minimap2 rewritten in modern C++ standard.
-The exact formulas can be found here~\cite{selfref_bioseqdb_divergence_mapq_formulas}. It's worth noting that I couldn't find reliable material about methods used in minimap2, so the formulas are based on manual static code analysis done by me (as is the case for most of the algorithms mentioned in this thesis in context of minimap2)
+The exact formulas can be found here\supercite{selfref_bioseqdb_divergence_mapq_formulas}. It's worth noting that I couldn't find reliable material about methods used in minimap2, so the formulas are based on manual static code analysis done by me (as is the case for most of the algorithms mentioned in this thesis in context of minimap2).
 
 % BioseqDB uses a direct port of minimap2's heuristic~\autocite{minimap2_mapq_implementation}.
 % The equation is given below. Please note that alignment score is different to score given by chaining stage:

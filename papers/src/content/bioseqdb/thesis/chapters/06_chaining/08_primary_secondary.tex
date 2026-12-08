@@ -3,14 +3,14 @@
 
 After chains are collected, we must note that several chains can naturally match the same part of a query in differents parts of the target.
 Sometimes there can be significant overlap between better chain and slightly worse one. For this reason minimap2 needs to classify chains 
-into two groups: primary chains and secondary chains and it reports all primary chains but limit reported secondary chains to some set runtime limit~\autocite{mmseqs2_issue_323}.
-I don't go into details of how this classification is done - it relies of lengths and both individual anchor scores and chain scores. BioseqDB uses the same formulas as minimap2 to do this classification~\cite{selfref_bioseqdb_primary_secondary}
+into two groups: primary chains and secondary chains and it reports all primary chains but limits reported secondary chains to some set runtime limit\supercite{mmseqs2_issue_323}.
+I don't go into details of how this classification is done - it relies on lengths and both individual anchor scores and chain scores. BioseqDB uses the same formulas as minimap2 to do this classification\supercite{selfref_bioseqdb_primary_secondary}.
 
 % Minimap considers chains from the highest score to the lowest:
 % \begin{itemize}
-%   \item Chains are classified either as \emph{primary} (best one) or \emph{secondary}
-%   \item Specific chain becomes \emph{secondary} when there's existing \emph{primary} that covers enough of the same query interval 
-%   \item Otherise, chain is classified as \emph{primary}
+%   \item Chains are classified either as primary (best one) or secondary
+%   \item Specific chain becomes secondary when there's existing primary that covers enough of the same query interval
+%   \item Otherise, chain is classified as primary
 % \end{itemize}
 % BioseqDB uses the same classification logic as minimap2. Below, in Algorithm~\ref{alg:chaining-primary-secondary}, I show how this classification is formally done:
 % \begin{itemize}
@@ -18,7 +18,7 @@ I don't go into details of how this classification is done - it relies of length
 %   \item \(I_c=[q_c^{\mathrm{start}},q_c^{\mathrm{end}})\) is the query interval of chain $c$ (start of first anchor and end of last anchor).
 %   We will intersect these intervals to calcualte how many positions chain covers in the query.
 %   \item \(s_c\) is chain score
-%   \item The value \(u\) counts symbols (bases) of $c$ not covered by \emph{any} accepted primary chain.
+%   \item The value \(u\) counts symbols (bases) of $c$ not covered by any accepted primary chain.
 %   \item Previously $p$ was specifically parent of an anchor. In this case it represents primary chain.
 %   \item $\pi(c)$ is the parent chain of $c$ (I defined previously parents for anchors, but this is extended notation to represent parent of first anchor in chain)
 %   \item We calculate (for current $c$ and all primary chains $p$) $\frac{|I_c\cap I_p|}{\min(|I_c|,|I_p|)}-\frac{\bigl|I_c\setminus\bigcup_{p\in P}I_p\bigr|}{\max(|I_c|,|I_p|)}$, where first part of the expression represents how 

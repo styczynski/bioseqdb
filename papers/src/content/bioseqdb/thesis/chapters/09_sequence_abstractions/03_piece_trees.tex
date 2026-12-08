@@ -7,7 +7,7 @@ In BioseqDB this tree refers to Postgres operators and datums.
 
 The slice piece tree is constructed from the following elements:
 \begin{itemize}
-  \item A \textbf{source leaf} describes an interval in the source sequence (holds sequence view with start/end coordinates, so it can refer to already materialized sequence or fragment that is not loaded yet)
+  \item A \textbf{source leaf} describes an interval in the source sequence (holds sequence view with start/end coordinates, so it can refer to already materialized sequence or fragment that is not loaded yet).
   \item A \textbf{literal leaf} holds a literal value referencing a Postgres datum with additional metadata.
   \item A \textbf{branch} node represents the concatenation of two children. It holds the total length, piece count (total number of leaves in the subtree) and tree height.
   I collect the total length to estimate how long the memory region in the shared memory pool should be to accommodate the materialized sequence.
@@ -80,7 +80,7 @@ I implemented concatenation support for SQL text literals as well. This means th
   \item Slicing and reversal can operate on text without no known alphabet because they need
         only positions and order.
   \item Joining a known-alphabet sequence with a text literal validates the literal
-        against that alphabet, so we require to go through entire literal (which shouldn't be a problem as we don't expect very long literals as this should be done via loading FASTA first into the table)
+        against that alphabet, so we require to go through entire literal (which shouldn't be a problem as we don't expect very long literals as this should be done via loading FASTA first into the table).
   \item Reverse-complement requires known alphabet with a complement rule
         for every symbol in that alphabet.
   \item Two different alphabets are not converted automatically to one another and this will result in an error.

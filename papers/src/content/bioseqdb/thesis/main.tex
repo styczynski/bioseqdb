@@ -1,5 +1,6 @@
 %!TEX root = ../../../../build/bioseqdb_thesis/_prebuild/main.tex
 % type: thesis
+% bibliographystyle: numeric
 % title:
 %   pl: Zintegrowane i praktyczne rozwiązanie bazodanowe do przechowywania i wydajnego przetwarzania dużych zbiorów danych genomicznych
 %   en: An integrated and practical database solution for storage and efficient processing of large genomic datasets
@@ -31,7 +32,7 @@
 %   - !partial
 %     title: Biological foundations of sequence analysis
 %     path: chapters/01_biology
-%     description: Introducion to biological sequences and their context
+%     description: Introduction to biological sequences and their context
 %   - !partial
 %     title: Minimizer extraction
 %     path: chapters/05_minimizers
@@ -43,7 +44,7 @@
 %   - !partial
 %     title: Final alignment and postprocessing
 %     path: chapters/07_final_alignment_postprocessing_and_preprocessing
-%     description: Base level aligment and additiona pre- and postprocessing
+%     description: Base level alignment and additional pre- and postprocessing
 %   - !partial
 %     title: Sequence representations and lazy evaluation
 %     path: chapters/09_sequence_abstractions
@@ -51,7 +52,7 @@
 %   - !partial
 %     title: PostgreSQL API and custom scans
 %     path: chapters/10_postgres_custom_scan
-%     description: fImplementations of sequences abstractions in Postgres
+%     description: Implementations of sequence abstractions in Postgres
 %   - !partial
 %     title: Physical sequence storage in PostgreSQL
 %     path: chapters/11_postgres_storage
@@ -134,22 +135,22 @@
     \vfilneg
     % Keep the Polish-title label and its two-line value on this title page.
     \enlargethispage{4\baselineskip}
-The field of bioinformatics and genomic data analysis is growing rapidly, however, many tools for fundamental tasks such as sequence alignment and clustering remain 
+The field of bioinformatics and genomic data analysis is growing rapidly. However, many tools for fundamental tasks such as sequence alignment and clustering remain
 either outdated or difficult to use. Finding a user-friendly system that supports essential bioinformatics workflows is still a major challenge. 
 Current solutions are often outdated, hard to use, and lack integration capabilities that would allow them to work seamlessly 
 with other tools in the research ecosystem. 
 The most popular tool remains the Blast+ toolkit maintained by the National Library of Medicine.
  At the same time, there exist a large number of open-source aligners available, such as minimap, mmseqs, bwa, and Kraken. 
  Many of these tools suffer from significant technical debt, use incompatible data formats, and are generally difficult to deploy and operate at scale.
- As workaround labs involved in computational biology use manually crafted scripts in bash or Perl and customized scheduling systems to circumvent described issues.
+ As a workaround, labs involved in computational biology use manually crafted scripts in bash or Perl and customized scheduling systems to circumvent the described issues.
 
-I created BioseqDB to address this shortcomings. BisoeqDB is Postgres extension that provides performant columnar storage with compression for storing very large sequences of any sizes, without the need to preprocess the data.
-BioseqDB offers efficient scalar CPU algorithms and optimised SIMD algorithms as well as experimental portable Vulkan kernels for GPU.
+I created BioseqDB to address these shortcomings. BioseqDB is a Postgres extension that provides performant columnar storage with compression for storing very large sequences of any size, without the need to preprocess the data.
+BioseqDB offers efficient scalar CPU algorithms and optimised SIMD algorithms as well as experimental portable Vulkan kernels for the GPU.
 
-BioseqDB enable research labs to upload FASTA/FASTQ files directly into the database and perform alignments that in the most beneficial cases, can offer up to 120x speedup when RAM is very limited.
-In average case for very long sequences, the speedup was up to 10x for indexed queries.
+BioseqDB enables research labs to upload FASTA/FASTQ files directly into the database and perform alignments that, in the most beneficial cases, can offer up to a 120x speedup when RAM is very limited.
+In the average case for very long sequences, the speedup was up to 10x for indexed queries.
 
-In the implemetation I provide multi-platform implementations that can execute on almost any architectures and equip my custom optimisations.
+In the implementation, I provide multi-platform implementations that can execute on almost any architecture and equip my custom optimisations.
 \end{abstract}
 
 \makeatletter
@@ -166,9 +167,9 @@ In the implemetation I provide multi-platform implementations that can execute o
     % Avoid stretching the goals list when the timeline needs its own page.
     \raggedbottom
 
-    The thesis is structured in the way that each stage of pipeline prosecessing is discussed in chronological order, while the Postgres storage details are addressed later.
-    At the end of the thesis I provide samples of usage to demonstrate all the features and unprocessed benchmark results for different scenarios and machines.
-    Additional information including usage examples, parameters documentations, randomized data experiments and use cases is provided in the BioseqDB project website~\cite{selfref} and in extra appendices to this thesis. Reading them is not required to understand the content of this work.
+    The thesis is structured in the way that each stage of the pipeline processing is discussed in chronological order, while the Postgres storage details are addressed later.
+    At the end of the thesis, I provide samples of usage to demonstrate all the features and unprocessed benchmark results for different scenarios and machines.
+    Additional information, including usage examples, parameter documentation, randomized data experiments and use cases, is provided on the BioseqDB project website\supercite{selfref} and in extra appendices to this thesis. Reading them is not required to understand the content of this work.
 
 
   % % Keep the chapter roadmap together before the development timeline.
@@ -182,43 +183,43 @@ In the implemetation I provide multi-platform implementations that can execute o
 
 \subsubsection{Primary goal}
 
-The primary goal of BioseqDB is allow labs to amabdon storing FASTA/FASTQ files on large disks without versioning and allow to perform alignment jobs directly in the database:
+The primary goal of BioseqDB is to allow labs to abandon storing FASTA/FASTQ files on large disks without versioning and allow them to perform alignment jobs directly in the database:
 
 \begin{lstlisting}[style=bioseq-search-sql,
-  caption={Simplest BioseqDB SQL query},
+  caption={Simplest BioseqDB SQL query.},
   label={lst:first-sql-example-main}]
   SELECT id, bioseq.cigar(seq) FROM samples WHERE age >= 30 AND mmsearch(seq, 'CAGTAACCACCACCCAGTTCAGTTCCCATATGAAAA'::bioseq.seq('dna4', 64));
 \end{lstlisting}
-Long example is available in Appendix~\ref{app:sql-walkthrough}
+A long example is available in Appendix~\ref{app:sql-walkthrough}.
 
 
 \subsubsection{Secondary goals}
 
   The main goals of BioseqDB were:
   \begin{itemize}
-    \item Explore existing algorithms and literature and provide easy way to understand various approaches and their trade-offs, so this thesis procuced a form of educational material on its website
-    \item Port existing algorithms to modern C++ by writing them from scratch, so they run on any device
-    \item Integrate state-of-the-art algorithms into one pipeline
-    \item Create own optimisations and measure them on randomized data
-    \item Provide first of its kind integration of aligner software into relational database
-    \item Optimise pipeline until it's more performant than baseline tool (I compare myself to minimap2)
-    \item Provide support for very large sequences, so storage doesn't require any external tools to split or reorder or process in other ways the input sequences
-    \item Directly integrate with SQL api in a way that's intuitive
+    \item Explore existing algorithms and literature and provide an easy way to understand various approaches and their trade-offs, so this thesis produced a form of educational material on its website.
+    \item Port existing algorithms to modern C++ by writing them from scratch, so they run on any device.
+    \item Integrate state-of-the-art algorithms into one pipeline.
+    \item Create my own optimisations and measure them on randomized data.
+    \item Provide the first of its kind integration of aligner software into a relational database.
+    \item Optimise the pipeline until it's more performant than the baseline tool (I compare myself to minimap2).
+    \item Provide support for very large sequences, so storage doesn't require any external tools to split or reorder or process in other ways the input sequences.
+    \item Directly integrate with the SQL API in a way that's intuitive.
   \end{itemize}
 
 \subsubsection{Work context}
 
     This thesis required several years of exploration and experiments.
-    I began without a formal background in computational biology, thus
+    I began without a formal background in computational biology. Thus,
     learning the field was part of the research. I proposed the database
-    idea and prepared the initial design, when I was still working for my funded startup.
-    I directed the 2022 prototype, whose implementation was written by colleagues and plugged BWA-MEM call directly into Postgres via C bindings.\footnote{\fontsize{7.5}{9}\selectfont 
+    idea and prepared the initial design when I was still working for my funded startup.
+    I directed the 2022 prototype, whose implementation was written by colleagues and plugged a BWA-MEM call directly into Postgres via C bindings.\footnote{\fontsize{7.5}{9}\selectfont
     The current BioSeqDB is a separate project, designed and written by me.
     It contains no code or intellectual property from the early BWA-MEM integration experiments.}
-    The early prototype was to simplistic as technically I still didn't understand how aligners work internally.
+    The early prototype was too simplistic as technically I still didn't understand how aligners work internally.
 
-    The idea of writing my own alignment software was my long standing dream. I explored the field hobbistically and this thesis stands as the final result of all that work. 
-    I had oppotunity to open issue and communicate directly with authors of MMSeqs2 or Joe Conway who is one of the major contributors of Postgres and few years ago helped me 
+    The idea of writing my own alignment software was my long standing dream. I explored the field hobbyistically and this thesis stands as the final result of all that work.
+    I had the opportunity to open an issue and communicate directly with the authors of MMSeqs2 or Joe Conway, who is one of the major contributors to Postgres and a few years ago helped me
     to understand limitations of parallel execution in Postgres.
 
     % \begin{center}

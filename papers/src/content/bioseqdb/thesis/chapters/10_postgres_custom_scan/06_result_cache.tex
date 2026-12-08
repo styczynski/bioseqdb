@@ -31,10 +31,10 @@
 %   \item \textbf{Reusable fragments:} This is more complicated part of the code that doesn't completely block execution of the query. If similar query is currently running, planner will try to alter current query to still execute it, but try to cover region that is not covered by running jobs.
 % \end{itemize}
 
-% % \emph{producer} is the query runner that currently executes alignment job. 
+% % producer is the query runner that currently executes alignment job.
 % % In that timeframe another Postgres-spawned process with other user query waits for results.
 % % Submission of partial results would be possible, although very complicated to implement correctly.
-% % \emph{sealing} here means that we store last tuple, collect some metadata like tuple counts and create new UUID for the result.
+% % sealing here means that we store last tuple, collect some metadata like tuple counts and create new UUID for the result.
 % % Figure~\ref{fig:cache-lifecycle} shows what happens during the execution of two queries. 
 % % The cache has expiration TTL time after which the results cannot be reused anymore.
 
@@ -104,7 +104,7 @@
 
 % The general idea of describing what is cached, reading useful part and computing remainder was very loosely inspired by semantic caching paper\footnote{Dar, Franklin, J\'onsson,
 % Srivastava, and Tan, \href{https://www.vldb.org/conf/1996/P330.PDF}
-% {\emph{Semantic Data Caching and Replacement}}, VLDB 1996, pp.~330--341.}
+% {Semantic Data Caching and Replacement}, VLDB 1996, pp.~330--341.}
 
 % For example, select input rows with $40\leq id<100$. Completed sources cover
 % $0\leq id<60$ and $50\leq id<80$. We read $[40,60)$ from the first source,

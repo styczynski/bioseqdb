@@ -2,36 +2,34 @@
 \subsection{Indexing: minimap2}
 \label{sec:index-minimap2-comparison}
 
-After computing minimizers they need to be grouped by their hash so we will be able to take intersection of query and target minimizers sets.
-Minimap2 choose to use the lowest $b$ hash bits (by default $b=14$) to choose one of $2^b$ buckets~\autocite{minimap2_paper,minimap2_software}.
-Minimap2 builds a hash table per bucket whose keys are the remaining hash bits. This buckets with hasmaps are serialized into \path{.mmi} file.
-I performed in-depth analysis of how the \path{.mmi} format is specified based on available Github old issues~\autocite{minimap2_issue_820,minimap2_mmi_gist} and original code from minimap2's \texttt{mm\_idx\_dump} and \texttt{mm\_idx\_load} functions.
-\noindent
-\coderef{minimap2index/index.c}{Writing and loading an index part}{mm_idx_dump, mm_idx_load}{475}
+After computing minimizers, they need to be grouped by their hash so we will be able to take the intersection of query and target minimizers sets.
+Minimap2 chooses to use the lowest $b$ hash bits (by default $b=14$) to choose one of $2^b$ buckets\supercite{minimap2_paper,minimap2_software}.
+Minimap2 builds a hash table per bucket whose keys are the remaining hash bits. These buckets with hashmaps are serialized into a \path{.mmi} file.
+I performed in-depth analysis of how the \path{.mmi} format is specified based on available GitHub old issues\supercite{minimap2_issue_820,minimap2_mmi_gist} and original code from minimap2's \texttt{mm\_idx\_dump} and \texttt{mm\_idx\_load} functions.\supercite{minimap2_index_io}
 
-The index file is concatenation of blocks:
+The index file is a concatenation of blocks:
 \begin{itemize}
   \item \textbf{Magic bytes} The bytes are \texttt{MMI} followed by
     \texttt{0x02} (\texttt{MM\_IDX\_MAGIC}).
   \item \textbf{Metadata} Minimap2 saves $w$, the $k$-mer
     length $k$, used bitcount $b$, the number of sequences
-    $n_{\mathrm{seq}}$ and a flag word (for various minimap2-specific bitflags)
+    $n_{\mathrm{seq}}$ and a flag word (for various minimap2-specific bitflags).
   \item \textbf{Sequence table} For each of the $n_{\mathrm{seq}}$ sequences
     the file stores 1-byte name length $\ell$ followed by $\ell$ ASCII characters representing the sequence name (header taken from original FASTA file), and
-    a 32-bit sequence length
+    a 32-bit sequence length.
   \item \textbf{Buckets} The buckets store the hash-map, where key is remaining hash and bit indicating if there's single value for that key or not. 
     The hash-map is stored as two components.
     First is the value list $p$ which is used when there are more than 1 value per key.
     Second is the hash array itself, which stores key/value pairs.
     If there are more than one value per key (last bit of key set to 1), then the value represents offset and count into the value list $p$
     The values, either as values in the key/value pairs or entries in $p$ store sequence id, position and strand bit.
-  \item \textbf{Bit-acked bases (optional)} If the \texttt{MM\_I\_NO\_SEQ} flag
+  \item \textbf{Bit-packed bases (optional)} If the \texttt{MM\_I\_NO\_SEQ} flag
     is unset manually by user, bit-packed reference bases are saved at the end.
 \label{lst:high-level-mmi-index-format-description}
 \end{itemize}
 
-Saving hash-maps as key-value pair, where value can optional refer to value list in case of multiple values per key was the strategy that I used when designing BioseqDB index storage format.
-Additionally I group hashes in buckets for more efficient lookups. The exact binary storage format for different types of indexes including exact minimap2 layout is described on the BioseqDB website.~\cite{selfref_bioseqdb_indexing_format}
+Saving hash-maps as key-value pair, where the value can optionally refer to a value list in case of multiple values per key was the strategy that I used when designing BioseqDB index storage format.
+Additionally, I group hashes in buckets for more efficient lookups. The exact binary storage format for different types of indexes including exact minimap2 layout is described on the BioseqDB website.\supercite{selfref_bioseqdb_indexing_format}
 
 % The depiction of the index file layout is presented in the Figure~\ref{fig:index-mmi-layout} below.
 

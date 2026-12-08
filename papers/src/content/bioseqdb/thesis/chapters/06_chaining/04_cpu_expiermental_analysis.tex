@@ -10,18 +10,18 @@ At the same time minimap2 uses \text{max\_drop} in its backtracking algorithm to
 
 I never explained any proper justification for using or not using these heuristics:
 \begin{itemize}
-  \item Preparing synthetic data (randomly generated sequences with insertions/deletions) and specially constructed examples aimed at absuing the scoring function and thresholds
-  \item Answering if counting number of updates that do not improve score in forward chaining algorithm improve performance
-  \item Answering if the anchors during backtracking are just continous sequences of indices incremented by 1 (\(\operatorname{Run}_L(j,c)\) condition)
-  \item Answering if max drop would help us increase performance of SIMD backtracking algorithm or not
+  \item Preparing synthetic data (randomly generated sequences with insertions/deletions) and specially constructed examples aimed at abusing the scoring function and thresholds.
+  \item Answering if counting number of updates that do not improve score in forward chaining algorithm improves performance.
+  \item Answering if the anchors during backtracking are just continuous sequences of indices incremented by 1 (\(\operatorname{Run}_L(j,c)\) condition).
+  \item Answering if max drop would help us increase performance of SIMD backtracking algorithm or not.
 \end{itemize}
 
 I conducted experiments on generated data, that I don't describe in this thesis directly as they are optional resource that empirically justifies new algorithms' designs I introduced.
-The description of experiments, methodology and results are available in the Chaining statistical modelling section of BioseqDB website~\cite{selfref_statistical_chaining_modelling}
+The description of experiments, methodology and results are available in the Chaining statistical modelling section of BioseqDB website\supercite{selfref_statistical_chaining_modelling}.
 \begin{itemize}
-  \item $Run_L$ is beneficial to performance increase especially for higher divergence thresholds
-  \item $U$ limit is very beneficial to performance increase especially for higher divergence thresholds
-  \item $max\_drop$ increases work done scalarily by minimap2, but according to literature increases quality of the alignment
+  \item $Run_L$ is beneficial to performance increase especially for higher divergence thresholds.
+  \item $U$ limit is very beneficial to performance increase especially for higher divergence thresholds.
+  \item $max\_drop$ increases work done scalarily by minimap2, but according to literature increases quality of the alignment.
 \end{itemize}
-Thus I decided to leave these heuristics in, while the $max\_drop$ can be implemented in the future (as observed on the random cases, it only even triggers in case of very large gaps, so it requires careful testing on real-world datasets as well as estimating how SIMD implementation will penalize the execution times)
+Thus, I decided to leave these heuristics in, while the $max\_drop$ can be implemented in the future (as observed on the random cases, it only even triggers in case of very large gaps, so it requires careful testing on real-world datasets as well as estimating how SIMD implementation will penalize the execution times).
 

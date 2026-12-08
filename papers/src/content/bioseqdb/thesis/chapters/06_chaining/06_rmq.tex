@@ -2,11 +2,11 @@
 \label{sec:chaining-rmq-idea}
 
 The chaining score model is described in Section~\ref{sec:chaining-score-model} gives an ability to better express relationships between anchors we want to optimize. 
-However it's more complex to calculate than simple linear scoring model.
-As noted in equation~\ref{eq:global-score-definition-chaining-rmq}, we can compute $\text{GlobalScore}(i)$ independently for each anchor author of minimap2 did in minigraph paper~\cite{minimap2_rmq_scoring_minigraph}.
-The problem then is reduced to finding the maximum among all values in continous segment of anchors.
+However, it's more complex to calculate than simple linear scoring model.
+As noted in equation~\ref{eq:global-score-definition-chaining-rmq}, we can compute $\text{GlobalScore}(i)$ independently for each anchor author of minimap2 did in minigraph paper\supercite{minimap2_rmq_scoring_minigraph}.
+The problem then is reduced to finding the maximum among all values in continuous segment of anchors.
 
-Range minimum query~\cite{cp_algorithms_rmq} (RMQ) algorithm is used to calculate the linear score $h(j)$ for anchor, while minimap2 later calculates actual score $f_j+E(j,i)$ (and if the RMQ result is not sufficiently "good", then it tries again with different parameters)
+Range minimum query\supercite{cp_algorithms_rmq} (RMQ) algorithm is used to calculate the linear score $h(j)$ for anchor, while minimap2 later calculates actual score $f_j+E(j,i)$ (and if the RMQ result is not sufficiently "good", then it tries again with different parameters).
 \begin{equation}
   h(j)=f_j+\frac{\lambda_g}{2}(r_j+q_j).
 \label{eq:chaining-rmq-h}
@@ -15,18 +15,18 @@ Range minimum query~\cite{cp_algorithms_rmq} (RMQ) algorithm is used to calculat
 \subsection{Minimap2 RMQ}
 \label{sec:chaining-minimap2-rmq}
 
-I didn't initially found papers going into details of minimap2 RMQ's implementation, so here I present detailed description of the algorithm. The minigraph paper~\cite{minimap2_rmq_scoring_minigraph} describes only the high-level approach, without going into details of the implementation.
-Minimap2's RMQ is implemented using two AVL trees~\cite{cp_algorithms_segment_tree}. First of them is used to query anchors in the interval \(0<r_i-r_j\leq D\). Each time minimap2 removes nodes from the tree if either they go outside of this interval or node count reaches $C$ (the total limit of nodes per tree).
+I didn't initially find papers going into details of minimap2 RMQ's implementation, so here I present detailed description of the algorithm. The minigraph paper\supercite{minimap2_rmq_scoring_minigraph} describes only the high-level approach, without going into details of the implementation.
+Minimap2's RMQ is implemented using two AVL trees\supercite{cp_algorithms_segment_tree}. The first of them is used to query anchors in the interval \(0<r_i-r_j\leq D\). Each time minimap2 removes nodes from the tree if either they go outside of this interval or node count reaches $C$ (the total limit of nodes per tree).
 The second tree has the same structure, but is used to query anchors in the interval \(0<r_i-r_j\leq D_{\mathrm{in}}\) with the intent to have $D_{\mathrm{in}} \leq D$ so if we get an anchor candidate that is not sufficiently "good", we can then perform another query on second tree, where we will get scores for smaller neighbourhood of an anchor.
 I will call this second lookup the "local scan".
 Minimap2 $D_{\mathrm{in}}$ can be set to $0$ to disable second AVL tree entirely.
 
 While the original anchor array is sorted by increasing reference coordinates $r_i$, the AVL trees order the node primarily by increasing query coordinate, then by increasing anchor index in the array (pairs $(q_j, j)$).
-As we want to prevent chaining anchors with the same reference coordinate, we will not add single anchor to the trees (a "reference group" is the continous sequence in the anchor array that has the same reference position, but different query positions).
+As we want to prevent chaining anchors with the same reference coordinate, we will not add a single anchor to the trees (a "reference group" is the continuous sequence in the anchor array that has the same reference position, but different query positions).
 We will add entire reference group to the tree at once. This is implemented via $\Call{InsertCompletedReferenceGroup}{T,a,f,i}$ pseudocode function which checks if current anchor reference coordinate is different to the saved one.
 
-The trees also need to remove anchors that go outside reference coordinates i.e \(0<r_i-r_j\leq D_{\mathrm{in}}, D\). This is implemented via $\Call{RemoveExpiredEntries}{T,a,i,D,C}$ pseudocode function. Such operation could be implemented by visiting each node in the entire tree, however internally minimap2 saves
-pointer (cursor) to the first anchor in the window and moves it when going to next anchor. This results in better reemoval theoretical complexity. 
+The trees also need to remove anchors that go outside reference coordinates i.e., \(0<r_i-r_j\leq D_{\mathrm{in}}, D\). This is implemented via $\Call{RemoveExpiredEntries}{T,a,i,D,C}$ pseudocode function. Such operation could be implemented by visiting each node in the entire tree, however internally minimap2 saves
+pointer (cursor) to the first anchor in the window and moves it when going to next anchor. This results in better removal theoretical complexity.
 
 The last complex operation is local scan. After best candidate $j^{*}$ is selected from the main tree $T$, we calculate it's score \(c_{j^\star}=f_{j^\star}+E(j^\star,i)\) and accept it only when the anchor is "exact":
 \begin{equation}
@@ -35,9 +35,9 @@ The last complex operation is local scan. After best candidate $j^{*}$ is select
   g(j^\star,i)\leq\ell_{j^\star}.
   \label{eq:chaining-rmq-exact}
 \end{equation}
-meaning that two anchors advcance equally and no more than k-mer span (as discussed earlier $k = \ell_{j^\star}$ for HPC disabled~\ref{info:minimap-hpc}). 
+meaning that two anchors advance equally and no more than k-mer span (as discussed earlier $k = \ell_{j^\star}$ for HPC disabled~\ref{info:minimap-hpc}).
 If that's not the case, then minimap2 runs the local scan. The scan goes through all anchors in the query coordinate interval $q_i-D_{\mathrm{in}}\leq q_j\leq q_i-1$.
-This is implemented by first finding the first anchor in the tree with largest $q_i$ value that is strictly less than $q_j$ and then iterating candidates in decreasing order of $q_j$ value (this is ordinary tree traversal).
+This is implemented by first finding the first anchor in the tree with the largest $q_i$ value that is strictly less than $q_j$ and then iterating candidates in decreasing order of $q_j$ value (this is ordinary tree traversal).
 The scan itself is implemented via $\Call{ScanLocalInterval}{T_{\mathrm{in}},i,D_{\mathrm{in}},B,S,f,p,t}$ pseudocode function and is very similar to forward chaining loop in minimap2 scalar algorithm. The only difference is that in the forward chaining loop without RMQ
 minimap2 iteration was driven by $max\_iter$ limit for anchors not sorted by query coordinate, while in the RMQ scan we don't have $max\_iter$ limit (the minimap2 skip counter is used in the same way - it stops iteration on anchors that don't improve score several times in a row).
 
@@ -46,9 +46,9 @@ minimap2 iteration was driven by $max\_iter$ limit for anchors not sorted by que
 
 In BioseqDB I implemented the same algorithm as minimap2 with some differences that were introduced due to simplicity of implementation and lack of more time to polish the algorithm:
 \begin{itemize}
-\item BioseqDB RMQ uses scalar backtracking instead of SIMD due to how RMQ is constructed
-\item Minimap2 additionally checks \(\delta>B\) to reject some anchors, but in BioseqDB I skipped implamantation of that condition, which can generate major performance impact
-\item In BioseqDB I allow \(q_j=q_i\) which means that we select anchor with no query advance (gap in reference), which can generate minor performance impact
+\item BioseqDB RMQ uses scalar backtracking instead of SIMD due to how RMQ is constructed.
+\item Minimap2 additionally checks \(\delta>B\) to reject some anchors, but in BioseqDB I skipped implementation of that condition, which can generate major performance impact.
+\item In BioseqDB I allow \(q_j=q_i\) which means that we select anchor with no query advance (gap in reference), which can generate minor performance impact.
 \end{itemize}
 
 % \begin{table}[H]

@@ -1,20 +1,20 @@
 \section{Biological context}
 \label{sec:biology-sequences}
 
-"Significant scrutiny and attention have been given to genome-sequencing costs and how they are calculated since the beginning of the field of genomics in the late 1980s". \cite{nhgri_sequencing_cost_2026}
-NHGRI (National Human Genome Research Institute) has carefully tracked costs per genome and expose this data publically.
+"Significant scrutiny and attention have been given to genome-sequencing costs and how they are calculated since the beginning of the field of genomics in the late 1980s".\supercite{nhgri_sequencing_cost_2026}
+NHGRI (National Human Genome Research Institute) has carefully tracked costs per genome and exposed this data publicly.
 
 
-In the last 15 years, there has been seen a massive development of sequencing technologies. Companies like Applied Biosystems, Pacific Biosciences, Illumina, Roche have developed number of sequencing platforms, 
-e.g. SOLiD, GS FLX, and PacBio. These tools are able to generate an enormous amount of data in very short period of time.
-As an example, Illumina NextSeq can generate up to 360 Gbp (Gbp means here sequence of size of $10^9$ symbols) in approximately 2 days.~\autocite{illumina_website}
+In the last 15 years, there has been seen a massive development of sequencing technologies. Companies like Applied Biosystems, Pacific Biosciences, Illumina, Roche have developed a number of sequencing platforms,
+e.g. SOLiD, GS FLX, and PacBio. These tools are able to generate an enormous amount of data in a very short period of time.
+As an example, Illumina NextSeq can generate up to 360 Gbp (Gbp means here sequence of size of $10^9$ symbols) in approximately 2 days.\supercite{illumina_website}
 
 With new advancements in sequencing technologies, the cost of sequencing a genome has been decreasing significantly to the point where most popular open databases store more than 10s of petabytes of data.
-To make this data usesable researchers often need to perform search operations:
+To make this data usable, researchers often need to perform search operations:
 \begin{itemize}
-\item For bioinvestigative resarch: Does this genomic sequence already contains known genes? Does it contain a known mutation? Is it a known pathogen?
+\item For bioinvestigative research: Does this genomic sequence already contain known genes? Does it contain a known mutation? Is it a known pathogen?
 \item For evolutionary biology: Is this genomic sequence a known evolutionary lineage? What is the genetic distance between this sequence and a known sequence?
-\item For legal research: Is this DNA sample from known individual? Does it represent known genetic relationship to someone else?
+\item For legal research: Is this DNA sample from a known individual? Does it represent a known genetic relationship to someone else?
 \end{itemize}
 This search operation is using an operation called "sequence alignment" which is the core concept of this thesis.
 
@@ -28,7 +28,7 @@ DNA consists of nucleotides with 4 types of bases: adenine (A), cytosine (C), gu
 
 Four symbols are sufficient for a DNA string with no unknown positions, but in practice sequencing may leave some nucleotides unresolved (for example, due to noise). The symbol \(\mathtt{N}\) represents an unknown nucleotide at a specific position.
 
-RNA uses the same alphabet as DNA except that \(\mathtt{T}\) is replaced by \(\mathtt{U}\)~\cite{crick_central_dogma_1970}
+RNA uses the same alphabet as DNA except that \(\mathtt{T}\) is replaced by \(\mathtt{U}\)\supercite{crick_central_dogma_1970}.
 
 A protein sequence is a sequence that uses 20 common amino-acid symbols. Its alphabet is larger, but we can construct a possible DNA coding sequence for it.
 
@@ -54,17 +54,17 @@ In BioseqDB I will primarily focus on DNA4 and DNA5 support. Other alphabets for
     Twenty amino-acid symbols, each encoded by a triplet of DNA bases \\
     \bottomrule
   \end{tabular}
-  \caption{Biological alphabets}
+  \caption{Biological alphabets.}
   \label{tab:biological-alphabets}
 \end{table}
 
-In this work I will also mention file formats that commonly are used for processing sequences - FASTA, FASTQ, SAM, BAM. They aren't described here as understanding the exact file encodings isn't esential to understanding the thesis, but optional more in-detail introduction is available  on project website~\cite{selfref_project_biology}
+In this work I will also mention file formats that commonly are used for processing sequences - FASTA, FASTQ, SAM, BAM. They aren't described here as understanding the exact file encodings isn't essential to understanding the thesis, but an optional more in-detail introduction is available on the project website\supercite{selfref_project_biology}.
 
  
 \section{Alignment example}
 
-Due to nature of biological sequences, search must be able to match fragments that are non-exact, thus alignment operation is similar to popular fuzzy-search operations on normal text.
-The alignment can be viewed as a processes that optimises gaps (insertions and deletions) in a way to maximize similarity metric. High similarity score between parts of sequences can indicate that they share same evolutionary origin or have a common purpose. By comparing newly found sequences to already researched ones, we can deduce lots of relevant biological data. \cite{zpp_bio}
+Due to the nature of biological sequences, search must be able to match fragments that are non-exact. Thus, the alignment operation is similar to popular fuzzy-search operations on normal text.
+The alignment can be viewed as a process that optimises gaps (insertions and deletions) in a way to maximize a similarity metric. A high similarity score between parts of sequences can indicate that they share the same evolutionary origin or have a common purpose. By comparing newly found sequences to already researched ones, we can deduce lots of relevant biological data.\supercite{zpp_bio}
 
 We will consider finite and non-empty strings over the DNA4 alphabet and mark gaps with a symbol indicated by \texttt{-}. An alignment then is a process of adding gaps to the sequences so that they are of the same length and at the same time, there is no index where a gap occurs in both sequences.
 
@@ -132,21 +132,21 @@ One of the possible alignments is:
     \node[cigar \kind] at ({7.58+.59*\i},2.92) {\op};
   \node[anchor=north west,align=left,text width=4.55cm,
         font=\sffamily\scriptsize] at (7.35,2.48) {%
-    \textbf{M}: both alignments provide a base (nucleotide), so it's either match or mismatch\\[2pt]
-    \textbf{I}: the taget has nucleotide, where query has gap (nucleotide was inserted)\\[2pt]
-    \textbf{D}: the target has gap, where query has nucleotide (nucleotide was deleted)};
+    \textbf{M}: both alignments provide a base (nucleotide), so it's either a match or a mismatch\\[2pt]
+    \textbf{I}: the target has a nucleotide, where the query has a gap (nucleotide was inserted)\\[2pt]
+    \textbf{D}: the target has a gap, where the query has a nucleotide (nucleotide was deleted)};
 \end{tikzpicture}
-\caption{Alignment of the target sequence \texttt{GATCAGATA} and query
-sequence \texttt{CATTCAATCA}}
+\caption{Alignment of the target sequence \texttt{GATCAGATA} and the query
+sequence \texttt{CATTCAATCA}.}
 \label{fig:biology-alignment-example}
 \end{figure}
 
 \noindent There are 4 cases that can occur during alignments:
 \begin{enumerate}
-\item Insertion - a gap has been added to the first sequence
-\item Deletion - a gap has been added to the second sequence
-\item Mismatch - letters at a given index are different
-\item Match - letters at a given index are the same
+\item Insertion - a gap has been added to the first sequence.
+\item Deletion - a gap has been added to the second sequence.
+\item Mismatch - letters at a given index are different.
+\item Match - letters at a given index are the same.
 \end{enumerate}
 
 
@@ -216,11 +216,11 @@ sequence \texttt{CATTCAATCA}}
 
 % Alignment foundations, scalable search, and the limits that motivate BioSeqDB.
 
-\section{Formal alignement definition}
+\section{Formal alignment definition}
 \label{sec:alignment-model}
 
-Alignment can be done in different ways, where the core algorithms stays the same, but some of the output conditions vary: There are local alignments, global alignments or clipping which just use different stoping conditions to tell where the alignment should stop and 
-I won't go into details of their's exact stop condition implementation.
+Alignment can be done in different ways, where the core algorithms stay the same, but some of the output conditions vary: There are local alignments, global alignments or clipping which just use different stopping conditions to tell where the alignment should stop and
+I won't go into the details of their exact stop condition implementation.
 
 Formally: Let \(X=x_1\ldots x_n\) and \(Y=y_1\ldots y_m\) be the sequences we align. 
 An alignment is a sequence of columns
@@ -229,12 +229,12 @@ An alignment is a sequence of columns
   \qquad
   (a_r,b_r)\in(\Sigma\cup\{-\})^2\setminus\{(-,-)\},
 \]
-where first and second elements recive contents of \(X\) and \(Y\) after gaps are removed:
+where first and second elements receive contents of \(X\) and \(Y\) after gaps are removed:
 \begin{enumerate}
-\item An element of shape \(a_r, -\) signifies an insertion in \(X\)
-\item An element of shape \(-, b_r\) signifies a deletion in \(Y\)
-\item An element of shape \(m_r, m_r\) signifies a match
-\item An element of shape \(a_r, b_r\) where \(a_r \neq b_r\) signifies a substitution
+\item An element of shape \(a_r, -\) signifies an insertion in \(X\).
+\item An element of shape \(-, b_r\) signifies a deletion in \(Y\).
+\item An element of shape \(m_r, m_r\) signifies a match.
+\item An element of shape \(a_r, b_r\) where \(a_r \neq b_r\) signifies a substitution.
 \end{enumerate}
 
 This alignment is an optimized sequence correspondence under a scoring model.
@@ -482,20 +482,20 @@ This model permits different cost slopes for short and long gaps. In BioseqDB I 
 For large datasets evaluating entire large \(O(nm)\) matrix can make significant practical difference:
 \begin{itemize}
     \item We can evaluate alignments only close to diagonal, where by diagonal I mean that the best results should usually be located in cells $H_{i,j}$ where $|i-j|<B$. Being close to diagonal means that there aren't many large gaps between matching fragments. Designing algorithms around diagonals can make us skip evaluation of many far cells that do not contribute to the result.
-    \item In case of features that do not require traceback (CIGAR construction requires traceback, but score or coordinates of best match do not) we can just store relevant slice in memory and avoid allocating large memory region.
-    \item We can introduce X-drop stop condition: stop when score falls below best score seen so far by more than X
-    \item We can introduce Z-drop stop condition: the same as X-drop, but if the distance from diagonal is too high then stop as well (this means that we stop when there are too many gaps cummulatively)
+    \item In case of features that do not require traceback (CIGAR construction requires traceback, but score or coordinates of the best match do not) we can just store relevant slice in memory and avoid allocating large memory region.
+    \item We can introduce X-drop stop condition: stop when score falls below best score seen so far by more than X.
+    \item We can introduce Z-drop stop condition: the same as X-drop, but if the distance from diagonal is too high then stop as well (this means that we stop when there are too many gaps cumulatively)
 \label{lst:xdrop-zdrop-strategies}
 \end{itemize}
 
-Smart evaluation startegy can combine all these approaches. KSW2 and Block aligner for example use all of them. Block aligner \cite{block_aligner_paper} evaluates only the most promising rectangular region in the matrix while KSW2 \cite{suzuki_kasahara_2018} focuses on diagonal-centered evaluation.
+Smart evaluation strategy can combine all these approaches. KSW2 and Block aligner for example use all of them. Block aligner\supercite{block_aligner_paper} evaluates only the most promising rectangular region in the matrix while KSW2\supercite{suzuki_kasahara_2018} focuses on diagonal-centered evaluation.
 
 \section{Seed and extend}
 \label{sec:seed-chain-extend}
 
 Applying local dynamic programming between a query of length \(m\) and a
 reference of length \(N\) costs \(O(Nm)\). Most reference positions don't contribute to the result. Long-read mappers therefore organize search into
-three stages \cite{minimap2_paper}.
+three stages\supercite{minimap2_paper}.
 
 First step is to use divide and conquer approach and split sequence into representatives known as seeds:
 %TODO: This equalition is formatted in very ugly way, fix it
@@ -509,8 +509,8 @@ First step is to use divide and conquer approach and split sequence into represe
 \label{eq:seeding-def}
 \end{equation}
 
-Seed $(s_a, i_a, j_a)$ is some represenative of the sequence substring $x_a = x_{i_a}x_{i_a+1}...x_{j_a}$. This can be implemented in different ways, this definition is the most abtract one.
-If a seed occurs in both query and reference, then we can consulde that two represented substrings are very similar.
+Seed $(s_a, i_a, j_a)$ is some representative of the sequence substring $x_a = x_{i_a}x_{i_a+1}...x_{j_a}$. This can be implemented in different ways. This definition is the most abstract one.
+If a seed occurs in both query and reference, then we can conclude that two represented substrings are very similar.
 Using some concrete seeding function we can obtain intersection for query and reference:
 \begin{equation}
   S_{X\cap Y}=\left\{
@@ -525,8 +525,8 @@ Using some concrete seeding function we can obtain intersection for query and re
 
 %TODO: textbf doesn't work in most of the places, can we fix it?
 \begin{enumerate}
-  \item \textbf{Seeding:} Generate $Seed(X)$ and $Seed(Y)$ and obtain $S_{X \cap Y}$
-  \item \textbf{Chaining:} As matching seeds will cover only parts of both sequences that match without errors, we still need to fill-in the gaps between them. We connect seeds from $S_{X \cap Y}$ into chains using similar dynamic programming approach as in usual aligner. This gives us some approximate alignments.
+  \item \textbf{Seeding:} Generate $Seed(X)$ and $Seed(Y)$ and obtain $S_{X \cap Y}$.
+  \item \textbf{Chaining:} As matching seeds will cover only parts of both sequences that match without errors, we still need to fill in the gaps between them. We connect seeds from $S_{X \cap Y}$ into chains using similar dynamic programming approach as in usual aligner. This gives us some approximate alignments.
   \item \textbf{Extension:} Perform usual alignment algorithm on the approximate fragments to obtain final results.
 \end{enumerate}
 
@@ -535,13 +535,13 @@ Using some concrete seeding function we can obtain intersection for query and re
 \textbf{Minimizers} are one of many possible seeding model definitions. Given parameters $w$ and $k$, a window $W$ of length $l = w + k - 1$ contains
 $w$ consecutive $k$-mers. The minimizer of the window is the smallest $k$-mer (subsequence of length $k$) in the window.
 For random minimizers, $k$-mers are ordered by a pseudo-random order, usually given by
-comparing hashes of the $k$-mers. In case of ties, the leftmost smallest $k$-mer is chosen. \cite{roberts_minimizers_2004}
+comparing hashes of the $k$-mers. In case of ties, the leftmost smallest $k$-mer is chosen.\supercite{roberts_minimizers_2004}
 Overlapping windows often retain the same representative, which is emitted once.
 
-DNA is double-stranded and majority of sequencing technologies
-do not distinguish these two strands. Genomic sequences thus need to satisy additional constraint: sequence and its reverse complement (complementation is marked by a line above letter and indicates reversible operation of swapping: $A \leftrightarrow T, C \leftrightarrow G$) should be handled in the same way by the software (they should be indistinguisable)
-In our case this means that for minimizer of a window $W$ at position $p$ we need to have minimizer $\overline{W^{c}}$ at position $w-1-p = |W| - k - p$. \cite{groot_koerkamp_simd_minimizers_2025}
-In most of the software due to simplicity truly cannonical minimizers aren't used. This can be implemented as future feature, but in the current moment, instead I take minimum of hashes of $k$-mer and its reverse complement: $m^{\text{cannonical}} = \min(m, \overline{m^{c}})$
+DNA is double-stranded and the majority of sequencing technologies
+do not distinguish these two strands. Genomic sequences thus need to satisfy additional constraint: sequence and its reverse complement (complementation is marked by a line above letter and indicates reversible operation of swapping: $A \leftrightarrow T, C \leftrightarrow G$) should be handled in the same way by the software (they should be indistinguishable)
+In our case this means that for minimizer of a window $W$ at position $p$ we need to have minimizer $\overline{W^{c}}$ at position $w-1-p = |W| - k - p$.\supercite{groot_koerkamp_simd_minimizers_2025}
+In most of the software due to simplicity truly canonical minimizers aren't used. This can be implemented as future feature, but in the current moment, instead I take minimum of hashes of $k$-mer and its reverse complement: $m^{\text{canonical}} = \min(m, \overline{m^{c}})$.
 
 \raggedbottom
 \begin{figure}[H]
@@ -583,7 +583,7 @@ In most of the software due to simplicity truly cannonical minimizers aren't use
     \node[note, below=0.36cm of extend]
       {runs the usual DP alignment};
   \end{tikzpicture}
-  \caption{This is generalized overview of all steps of seed--chain--extend approach that is implemented both in minimap2 and in BioseqDB (although specific implementation of each step differs and these processing stages are discussed in later chapters)}
+  \caption{This is a generalized overview of all steps of seed--chain--extend approach that is implemented both in minimap2 and in BioseqDB (although the specific implementation of each step differs and these processing stages are discussed in later chapters).}
   \label{fig:seed-chain-extend}
 \end{figure}
 
@@ -591,18 +591,18 @@ In most of the software due to simplicity truly cannonical minimizers aren't use
 \section{Limitations of existing tools}
 \label{sec:limitations-existing-tools}
 
-Most of the current most popular tools implement variations of the seed and extend approach described in the previous section. However the algorithm outlined here is heavily underspecified to be directly implemented as a computer program:
+Most of the current most popular tools implement variations of the seed and extend approach described in the previous section. However, the algorithm outlined here is heavily underspecified to be directly implemented as a computer program:
 \begin{itemize}
-  \item $S_{X \cap Y}$ can be implemented as interection of two hash maps where $Seed(X)$ is realized as map from seed to its start/end: $S \rightarrow \mathbb{N}^2$ where seed itself is represented by it's hash $S = \mathbb{Z}$. This opens few important questions: what hashing strategy to choose? Which map implementation to choose?
+  \item $S_{X \cap Y}$ can be implemented as intersection of two hash maps where $Seed(X)$ is realized as map from seed to its start/end: $S \rightarrow \mathbb{N}^2$ where seed itself is represented by it's hash $S = \mathbb{Z}$. This opens few important questions: what hashing strategy to choose? Which map implementation to choose?
   \item As $Seed(X)$ can be computed before alignment starts we can store it in memory and persist it to disk to speed up processing in the future. Which binary format we want to choose?
-  \item Anchors as tuples will be implemented as some concrete binary structure and authors need to specify their representation (do we store them as AOS or SOA? What are widths of elements and their types?). Each decision will imapct performance as there can be millions of anchors per long sequence and additional bytes sum up to MBs of additional memory to be processed (and slowdowns).
-  \item Finally, what is the most effective way to parallelize this computation (the most straightforward approach is to split input sequences $X$ and $Y$ into chunks)
+  \item Anchors as tuples will be implemented as some concrete binary structure and authors need to specify their representation (do we store them as AOS or SOA? What are widths of elements and their types?). Each decision will impact performance as there can be millions of anchors per long sequence and additional bytes sum up to MBs of additional memory to be processed (and slowdowns).
+  \item Finally, what is the most effective way to parallelize this computation (the most straightforward approach is to split input sequences $X$ and $Y$ into chunks).
 \end{itemize}
 
 Most of the current state of the art tools choose to:
 \begin{enumerate}
-  \item File-based operation, which usually builds pipelines by heavy usage of scripting languages
-  \item Suboptimal or non-extensible internal data structures
+  \item File-based operation, which usually builds pipelines by heavy usage of scripting languages.
+  \item Suboptimal or non-extensible internal data structures.
   \item Optimise only selected parts of the algorithm like hash function properties or one specific stage.
 \end{enumerate}
 This leads to different consequences for the user.
@@ -610,32 +610,32 @@ This leads to different consequences for the user.
 \subsection{File-based operation}
 
 Operating directly on the disk with simplistic wire format means that seed index is usually one large binary blob, not prepared for highly-concurrent access. The interface doesn't offer modern features like buffer pooling or lazy loading.
-Additionally, the format of indexes are largely undocumented by authors. 
+Additionally, the format of indexes is largely undocumented by authors.
 Missing of lazy loading feature is the most hurting to the user, because if index is large it will be loaded entirely into memory and can overwhelm SWAP space.
 This degrades performance by several orders of magnitude and can be avoided by splitting sequences into smaller chunks. User doesn't know what is the exact relationship between sequence length and required memory space, so 
-this process takes time and involves guessing - index implementation sometimes offer complex parameters to adjust its partitioning (like in case of MMseqs2 user needs to guess the memory required for processing given input and computation will fail if the number is not big enough. User can adjust lengths of k-mers, filters, for which only relationship to memory is empirical), but entire responsibility is still shifted to the user and that leads to user frustration andrecurring OOM
-issues or severly degraded performance. \cite{mmseqs2_issue_338} \cite{mmseqs2_issue_517}
+this process takes time and involves guessing - index implementation sometimes offer complex parameters to adjust its partitioning (like in case of MMseqs2 user needs to guess the memory required for processing given input and computation will fail if the number is not big enough. User can adjust lengths of k-mers, filters, for which only relationship to memory is empirical), but entire responsibility is still shifted to the user and that leads to user frustration and recurring OOM
+issues or severely degraded performance.\supercite{mmseqs2_issue_338,mmseqs2_issue_517}
 Software not only treats indexes as files, but it operates on FASTA files directly. This means the user cannot easily sort/split/extract or filter records without using external tools.
 
 \subsection{Suboptimal or non-extensible internal data structures}
 
 Minimap2 uses 31 bits to encode anchor's position meaning that practically entire human genome (>3Gbps) cannot be aligned at once and require splitting via other tools before any operation is performed.
-LexiMap (not using seed and extend approach) limits maximum genome size to 268Mbp \cite{lexicmap_faqs}.
-Additionally software is implemented without proper abstractions - minimap2 code is non-easily extensible C code, while G3SA doesn't offer extension points for new types of indexes or sequences interfaces.
+LexiMap (not using seed and extend approach) limits maximum genome size to 268Mbp\supercite{lexicmap_faqs}.
+Additionally, software is implemented without proper abstractions - minimap2 code is non-easily extensible C code, while G3SA doesn't offer extension points for new types of indexes or sequences interfaces.
 
 \subsection{Selective optimisations}
 Optimisations are usually fixed for one single platform (AVX512 or SSE) and either get severe performance penalties (scalar fallbacks) or user cannot use them at all. SIMD support is quite popular even though it supports one or two selected platforms, but GPU support exists usually only for NVIDIA graphics cards.
-This leads to a difficult situation for the user as they need to choose between several versions of the same tool (\cite{mm2_fast_paper}, \cite{mm2_gpu_paper}), while better, more modern software like G3SA exists purely on NVIDIA hardware \cite{g3sa_paper}
-Modern hardware like MacBook Pro M3 with arm64 architecture won't be able to utilise any integrated GPU acceleration. While minimap2 offers compatibility layer to port SSE code to NEON, it does not vectorize all operations and code ported from SSE doesn't account for lane widths and instruction level parallelism available in M2-M4 chips. \cite{simd_opt_website_jake}
+This leads to a difficult situation for the user as they need to choose between several versions of the same tool (\supercite{mm2_fast_paper},\supercite{mm2_gpu_paper}), while better, more modern software like G3SA exists purely on NVIDIA hardware\supercite{g3sa_paper}
+Modern hardware like MacBook Pro M3 with arm64 architecture won't be able to utilise any integrated GPU acceleration. While minimap2 offers compatibility layer to port SSE code to NEON, it does not vectorize all operations and code ported from SSE doesn't account for lane widths and instruction level parallelism available in M2-M4 chips.\supercite{simd_opt_website_jake}
 
 I wanted to address these limitations by implementing BioseqDB, Postgres extension that will provide the following features:
 \begin{itemize}
   \item Tight integration with Postgres meaning that user can operate on sequences (loaded FASTA files) directly using SQL rather than resorting to external toolkits.
-  \item Support for indexes and storage structures designed with parallelism and lazy-loading from the start, meaning that software can be run on very RAM-constrained device and still perform well. At the same time design will incorporate assumptiuon about arbitrary large sequences so the user will be able to operate on >3Gbps records without any additional steps.
+  \item Support for indexes and storage structures designed with parallelism and lazy-loading from the start, meaning that software can be run on very RAM-constrained device and still perform well. At the same time design will incorporate assumption about arbitrarily large sequences, so the user will be able to operate on >3Gbps records without any additional steps.
   \item Provide layer of abstractions written using latest C++26 standard, so the algorithms can be reused in separate software or extended to different types of new sequences and indexes.
   \item Provide optimised kernels for SIMD and GPU architectures written using architecture-agnostic, but performant code.
 \end{itemize}
 
-Tight integration with Postgres also means that as a side effect, we can utilise some benefits of persistent state: deferring expesive operations, keeping large indexing structures in memory in case use reruns query and more effective memory-disk caching schemes. 
+Tight integration with Postgres also means that as a side effect, we can utilise some benefits of persistent state: deferring expensive operations, keeping large indexing structures in memory in case use reruns query and more effective memory-disk caching schemes.
 
 

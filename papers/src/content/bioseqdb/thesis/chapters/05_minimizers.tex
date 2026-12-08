@@ -34,8 +34,8 @@ Then the target seed becomes a key in an index and query seed is looked
 up in that index. Each occurrence, so shared seed between query and target, will become entity called "anchor" and later processed by forward and backward chaining algorithms described in Section~\ref{sec:chaining-purpose}. 
 
 We expect the seed set to be sparse enough to reduce index and lookup costs, but dense enough that related sequences have common seeds.
-As described before minimap2 and BioseqDB operate on minimizers. I didn't specifically added support for "true" cannonical minimizers in a sense that I 
-adhered to the minimap2 approach i.e taking minimum of hashes of k-mer and its reverse complement.
+As described before minimap2 and BioseqDB operate on minimizers. I didn't specifically add support for "true" canonical minimizers in a sense that I
+adhered to the minimap2 approach i.e., taking minimum of hashes of k-mer and its reverse complement.
 
 Formally, let $S=s_0s_1\ldots s_{n-1}$ be a nucleotide sequence, so the $k$-mer beginning
 at position $i$ (indexing starting from zero) is
@@ -60,7 +60,7 @@ where $z_i$ saves a bit indicating which strand was selected. Now the hash funct
   \qquad
   h_i=H(C_i).
 \]
-The position $p_i$ may denote the first or last base of $K_i$ depending on the software. BioSeqDB's minimap-compatible schemes save the last position of the $k$-mer, similarly to minimap2~\cite{minimap2_paper}.
+The position $p_i$ may denote the first or last base of $K_i$ depending on the software. BioSeqDB's minimap-compatible schemes save the last position of the $k$-mer, similarly to minimap2\supercite{minimap2_paper}.
 
 For a window of $w$ consecutive candidates,
 \[
@@ -69,15 +69,15 @@ For a window of $w$ consecutive candidates,
   m_j=\min_{x\in W_j}h(x).
 \]
 The expected density is theoretically $2/(w+1)$ minimizers per
-candidate position.~\cite{shur_minimum_density_2025}, however practically it might vary. Minimap2 for example uses 
-HPC (homopolymer-compressed) encoding which means that repeated letters are compressed so we don't extract repeated minimizers for sections that are larege single-letter segments.
+candidate position\supercite{shur_minimum_density_2025}. However, practically it might vary. Minimap2 for example uses
+HPC (homopolymer-compressed) encoding which means that repeated letters are compressed so we don't extract repeated minimizers for sections that are large single-letter segments.
 In BioseqDB I do not support HPC compression.
 
-There are also other practical and theoretical consideratiosn affecting minimizer extraction like different formulations of hashing functions or heuristics to avoid having very low minimizer density in 
+There are also other practical and theoretical considerations affecting minimizer extraction like different formulations of hashing functions or heuristics to avoid having very low minimizer density in
 specific repeated regions, but I won't go into very specific details.
 
 Figure~\ref{fig:minimizer-walkthrough} shows what happens to one $k$-mer through hashing,
-selection of window that its belongs to and dedupliction of hashes.
+selection of window that its belongs to and deduplication of hashes.
 
 \begin{figure}[H]
 \centering
@@ -248,8 +248,8 @@ on the simplest approaches where in most cases I use the same hashing scheme as 
 
 Figure~\ref{fig:seed-hash-table} uses fixed four-base seeds on both sides. The
 symbols $h_1$, $h_2$, and $h_3$ are some computed hashes. The picture shows that in general we want to build one 
-hash table, compare query to the hashes in the hash table and always filter out the most occuring hashes (as this means that this hash does not ultimately distinguish the part that we maching and will 
-cause lots of false positives not contributing to the final result)
+hash table, compare query to the hashes in the hash table and always filter out the most occurring hashes (as this means that this hash does not ultimately distinguish the part that we are matching and will
+cause lots of false positives not contributing to the final result).
 
 \begin{figure}[H]
 \centering
@@ -307,23 +307,23 @@ cause lots of false positives not contributing to the final result)
   \draw[->,thick,ThesisBlue!65!black] (qhash) to[out=-90,in=30] (table.east);
   \draw[->,thick,ThesisGreen!70!black] (table.east) -- (anchors.west);
   \draw[->,thick,ThesisRed!70!black] (qhash.east) to[out=0,in=90]
-    node[pos=.55,right,align=left,text=ThesisRed!70!black] {$h_4$: absent\\no anchor}
+    node[pos=.55,right=1.5pt,align=left,text=ThesisRed!70!black] {$h_4$: absent\\no anchor}
     (13.9,-.10);
 \end{tikzpicture}
-\caption{Figure showing target (reference) index construction and query lookup. Along the hash values themselves, I some seed metadata like position and strand (strand is denoted by +/-)}
+\caption{Figure showing target (reference) index construction and query lookup. Along with the hash values themselves, I store some seed metadata like position and strand (strand is denoted by +/-).}
 \label{fig:seed-hash-table}
 \end{figure}
 
 Frequent seeds can produce very large occurrence lists. BioSeqDB can exclude
 seeds whose target frequency exceeds a configured threshold before anchors
-are constructed. This is common practice in other software as well: minimap2 can remove most common minimizers for specific sequence by using percentage threshold (\texttt{--q-occ-frac} \(\in[0,1]\))
+are constructed. This is common practice in other software as well: minimap2 can remove most common minimizers for specific sequence by using percentage threshold (\texttt{--q-occ-frac} \(\in[0,1]\)).
 
 \section{Methods of minimizer generation}
 
 \subsection{Scalar rescan}
 
 The most straightforward algorithm to select smallest hash in a given sliding window is to implement scalar rescan. We keep track of current minimum until it leaves the window. Then we need to do "rescan" part which calculates new minimum from scratch.
-Additionally we perform deduplication of adjacent hashes, so if the minimum is unchanged, we don't emit new minimizer. However if there's new equal hash on different position, then we treat that as a new minimizer.
+Additionally, we perform deduplication of adjacent hashes, so if the minimum is unchanged, we don't emit new minimizer. However, if there's new equal hash on different position, then we treat that as a new minimizer.
 This approach is implemented by minimap2.
 Minimap2 stores the most recent $w$ candidates in a circular buffer.  It also
 stores the current minimum and the array slot containing it.
@@ -334,13 +334,13 @@ In this document, I will take time to talk about various SIMD implementations in
 
 Let's change the algorithm to be implemented on SIMD vectors.
 Let's assume we have scalar linear iteration over data. The first though is to unroll the loop so each element of a SIMD vector corresponds to one iteration. This approach however works only if each iteration step is independent.
-If we have any condition that requires knowledege of results of previous step the SIMD vector's elements will be dependent on each other and won't give us any advantage. 
+If we have any condition that requires knowledge of results of previous step the SIMD vector's elements will be dependent on each other and won't give us any advantage.
 I call this algorithm "SIMD-ref" and it contains SIMD instructions only for hash calculation.
 
 \subsection{SIMD for separate chunks}
 
 The other approach would be to threat each element not as consecutive input items, but as separate entities handling different parts of the input.
-Each SIMD lane will handle separate parts of iteration (let's say we have $L$ lanes available so we divide the input sequence $q$ into $L$ parts of size $n = \left\lfloor\frac{\text{len}(q)}{L}\right\rfloor$ so the first SIMD vector will be $[q_{0}, q_{n}, q_{n*2}...]$, then second SIMD vector $[q_{1}, q_{n+1}, q_{n*2+1}...]$ and so on)
+Each SIMD lane will handle separate parts of iteration (let's say we have $L$ lanes available so we divide the input sequence $q$ into $L$ parts of size $n = \left\lfloor\frac{\text{len}(q)}{L}\right\rfloor$ so the first SIMD vector will be $[q_{0}, q_{n}, q_{n*2}...]$, then second SIMD vector $[q_{1}, q_{n+1}, q_{n*2+1}...]$ and so on).
  so we will avoid data dependency of vector's elements on each other and replace it with the 
 dependency between current state vector and previous state vector.
 
@@ -350,20 +350,20 @@ independent lanes enters the shared slow path with probability
 \[
   1-\left(1-\frac1w\right)^L.
 \]
-For $w=10$ and $L=4$, this is about $34.4\%$. This means that we will need to duplicate work much more often than in scalar case. I measured this approach and decided it wasn't feasible as the SIMD rescan was x3 times slower than scalar solution (intermediate results available on the BioseqDB website~\cite{selfref_naive_simd_rescan_times})
-Thus in BioseqDB I use the fllowing algorithms:
+For $w=10$ and $L=4$, this is about $34.4\%$. This means that we will need to duplicate work much more often than in scalar case. I measured this approach and decided it wasn't feasible as the SIMD rescan was x3 times slower than scalar solution (intermediate results available on the BioseqDB website\supercite{selfref_naive_simd_rescan_times})
+Thus in BioseqDB I use the following algorithms:
 \begin{itemize}
-\item Scalar, which is initial minimap2 approach
-\item SIMD-ref which is the scalar rescan in which I only replaced hashing with SIMD operations and most of the logic stays scalar
-\item Bounded SIMD which is my novel approach described, which I expect to be most performant
-\item Two-stack which is algorithm taken from SIMD minimizers paper ported partially to C++ (with limitation that the port uses larger minimizer bit sizes than in original paper, so it wasn't faster than scalar version)
+\item Scalar, which is initial minimap2 approach.
+\item SIMD-ref which is the scalar rescan in which I only replaced hashing with SIMD operations and most of the logic stays scalar.
+\item Bounded SIMD which is my novel approach described, which I expect to be most performant.
+\item Two-stack which is algorithm taken from SIMD minimizers paper ported partially to C++ (with limitation that the port uses larger minimizer bit sizes than in original paper, so it wasn't faster than scalar version).
 \end{itemize}
 
 \section{Two-stack}
 \label{sec:rewrite-sea-simd-minimizers}
 
 In different approach we can preserve prefix and suffix minima to calculate the window minima from both of them.
-SIMD-minimizers paper introduces this approach as well as usage of rolling hashes (nthash) instead of calculating hash each time from scratch. \cite{groot_koerkamp_simd_minimizers_2025}
+SIMD-minimizers paper introduces this approach as well as usage of rolling hashes (nthash) instead of calculating hash each time from scratch.\supercite{groot_koerkamp_simd_minimizers_2025}
 
 Split the hash stream into blocks of $w$ values.  Within each block, let
 $P_i$ be the smallest value from the block start through position $i$, and let
@@ -373,7 +373,7 @@ minimum
 \[
   \min(Q_j,P_e).
 \]
-The suffix values are recalculated in a fixed $w$-step loop each $w$ steps. This means that we still have "rescan" part, but it becames unconditional.
+The suffix values are recalculated in a fixed $w$-step loop each $w$ steps. This means that we still have "rescan" part, but it becomes unconditional.
 
 At first, one SIMD vector contains the selected positions for several
 far-apart streams at the same step.  After several steps, the SIMD-Minimizers paper algorithm
@@ -386,15 +386,15 @@ positions that changed. At the end duplicates for windows needs to be removed.
 \section{Bounded SIMD}
 \label{sec:rewrite-v8}
 
-I observed that the main problem with "SIMD for separate chunks" that far-apart sequence chunks can have different characterisistics which cause us to do lots of additional work.
+I observed that the main problem with "SIMD for separate chunks" that far-apart sequence chunks can have different characteristics which cause us to do lots of additional work.
 Instead of splitting sequence that way, we can work on just one part of neighbouring positions.
 
-We will try to calculate minimums for all local windows i.e calculate result for $X[p, p+1, ..., p+k+w-1]$ (this is window of size $w$ for kmers of size $k$).
-Physically we only have $L$ SIMD lanes so we will call that a "group" and advance only by $L$ positions at the time (i.e from $X[p, p+1, ..., p+k+w-1]$ to $X[p+L, p+L+1, ..., p+k+w-1+L]$).
+We will try to calculate minimums for all local windows i.e., calculate the result for $X[p, p+1, ..., p+k+w-1]$ (this is a window of size $w$ for kmers of size $k$).
+Physically we only have $L$ SIMD lanes so we will call that a "group" and advance only by $L$ positions at the time (i.e., from $X[p, p+1, ..., p+k+w-1]$ to $X[p+L, p+L+1, ..., p+k+w-1+L]$).
 The benefit here is that we have separate vectors that do not depend on each other so any amount of ILP (instruction-level parallelism) can be exploited to quickly process multiple vectors.
 
 Potentially we can have more than one group per call to take advantage from loop unrolling (if the group number is higher, then we just execute their operations serially and perform result emission only after all groups execute).
-The "Bounded SIMD" is a mix between naive SIMD and more advanced approach of "Two-stack", which was invented by me (more details about it can be found on BioseqDB website, where it's also called "chronological SIMD"~\cite{selfref_bounded_simd_algo})
+The "Bounded SIMD" is a mix between naive SIMD and more advanced approach of "Two-stack", which was invented by me (more details about it can be found on BioseqDB website, where it's also called "chronological SIMD"\supercite{selfref_bounded_simd_algo}).
 
 % \section{Bioseq prototype}
 
@@ -416,13 +416,13 @@ The "Bounded SIMD" is a mix between naive SIMD and more advanced approach of "Tw
 
 The BioseqDB minimizer generation uses minimap2's scalar rescan approach, but ported to GPU. The input is divided into tiles, where each invocation handles just one tile (part of the sequence).
 
-When we collect results we need to either: have fixed memory offsets per tile and perform another host pass to extract results or we can do lazy approach where we execute pipeline twice. First we use count mode to caculate where to place results and then 
+When we collect results we need to either: have fixed memory offsets per tile and perform another host pass to extract results or we can do lazy approach where we execute pipeline twice. First we use count mode to calculate where to place results and then
 do a second pass of the same logic to actually write them. This makes pipeline do twice as much work, but avoids any additional host pass and we can directly use output results. 
 
 \section{Packed minimizer representation}
 \label{sec:packed-minimizer-representation}
 
-When running BioseqDB minimizer generation we need to have a way to store the results in a format that can be resused in other stages of the pipeline.
+When running BioseqDB minimizer generation we need to have a way to store the results in a format that can be reused in other stages of the pipeline.
 
 Minimap2's \texttt{mm\_sketch} emits each minimizer in an \texttt{mm128\_t},
 two \texttt{uint64\_t} words named \texttt{x} and \texttt{y} and it's manual operations on them made code analysis very challenging.
@@ -435,21 +435,21 @@ Minimap2's C code construction is done via:
 \end{align}
 
 \info{Homopolymer compression}{
-Normally span equals $k$ (or is $< k$ for first $k-1$ bases). Minimap2 suppors homopolymer compression (HPC) togglable by command line option \texttt{-H} which collapses strings of one repeating character into single character occurence. If HPC is enabled, span can have values $0 \leq span \leq 255$. If span is increased beyond 255 (there are 255 same characters in the input sequence next to each other), then minimizer is completely abandoned until new symbol is found.
+Normally span equals $k$ (or is $< k$ for first $k-1$ bases). Minimap2 supports homopolymer compression (HPC) toggleable by command line option \texttt{-H} which collapses strings of one repeating character into single character occurrence. If HPC is enabled, span can have values $0 \leq span \leq 255$. If span is increased beyond 255 (there are 255 same characters in the input sequence next to each other), then minimizer is completely abandoned until new symbol is found.
 }\label{info:minimap-hpc}
 
 The \texttt{rid} value identifies a reference during indexing and a query segment during query sketching. Note that the ID itself isn't useful during seeding, chaining or alignment, it's only useful at the end when reporting results.
 
 When porting the core of minimap2 algorithms I observed the following facts:
 \begin{enumerate}
-  \item The span contains no useful information as HPC is disabled by default and we don't have to support it at this time. For HPC disabled it can only carry information if the k-mer was at the start of the sequence (this can be checked via \texttt{last\_pos} field)
-  \item \texttt{rid} is completely useless during most of the pipeline
+  \item The span contains no useful information as HPC is disabled by default and we don't have to support it at this time. For HPC disabled it can only carry information if the k-mer was at the start of the sequence (this can be checked via \texttt{last\_pos} field).
+  \item \texttt{rid} is completely useless during most of the pipeline.
   \item \texttt{last\_pos} which is the end position of the k-mer is only 31 bits which introduces requirement to split long sequences before using minimap2.
-  \item \texttt{kmer\_hash} is wide, but using more bits for hash than binary representation of k-mer is not giving any advantage (for example for DNA4 alpohabet if we encode each symbol in 2 bits then k=15 requires 30 bits for k-mer representation. Hashing 30-bits into 56-bit wide hash doesn't give any advantage as huge part of hashing space won't be used)
+  \item \texttt{kmer\_hash} is wide, but using more bits for hash than binary representation of k-mer is not giving any advantage (for example for DNA4 alphabet if we encode each symbol in 2 bits then k=15 requires 30 bits for k-mer representation. Hashing 30-bits into 56-bit wide hash doesn't give any advantage as huge part of hashing space won't be used).
 \end{enumerate}
 
 BioSeqDB's minimizer producers and collectors use special templated type \\
-\texttt{minimizer\_representation<L,K>}, which may accomodate different sizes based on input.
+\texttt{minimizer\_representation<L,K>}, which may accommodate different sizes based on input.
 This approach was used in many places throughout the code to make sure the binary representations don't have to be longer than necessary in the most crucial places.
 The longest form still uses \texttt{span} set to $k$, but it's not used for anything other than just padding of fields. Here $L$ is the number of
 position bits and $K$ is the $k$-mer length.  This $L$ is unrelated to the SIMD
@@ -526,7 +526,7 @@ contains a 56-bit hash and an 8-bit span, while the other word contains the posi
   \node[anchor=west] at (115,-.305) {span};
 \end{tikzpicture}
 \caption{Bit fields in four \texttt{minimizer\_representation<L,K>}
-instantiations, shown from high bits on the left to low bits on the right}
+instantiations, shown from high bits on the left to low bits on the right.}
 \label{fig:minimizer-representation-layout}
 \end{figure}
 
@@ -536,8 +536,8 @@ For $K=15$, values through $L=33$ still fit in 64 bits, while $L=34$
 requires the two-word form.  The $\langle28,15\rangle$ form has a 35-bit hash
 field, but its minimap2 integer hash occupies only 30 bits.
 
-Currently the main parameter that drives used representation width is the number of position bits $L$ (this is compared against \texttt{kmer\_size\_buckets} array).
-Theoretically the template can produce a two-byte record, but this bucket isn't suppored at this moment (such small width make's it problematic to adjust as we need to have very short hash, which isn't ideal as shorter k-mers are more prone to collisions or limit the size of sequence to less than 256, which would be very specific optimisation)
+Currently, the main parameter that drives used representation width is the number of position bits $L$ (this is compared against \texttt{kmer\_size\_buckets} array).
+Theoretically the template can produce a two-byte record, but this bucket isn't supported at this moment (such small width makes it problematic to adjust as we need to have very short hash, which isn't ideal as shorter k-mers are more prone to collisions or limit the size of sequence to less than 256, which would be very specific optimisation)
 The $\langle2,2\rangle$ on the figure is just the demonstrative example to show that template is supported even in very degenerated edge cases (we don't actually use special form for sequences with less than 4 bases as it would make very little sense).
 
 

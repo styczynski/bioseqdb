@@ -27,10 +27,10 @@ store sequence directly in the user table. This would require storing its paddin
 
 The locators primarily stores the following information:
 \begin{itemize}
-  \item Shard numbers: internal tables are divided into groups by sequence length and these groups are divided into shards (so I record both of these value to identify sequence)
-  \item Fragment counts: the number of row for sequence first fragment and number of fragments (i.e number of rows occupied by sequence)
-  \item Length: sequence length in symbols (logical length)
-  \item Epoch: version of the sequence in case it's changed
+  \item Shard numbers: internal tables are divided into groups by sequence length and these groups are divided into shards (so I record both of these values to identify sequence).
+  \item Fragment counts: the number of the row for the first sequence fragment and number of fragments (i.e., number of rows occupied by sequence).
+  \item Length: sequence length in symbols (logical length).
+  \item Epoch: version of the sequence in case it's changed.
 \end{itemize}
 
 % \info{Locator format optimisation}{
@@ -40,8 +40,8 @@ The locators primarily stores the following information:
 Each sequence, as mentioned in section describing sequence interfaces~\ref{sec:compact-sequence-range}, has its alphabet type and base storage unit.
 Base store unit is configurable from SQL. User can declare any power of 2 that is width of supported machine integer:
 
-\begin{minipage}{\linewidth}
-\begin{lstlisting}[style=bioseq-search-sql,caption={Examples of different base storage units},label={lst:sql-storage-widths}]
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}[style=bioseq-search-sql,caption={Examples of different base storage units.},label={lst:sql-storage-widths}]
 SELECT 'ACTGTGCAACCCCTG'::bioseq.seq('dna4', 64);
 SELECT 'ACTGTGCAACCCCTG'::bioseq.seq('dna4', 32);
 SELECT 'ACTGTGCAACCCCTG'::bioseq.seq('dna4', 16);
@@ -61,16 +61,16 @@ SELECT 'ACTGTGCAACCCCTG'::bioseq.seq('dna4', 128);
 % }
 
 %Fragment abstraction (splitting sequences) is a separate layer above columnar storage.
-As mentioned above sequence fragments are stored in internal tables that are sharded.
-Shards for sequence fragments are internally held as \texttt{CREATE TABLE ... (seq bioseq.seq(...)) USING bioseq}, so each fragment is one TAM row in that single sequence column.
+As mentioned above, sequence fragments are stored in internal tables that are sharded.
+Shards for sequence fragments are internally held as \newline\texttt{CREATE TABLE ... (seq bioseq.seq(...)) USING bioseq}, so each fragment is one TAM row in that single sequence column.
 
 \warn{Storage considerations}{
   \label{warn:storage-considerations}
-  Fragments always storing 1024 storage units which works well for long sequences, however if the sequence is short then only small number of storage units will be occupied, while the rest is filled with zeros.
-  Compression (default is pglz, but zstd is avialable as well and others for manual building) will take care of this problem and shrink the fragment.
-  However it still has measureable effects on processing in the pipeline as BioseqDB will waste space in memory for very short sequences.
+  Fragments always store 1024 storage units, which works well for long sequences. However, if the sequence is short then only a small number of storage units will be occupied, while the rest is filled with zeros.
+  Compression (default is pglz, but zstd is available as well and others for manual building) will take care of this problem and shrink the fragment.
+  However, it still has measurable effects on processing in the pipeline as BioseqDB will waste space in memory for very short sequences.
   This along with locator format optimisation is a task for future work.
-  If we assume occupancy rate of 50\% then minimal sequence size for 32-bit storageshould be $1024 * \frac{32}{2} * 0.5 = 8192$ symbols and for smallest possible storage: $1024 * \frac{8}{2} * 0.5 = 2048$ symbols.
+  If we assume occupancy rate of 50\% then minimal sequence size for 32-bit storage should be $1024 * \frac{32}{2} * 0.5 = 8192$ symbols and for smallest possible storage: $1024 * \frac{8}{2} * 0.5 = 2048$ symbols.
 }
 
 % \begin{figure}[htbp]
@@ -147,14 +147,14 @@ Postgres tables have limits on the number of stored rows, so in the most
 extreme cases the amount of sequence data can be more than one table can hold,
 especially if we store many full human genomes.
 
-The internal sharding allows fragments to spill over into multiple tables. If the underlying table achieves $1TB$ limit (which is lower than theoretical Postgres limit), fragements are stored in newly created columnar relations.
+The internal sharding allows fragments to spill over into multiple tables. If the underlying table achieves $1TB$ limit (which is lower than theoretical Postgres limit), fragments are stored in newly created columnar relations.
 The sharding is two-level:
 \begin{itemize}
   \item Length bucket: groups sequences by their logical number of
   symbols - precisely \\
   $max(0, min(\left\lfloor log_2(|s|)\right\rfloor - 8, 34))$
   is the bucket index.
-  \item Base shard: inside one length bucket BioseqDB can create multiple tables when existing tables reach $1TB$ limit (potentially to store extremally large datasets)
+  \item Base shard: inside one length bucket BioseqDB can create multiple tables when existing tables reach $1TB$ limit (potentially to store extremely large datasets).
 \end{itemize}
 
 The current layout has 35 buckets. The first covers lengths $[0, 2^8)$ and each next bucket covers $[2^i, 2^{i+1})$ for $i=8..40$.
