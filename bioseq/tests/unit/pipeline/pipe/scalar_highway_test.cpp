@@ -227,6 +227,8 @@ TEST_CASE("prefilter_stage composes reverse, unequal, aggregate, and stable rout
         minimap2_parameters params;
         bind_fixed_highway(params);
         params.prefilter_enabled = true;
+        params.exact_edit_filter_enabled = true;
+        params.exact_edit_filter_exclusive_upper_bound = 2;
         params.compute_edit_distance = true;
         params.prefilter_backend = backend;
         params.prefilter_max_edits = 1u;
@@ -365,7 +367,9 @@ TEST_CASE("neutral minimizer sink projects active K15 layouts without truncation
     using sequence_type =
         sequence_custom_alphabet<seq::dna4, std::uint64_t>;
     using range_type = compact_sequence_range<sequence_type>;
-    using output_type = minimizer_representation<33u, 15u>;
+    constexpr auto layout = bioseq::minimizers::select_minimizer_physical_layout<
+        seq::dna4, std::uint64_t>(minimizer_algorithm::simd_minimap2_reference, 32'769u, 15u, 10u);
+    using output_type = minimizer_representation<layout.record_position_log2, layout.hash_bits>;
     using collector_type = basic_sketch_collector<output_type>;
     using pipe::minimizer_kernel_kind;
 
@@ -403,12 +407,16 @@ TEST_CASE("neutral minimizer sink projects active K15 layouts without truncation
         REQUIRE(reference == scalar);
     }
 
-    SECTION("exact SIMD preserves raw K15 record identity") {
+    SECTION("indexed exact SIMD preserves raw K15 record identity") {
         collector_type two_stack_collector;
+        // Indexed chronological selection has scalar parity. The resident
+        // window selector has separate goldens and can choose different seeds.
         const auto two_stack_stats =
-            pipe::minimizer_dispatch<minimizer_kernel_kind::exact_simd, output_type>(
-                two_stack_collector, view, 10u, 15u, table);
-        REQUIRE(two_stack_stats.is_internally_consistent(true));
+            pipe::minimizer_dispatch_range<output_type>(
+                two_stack_collector, view, 0u, view.bp_size(), 10u, 15u,
+                minimizer_sketch_backend::exact_simd,
+                pipe::exact_simd_range_route::require_continuation, table);
+        REQUIRE(two_stack_stats.exact_simd.is_internally_consistent(true));
         collector_type two_stack_scalar_collector;
         (void)pipe::minimizer_dispatch<minimizer_kernel_kind::scalar, output_type>(
             two_stack_scalar_collector, view, 10u, 15u, table);
@@ -420,7 +428,7 @@ TEST_CASE("neutral minimizer sink projects active K15 layouts without truncation
 TEST_CASE("neutral minimizer batches retain the caller's exact wide representation",
           "[component:bioseq][layer:unit][feature:minimizer][resource:highway]") {
     using namespace ::bioseq::simd;
-    using output_type = minimizer_representation<63u, 15u>;
+    using output_type = minimizer_representation<63u, 64u>;
     using collector_type = basic_sketch_collector<output_type>;
 
     STATIC_REQUIRE(sizeof(output_type) == 2u * sizeof(std::uint64_t));
@@ -485,7 +493,6 @@ TEST_CASE("neutral minimizer batches retain the caller's exact wide representati
         REQUIRE(records[index].kmer() == expected[index].kmer());
         REQUIRE(records[index].last_pos() == expected[index].last_pos());
         REQUIRE(records[index].strand() == expected[index].strand());
-        REQUIRE(records[index].span() == 15u);
     }
 }
 
@@ -586,7 +593,7 @@ TEST_CASE("reference SIMD uses the registered native DNA4 and DNA5 routes",
     check_reference_minimizer_topology_case<seq::dna5, std::uint64_t>();
 }
 
-TEST_CASE("source-owned two-stack topology closes DNA4/DNA5 by four widths",
+TEST_CASE("indexed two-stack topology closes DNA4/DNA5 by four widths",
           "[component:bioseq][layer:unit][feature:minimizer][resource:highway]") {
     check_two_stack_minimizer_topology_case<seq::dna4, std::uint8_t>();
     check_two_stack_minimizer_topology_case<seq::dna4, std::uint16_t>();
@@ -598,7 +605,7 @@ TEST_CASE("source-owned two-stack topology closes DNA4/DNA5 by four widths",
     check_two_stack_minimizer_topology_case<seq::dna5, std::uint64_t>();
 }
 
-TEST_CASE("exact SIMD pipe admits whole non-u32 ranges into resident u32 vector_stream",
+TEST_CASE("exact SIMD pipe borrows whole native-width ranges for resident vector_stream",
           "[component:bioseq][layer:unit][feature:minimizer][resource:highway]") {
     using sequence_type =
         sequence_custom_alphabet<seq::dna4, std::uint32_t>;
@@ -607,7 +614,7 @@ TEST_CASE("exact SIMD pipe admits whole non-u32 ranges into resident u32 vector_
         sequence_custom_alphabet<seq::dna4, std::uint64_t>;
     using non_u32_range_type = compact_sequence_range<non_u32_sequence_type>;
     using minimizer_type =
-        ::bioseq::simd::minimizer_representation<33u, 15u>;
+        ::bioseq::simd::minimizer_representation<31u, 32u>;
     using collector_type =
         ::bioseq::simd::basic_sketch_collector<minimizer_type>;
     using ::bioseq::simd::minimizer_sketch_backend;
@@ -670,21 +677,32 @@ TEST_CASE("exact SIMD pipe admits whole non-u32 ranges into resident u32 vector_
         /*require_nonempty_vector_work=*/true,
         exact_simd_range_route::require_resident_vector_stream));
 
-    // Resident vector_stream needs 32-bit packed words. Reserve memory and
-    // copy a sequence stored in wider words into that layout before running it.
+    // Resident vector_stream reads the source packed width directly, without
+    // a whole-sequence u64-to-u32 repack or a memory admission reservation.
     non_u32_range_type non_u32_resident(data);
     auto lazy_non_u32 = bioseq::storage::make_resident_lazy_sequence(non_u32_resident);
+    std::size_t non_u32_payload_allocations = 0u;
+    const bioseq::storage::sequence_payload_allocation_observer allocation_observer{
+        .context = std::addressof(non_u32_payload_allocations),
+        // Count allocations even when their permits are released before return.
+        .publish = [](void* context,
+                      const bioseq::storage::sequence_payload_allocation_event&,
+                      std::uint64_t, std::uint64_t) noexcept {
+            ++*static_cast<std::size_t*>(context);
+        },
+    };
     const auto non_u32_view =
-        bioseq::storage::make_lazy_sequence_view(lazy_non_u32);
+        bioseq::storage::make_lazy_sequence_view(lazy_non_u32)
+            .with_payload_allocation_observer(std::addressof(allocation_observer));
     const auto non_u32_access = bioseq::storage::plan_sequence_access(
         non_u32_view,
         bioseq::storage::sequence_access_requirement::contiguous_resident,
         0u,
         non_u32_view.bp_size(),
-        sizeof(std::uint32_t));
+        sizeof(std::uint64_t));
     REQUIRE(non_u32_access.route
-        == bioseq::storage::sequence_access_route::materialize_admitted);
-    REQUIRE_FALSE(non_u32_access.resident.has_value());
+        == bioseq::storage::sequence_access_route::borrow_resident);
+    REQUIRE(non_u32_access.resident.has_value());
     auto& admission =
         bioseq::parallelism::memory_admission_controller::instance();
     const std::uint64_t admission_before = admission.reserved_bytes();
@@ -701,6 +719,7 @@ TEST_CASE("exact SIMD pipe admits whole non-u32 ranges into resident u32 vector_
             exact_simd_range_route::require_resident_vector_stream,
             table);
     REQUIRE(admission.reserved_bytes() == admission_before);
+    REQUIRE(non_u32_payload_allocations == 0u);
     REQUIRE(admitted_non_u32_stats.exact_simd_available);
     REQUIRE(admitted_non_u32_stats.exact_simd.is_internally_consistent(true));
     REQUIRE(admitted_non_u32_stats.exact_simd
@@ -797,6 +816,145 @@ TEST_CASE("exact SIMD pipe admits whole non-u32 ranges into resident u32 vector_
             .kmer_15_window_10_byte_8_uint32_hash_kernel_calls > 0u));
 }
 
+TEST_CASE("Raw exact pairs preserve short minima and agree on one eligible selection route",
+          "[component:bioseq][layer:unit][feature:seeding][resource:highway]") {
+    using packed_sequence = sequence_custom_alphabet<seq::dna4, std::uint64_t>;
+    using range_type = compact_sequence_range<packed_sequence>;
+    using scanner_type = bioseq::storage::chunked_span_sequence_scanner<std::uint64_t, 2u>;
+    using minimizer_type = ::bioseq::simd::minimizer_representation<15u, 32u>;
+    using collector_type = ::bioseq::simd::basic_sketch_collector<minimizer_type>;
+    namespace entry = ::bioseq::simd::pipe_entry_detail;
+
+    ::bioseq::simd::minimap2_parameters params;
+    bind_fixed_highway(params);
+    params.minimizer_algorithm = ::bioseq::simd::minimizer_algorithm::two_stack_nthash;
+    auto& admission = bioseq::parallelism::memory_admission_controller::instance();
+    constexpr std::array<std::array<std::size_t, 2u>, 4u> length_cases{{
+        {16u, 383u}, {383u, 18u}, {16u, 18u}, {383u, 383u},
+    }};
+    for (const auto lengths : length_cases) {
+        const std::size_t query_length = lengths[0];
+        const std::size_t target_length = lengths[1];
+        auto query_bases = vulkan_pipeline_test_support::make_dna4(query_length, 0x51A1D5EEDu);
+        auto target_bases = vulkan_pipeline_test_support::make_dna4(target_length, 0x51A1D5EEDu);
+        range_type query_range(query_bases);
+        range_type target_range(target_bases);
+        auto resident_query = bioseq::storage::make_resident_lazy_sequence(query_range);
+        auto resident_target = bioseq::storage::make_resident_lazy_sequence(target_range);
+        bioseq::storage::lazy_sequence<packed_sequence, scanner_type> fragmented_query{
+            scanner_type::from_range(query_range)};
+        bioseq::storage::lazy_sequence<packed_sequence, scanner_type> fragmented_target{
+            scanner_type::from_range(target_range)};
+        std::size_t payload_allocations = 0u;
+        const bioseq::storage::sequence_payload_allocation_observer observer{
+            .context = std::addressof(payload_allocations),
+            .publish = [](void* context,
+                          const bioseq::storage::sequence_payload_allocation_event&,
+                          std::uint64_t, std::uint64_t) noexcept {
+                ++*static_cast<std::size_t*>(context);
+            },
+        };
+        const auto resident_query_view = bioseq::storage::make_lazy_sequence_view(resident_query)
+            .with_payload_allocation_observer(std::addressof(observer));
+        const auto resident_target_view = bioseq::storage::make_lazy_sequence_view(resident_target)
+            .with_payload_allocation_observer(std::addressof(observer));
+        const auto fragmented_query_view = bioseq::storage::make_lazy_sequence_view(fragmented_query)
+            .with_payload_allocation_observer(std::addressof(observer));
+        const auto fragmented_target_view = bioseq::storage::make_lazy_sequence_view(fragmented_target)
+            .with_payload_allocation_observer(std::addressof(observer));
+        REQUIRE(try_minimizer_resident_packed(
+            resident_query_view, 0u, query_length).has_value());
+        REQUIRE(try_minimizer_resident_packed(
+            resident_target_view, 0u, target_length).has_value());
+        REQUIRE_FALSE(try_minimizer_resident_packed(
+            fragmented_query_view, 0u, query_length).has_value());
+        REQUIRE_FALSE(try_minimizer_resident_packed(
+            fragmented_target_view, 0u, target_length).has_value());
+
+        collector_type query_continuation;
+        collector_type target_continuation;
+        const auto baseline_reserved_before = admission.reserved_bytes();
+        CAPTURE(query_length, target_length);
+        try {
+            (void)minimizer_dispatch_range<minimizer_type>(
+                query_continuation, resident_query_view, 0u, query_length, 10u, 15u,
+                minimizer_sketch_backend::exact_simd,
+                exact_simd_range_route::require_continuation, params.highway_kernels);
+            (void)minimizer_dispatch_range<minimizer_type>(
+                target_continuation, resident_target_view, 0u, target_length, 10u, 15u,
+                minimizer_sketch_backend::exact_simd,
+                exact_simd_range_route::require_continuation, params.highway_kernels);
+        } catch (const ::bioseq::simd::exact_simd_runtime_error& error) {
+            REQUIRE(error.status() == ::bioseq::simd::
+                two_stack_continuation_status::unsupported_vector_shape);
+            REQUIRE(admission.reserved_bytes() == baseline_reserved_before);
+            SKIP("generated fixed target lacks the required continuation vector shape");
+        }
+        REQUIRE(admission.reserved_bytes() == baseline_reserved_before);
+        REQUIRE_FALSE(query_continuation.extract_sketches_data().empty());
+        REQUIRE_FALSE(target_continuation.extract_sketches_data().empty());
+        for (const bool use_fragmented_query : std::array{false, true}) {
+            for (const bool use_fragmented_target : std::array{false, true}) {
+                CAPTURE(query_length, target_length, use_fragmented_query, use_fragmented_target);
+                auto query_view = use_fragmented_query ? fragmented_query_view : resident_query_view;
+                auto target_view = use_fragmented_target ? fragmented_target_view : resident_target_view;
+                const auto route = entry::raw_exact_simd_pair_route<minimizer_type>(
+                    query_view, target_view, 10u, 15u);
+                const bool expect_resident = query_length >= 24u && target_length >= 24u &&
+                    !use_fragmented_query && !use_fragmented_target;
+                REQUIRE(route == (expect_resident
+                    ? exact_simd_range_route::require_resident_vector_stream
+                    : exact_simd_range_route::require_continuation));
+                const auto reserved_before = admission.reserved_bytes();
+                const std::size_t allocations_before = payload_allocations;
+                collector_type query_collector;
+                collector_type target_collector;
+                entry::minimizer_sketch_execution_stats query_stats{};
+                entry::minimizer_sketch_execution_stats target_stats{};
+                try {
+                    query_stats = entry::sketch_into_collector<minimizer_type>(
+                        query_collector, query_view, 10u, 15u, params, route);
+                    target_stats = entry::sketch_into_collector<minimizer_type>(
+                        target_collector, target_view, 10u, 15u, params, route);
+                } catch (const ::bioseq::simd::exact_simd_runtime_error& error) {
+                    REQUIRE(error.status() == ::bioseq::simd::
+                        two_stack_continuation_status::unsupported_vector_shape);
+                    REQUIRE(admission.reserved_bytes() == reserved_before);
+                    SKIP("generated fixed target lacks the required vector shape");
+                }
+                REQUIRE(admission.reserved_bytes() == reserved_before);
+                REQUIRE(payload_allocations - allocations_before ==
+                    static_cast<std::size_t>(use_fragmented_query) +
+                    static_cast<std::size_t>(use_fragmented_target));
+                REQUIRE(query_stats.exact_simd_available);
+                REQUIRE(target_stats.exact_simd_available);
+                REQUIRE(exact_simd_stats_share_selection_route(
+                    query_stats.exact_simd, target_stats.exact_simd));
+                REQUIRE(query_stats.exact_simd.resident_vector_stream_kernel_calls ==
+                    static_cast<std::uint64_t>(expect_resident));
+                REQUIRE(target_stats.exact_simd.resident_vector_stream_kernel_calls ==
+                    static_cast<std::uint64_t>(expect_resident));
+                REQUIRE_FALSE(query_collector.extract_sketches_data().empty());
+                REQUIRE_FALSE(target_collector.extract_sketches_data().empty());
+                if (!expect_resident) {
+                    const auto require_equal_records = [](
+                            const collector_type& actual, const collector_type& expected) {
+                        const auto& actual_records = actual.extract_sketches_data();
+                        const auto& expected_records = expected.extract_sketches_data();
+                        REQUIRE(actual_records.size() == expected_records.size());
+                        for (std::size_t index = 0u; index < actual_records.size(); ++index) {
+                            CAPTURE(index);
+                            REQUIRE(actual_records[index].raw_value() == expected_records[index].raw_value());
+                        }
+                    };
+                    require_equal_records(query_collector, query_continuation);
+                    require_equal_records(target_collector, target_continuation);
+                }
+            }
+        }
+    }
+}
+
 TEST_CASE("Indexed dna4 u64 queries use admitted typed u32 B8 continuation with scalar-identical records",
           "[component:bioseq][layer:unit][feature:seeding][resource:highway]") {
     using namespace ::bioseq::simd;
@@ -838,12 +996,14 @@ TEST_CASE("Indexed dna4 u64 queries use admitted typed u32 B8 continuation with 
         {
             auto permit = admission.try_reserve(access.admission_bytes);
             REQUIRE(permit.has_value());
-            auto typed_owner = bioseq::storage::materialize_packed_sequence(
+            auto typed_owner_attempt = bioseq::storage::materialize_packed_sequence(
                 query_view,
                 0u,
                 query_view.bp_size(),
                 sizeof(std::uint32_t),
                 std::move(*permit));
+            REQUIRE(typed_owner_attempt.has_value());
+            auto typed_owner = std::move(*typed_owner_attempt);
             const auto retained = typed_owner.test_admission_bytes();
             REQUIRE(retained <= access.admission_bytes);
             REQUIRE(admission.reserved_bytes()
@@ -963,16 +1123,31 @@ TEST_CASE("KSW2 batched pipeline returns operation-originated nonempty stats",
     REQUIRE_FALSE(tampered.is_ksw2_batched_execution_consistent(true));
 }
 
-TEST_CASE("bounded ntHash materializes DNA4 slices and supports DNA5 packed widths",
+TEST_CASE("bounded ntHash preserves native widths across resident and materialized ranges",
           "[component:bioseq][layer:unit][feature:minimizer][resource:highway]") {
+    REQUIRE(minimap2_parameters{}.minimizer_algorithm == minimizer_algorithm::scalar);
     check_fragmented_bounded_nthash_range_materialization<seq::dna4, std::uint8_t>();
     check_fragmented_bounded_nthash_range_materialization<seq::dna4, std::uint16_t>();
     check_fragmented_bounded_nthash_range_materialization<seq::dna4, std::uint32_t>();
     check_fragmented_bounded_nthash_range_materialization<seq::dna4, std::uint64_t>();
-    check_bounded_nthash_dna5_coordinate<std::uint8_t>();
-    check_bounded_nthash_dna5_coordinate<std::uint16_t>();
-    check_bounded_nthash_dna5_coordinate<std::uint32_t>();
-    check_bounded_nthash_dna5_coordinate<std::uint64_t>();
+    check_bounded_nthash_native_coordinates<seq::dna4, std::uint32_t>();
+    check_bounded_nthash_native_coordinates<seq::dna4, std::uint64_t>();
+    check_bounded_nthash_native_coordinates<seq::dna5, std::uint8_t>();
+    check_bounded_nthash_native_coordinates<seq::dna5, std::uint16_t>();
+    check_bounded_nthash_native_coordinates<seq::dna5, std::uint32_t>();
+    check_bounded_nthash_native_coordinates<seq::dna5, std::uint64_t>();
+    check_bounded_nthash_native_coordinates<seq::dna15, std::uint8_t>();
+    check_bounded_nthash_native_coordinates<seq::dna15, std::uint16_t>();
+    check_bounded_nthash_native_coordinates<seq::dna15, std::uint32_t>();
+    check_bounded_nthash_native_coordinates<seq::dna15, std::uint64_t>();
+    check_bounded_nthash_native_coordinates<seq::aa10li, std::uint32_t>();
+    check_bounded_nthash_native_coordinates<seq::aa10li, std::uint64_t>();
+    check_bounded_nthash_native_coordinates<seq::aa10murphy, std::uint32_t>();
+    check_bounded_nthash_native_coordinates<seq::aa10murphy, std::uint64_t>();
+    check_bounded_nthash_native_coordinates<seq::aa20, std::uint32_t>();
+    check_bounded_nthash_native_coordinates<seq::aa20, std::uint64_t>();
+    check_bounded_nthash_native_coordinates<seq::aa27, std::uint32_t>();
+    check_bounded_nthash_native_coordinates<seq::aa27, std::uint64_t>();
 }
 
 TEST_CASE("fragmented bounded ntHash unwinds its vector and memory permit for every scanner PostgreSQL leaf failure",

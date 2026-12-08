@@ -20,12 +20,14 @@ export import bioseq.common.seqan_adapter;
 export import bioseq.sequences;
 export import bioseq.sequences.kmers;
 export import bioseq.sequences.kmers.hashers.minimap_int;
+export import bioseq.sequences.kmers.hashers.base;
 export import bioseq.sequences.kmers.minimap2_sketch_baseline;
 export import bioseq.sequences.kmers.vulkan_minimizers;
 export import bioseq.sequences.kmers.two_stack_minimizers;
 export import bioseq.highway.dispatch_contract;
 export import bioseq.highway.test_support;
 export import bioseq.pipeline.pipe;
+export import bioseq.pipeline.runtime_contract;
 export import bioseq.storage.scanner;
 export import bioseq.storage.lazy_sequence;
 export import bioseq.chaining.simd;
@@ -89,25 +91,24 @@ static_assert(std::is_trivially_copyable_v<raw_sketch_append_fixture>);
 static_assert(sizeof(raw_sketch_append_fixture)
               == sizeof(raw_sketch_append_fixture::storage_type));
 
-struct alignas(8) source_direct_minimizer_fixture {
-    struct layout_type {
-        static constexpr std::uint32_t k_position_bits = 33u;
-        static constexpr std::uint32_t k_hash_bits = 30u;
-    };
-    std::uint64_t value = 0u;
-};
-static_assert(sizeof(source_direct_minimizer_fixture) == 8u);
-static_assert(alignof(source_direct_minimizer_fixture) == 8u);
+inline constexpr auto source_direct_minimizer_layout =
+    ::bioseq::minimizers::select_minimizer_physical_layout<::seq::dna4, std::uint32_t>(
+        ::bioseq::simd::minimizer_algorithm::vulkan_minimap_integer,
+        ::bioseq::simd::pipe_entry_detail::k_vulkan_fixed_host_adoption_target_minimum_bp,
+        15u, 10u);
+using source_direct_minimizer_fixture = ::bioseq::minimizers::minimizer_representation<
+    source_direct_minimizer_layout.record_position_log2,
+    source_direct_minimizer_layout.hash_bits>;
 
-struct alignas(8) incompatible_source_direct_minimizer_fixture {
-    struct layout_type {
-        static constexpr std::uint32_t k_position_bits = 32u;
-        static constexpr std::uint32_t k_hash_bits = 31u;
+struct alignas(alignof(source_direct_minimizer_fixture)) incompatible_source_direct_minimizer_fixture {
+    struct layout_type : source_direct_minimizer_fixture::layout_type {
+        static constexpr std::uint32_t k_hash_bits =
+            source_direct_minimizer_fixture::layout_type::k_hash_bits + 1u;
     };
-    std::uint64_t value = 0u;
+    std::array<std::byte, sizeof(source_direct_minimizer_fixture)> value{};
 };
-static_assert(sizeof(incompatible_source_direct_minimizer_fixture) == 8u);
-static_assert(alignof(incompatible_source_direct_minimizer_fixture) == 8u);
+static_assert(sizeof(incompatible_source_direct_minimizer_fixture) == sizeof(source_direct_minimizer_fixture));
+static_assert(alignof(incompatible_source_direct_minimizer_fixture) == alignof(source_direct_minimizer_fixture));
 
 struct budgeted_sketch_lifetime_probe {
     using storage_type = std::uint64_t;
@@ -469,8 +470,8 @@ using range_t  = compact_sequence_range<dna4_u64>;
              cigar_index < lhs.cigar.size(); ++cigar_index) {
             if (lhs.cigar[cigar_index].length
                     != rhs.cigar[cigar_index].length
-                || lhs.cigar[cigar_index].opcode
-                    != rhs.cigar[cigar_index].opcode) {
+                || lhs.cigar[cigar_index].operation
+                    != rhs.cigar[cigar_index].operation) {
                 return false;
             }
         }
@@ -570,13 +571,17 @@ void check_two_stack_minimizer_topology_case() {
     const auto view = bioseq::storage::make_lazy_sequence_view(lazy);
 
     collector_type selected_collector;
-    const auto stats = pipe::minimizer_dispatch<
-        minimizer_kernel_kind::exact_simd, minimap_sketch_data>(
+    const auto range_stats = pipe::minimizer_dispatch_range<minimap_sketch_data>(
             selected_collector,
             view,
+            0u,
+            view.bp_size(),
             11u,
             15u,
+            minimizer_sketch_backend::exact_simd,
+            pipe::exact_simd_range_route::require_continuation,
             fixed_highway_kernels());
+    const auto& stats = range_stats.exact_simd;
     REQUIRE(stats.is_internally_consistent(false));
 
     const auto& selected = selected_collector.extract_sketches_data();
@@ -640,12 +645,23 @@ void check_fragmented_bounded_nthash_range_materialization() {
     }
     range_type range(data);
     auto resident_owner = bioseq::storage::make_resident_lazy_sequence(range);
+    std::size_t resident_payload_allocations = 0u;
+    const bioseq::storage::sequence_payload_allocation_observer observer{
+        .context = std::addressof(resident_payload_allocations),
+        // Count a temporary materialization even after its permit is released.
+        .publish = [](void* context,
+                      const bioseq::storage::sequence_payload_allocation_event&,
+                      std::uint64_t, std::uint64_t) noexcept {
+            ++*static_cast<std::size_t*>(context);
+        },
+    };
     const auto resident_view =
-        bioseq::storage::make_lazy_sequence_view(resident_owner);
+        bioseq::storage::make_lazy_sequence_view(resident_owner)
+            .with_payload_allocation_observer(std::addressof(observer));
     REQUIRE(range.size() > 12u);
     REQUIRE(range.padding() != 0u);
     using sequence_size_type = bioseq::storage::sequence_size_t;
-    const auto check_slice = [&range, &resident_view](sequence_size_type lo_unit,
+    const auto check_slice = [&range, &resident_view, &resident_payload_allocations](sequence_size_type lo_unit,
                                                       sequence_size_type hi_unit) {
         CAPTURE(lo_unit, hi_unit, sizeof(p_storage_unit));
         constexpr sequence_size_type letters_per_unit =
@@ -654,6 +670,7 @@ void check_fragmented_bounded_nthash_range_materialization() {
         const sequence_size_type hi_bp = std::min(
             hi_unit * letters_per_unit,
             static_cast<sequence_size_type>(range.bp_size()));
+        const auto allocations_before = resident_payload_allocations;
         collector_type resident_collector;
         const auto resident_stats = minimizer_dispatch_range<minimizer_type>(
             resident_collector,
@@ -669,6 +686,17 @@ void check_fragmented_bounded_nthash_range_materialization() {
             minimizer_sketch_backend::bounded_nthash_simd,
             resident_stats,
             /*require_nonempty_vector_work=*/true));
+
+        constexpr auto resident_width = static_cast<std::uint8_t>(
+            std::max(sizeof(p_storage_unit), sizeof(std::uint32_t)));
+        constexpr auto resident_letters = bioseq::storage::packed_letters_per_unit(
+            resident_width, range_type::traits::bits_per_char);
+        REQUIRE(resident_stats.bounded_nthash.source_storage_unit_bytes == resident_width);
+        REQUIRE(resident_stats.bounded_nthash.input_storage_units ==
+                bioseq::common::ceil_div(hi_bp - lo_bp,
+                    static_cast<sequence_size_type>(resident_letters)));
+        REQUIRE(resident_payload_allocations == allocations_before +
+                static_cast<std::size_t>(sizeof(p_storage_unit) < sizeof(std::uint32_t)));
 
         auto& admission =
             bioseq::parallelism::memory_admission_controller::instance();
@@ -699,8 +727,19 @@ void check_fragmented_bounded_nthash_range_materialization() {
              * Statistics record this width because it is what the kernel reads. */
             REQUIRE(fragmented_stats.bounded_nthash.source_storage_unit_bytes
                     == sizeof(std::uint32_t));
-            REQUIRE(fragmented_stats.bounded_nthash
-                    == resident_stats.bounded_nthash);
+            constexpr auto fragmented_letters = bioseq::storage::packed_letters_per_unit(
+                sizeof(std::uint32_t), range_type::traits::bits_per_char);
+            REQUIRE(fragmented_stats.bounded_nthash.input_storage_units ==
+                    bioseq::common::ceil_div(hi_bp - lo_bp,
+                        static_cast<sequence_size_type>(fragmented_letters)));
+            // DNA4 uses the same normalized u32 traversal. Only original input
+            // storage geometry differs between native u64 and the copied u32.
+            auto comparable_resident = resident_stats.bounded_nthash;
+            comparable_resident.source_storage_unit_bytes =
+                fragmented_stats.bounded_nthash.source_storage_unit_bytes;
+            comparable_resident.input_storage_units =
+                fragmented_stats.bounded_nthash.input_storage_units;
+            REQUIRE(fragmented_stats.bounded_nthash == comparable_resident);
 
             collector_type rejected_collector;
             REQUIRE_THROWS_AS(
@@ -743,13 +782,14 @@ void check_fragmented_bounded_nthash_range_materialization() {
     check_slice(5u, static_cast<sequence_size_type>(range.size()));
 }
 
-template <class p_storage_unit>
-void check_bounded_nthash_dna5_coordinate() {
+/** Check native/full and staged/unaligned bounded ranges, geometry and allocation ownership. */
+template <sequence_alphabet p_alphabet, class p_storage_unit>
+void check_bounded_nthash_native_coordinates() {
     using ::bioseq::simd::minimizer_sketch_backend;
     using ::bioseq::simd::pipe::minimizer_dispatch_range;
     using ::bioseq::simd::pipe::minimizer_range_stats_matches_backend;
     using packed_sequence =
-        sequence_custom_alphabet<seq::dna5, p_storage_unit>;
+        sequence_custom_alphabet<p_alphabet, p_storage_unit>;
     using range_type = compact_sequence_range<packed_sequence>;
     using chunked_scanner = bioseq::storage::chunked_span_sequence_scanner<
         p_storage_unit, 2>;
@@ -757,14 +797,25 @@ void check_bounded_nthash_dna5_coordinate() {
     using collector_type =
         ::bioseq::simd::basic_sketch_collector<minimizer_type>;
 
-    std::vector<seq::dna5> data(4'123u);
+    std::vector<p_alphabet> data(4'123u);
     for (std::size_t index = 0u; index < data.size(); ++index) {
-        data[index].assign_rank(static_cast<std::uint8_t>(index % 5u));
+        data[index].assign_rank(static_cast<seqan3::alphabet_rank_t<p_alphabet>>(index % seqan3::alphabet_size<p_alphabet>));
     }
     range_type range(data);
     auto resident_owner = bioseq::storage::make_resident_lazy_sequence(range);
+    std::size_t resident_payload_allocations = 0u;
+    const bioseq::storage::sequence_payload_allocation_observer observer{
+        .context = std::addressof(resident_payload_allocations),
+        // Count each successful packed materialization during these synchronous calls.
+        .publish = [](void* context,
+                      const bioseq::storage::sequence_payload_allocation_event&,
+                      std::uint64_t, std::uint64_t) noexcept {
+            ++*static_cast<std::size_t*>(context);
+        },
+    };
     const auto resident_view =
-        bioseq::storage::make_lazy_sequence_view(resident_owner);
+        bioseq::storage::make_lazy_sequence_view(resident_owner)
+            .with_payload_allocation_observer(std::addressof(observer));
     auto& admission =
         bioseq::parallelism::memory_admission_controller::instance();
     const std::uint64_t reserved_before = admission.reserved_bytes();
@@ -783,8 +834,109 @@ void check_bounded_nthash_dna5_coordinate() {
         minimizer_sketch_backend::bounded_nthash_simd,
         resident_stats, /*require_nonempty_vector_work=*/true));
     REQUIRE_FALSE(resident_collector.extract_sketches_data().empty());
-    REQUIRE(resident_stats.bounded_nthash.source_storage_unit_bytes ==
-            std::max(sizeof(p_storage_unit), sizeof(std::uint32_t)));
+    if constexpr (!bioseq::minimizers::exact_minimizer_shape_fits(
+        bioseq::minimizers::minimizer_exact_rank_bits<p_alphabet>, 15u)) {
+        // Default scalar execution retains native ranks and the full k=15 shape.
+        collector_type scalar_collector;
+        const auto scalar_stats = minimizer_dispatch_range<minimizer_type>(
+            scalar_collector, resident_view, 0u, resident_view.bp_size(), 10u, 15u,
+            minimizer_sketch_backend::scalar, exact_simd_range_route::require_continuation,
+            fixed_highway_kernels());
+        REQUIRE(scalar_stats.scalar_available);
+        REQUIRE_FALSE(scalar_stats.bounded_nthash_available);
+        REQUIRE(normalized_raw_minimizers(scalar_collector)
+                == normalized_raw_minimizers(resident_collector));
+    }
+    if constexpr (std::same_as<p_alphabet, seq::dna15>) {
+        // The ordinary scalar dispatch uses nt4 semantics for nucleotides.
+        // Select its independent native rolling implementation explicitly;
+        // it still computes reverse seeds as forward_seeds[complement_rank].
+        const auto require_native_scalar_parity = [](range_type& source,
+                const collector_type& actual) {
+            collector_type expected;
+            ::bioseq::simd::collect_minimizers_view<
+                ::bioseq::simd::minimap_int_hasher, minimizer_type,
+                range_type, decltype(source.begin()), std::uint64_t, collector_type,
+                ::bioseq::minimizers::minimizer_kernel_algorithm::bounded_nthash>(
+                    expected, source, source.begin(), source.end(), 10u, 15u);
+            REQUIRE(expected.extract_sketches_data().size()
+                    == actual.extract_sketches_data().size());
+            REQUIRE(normalized_raw_minimizers(expected) == normalized_raw_minimizers(actual));
+        };
+        require_native_scalar_parity(range, resident_collector);
+        std::vector<p_alphabet> reversed;
+        reversed.reserve(data.size());
+        for (auto position = data.rbegin(); position != data.rend(); ++position)
+            reversed.push_back(seqan3::complement(*position));
+        range_type reverse_range(reversed);
+        const auto reverse_view = bioseq::storage::make_lazy_sequence_view(reverse_range);
+        collector_type reverse_collector;
+        const auto reverse_stats = minimizer_dispatch_range<minimizer_type>(
+            reverse_collector, reverse_view, 0u, reverse_view.bp_size(), 10u, 15u,
+            minimizer_sketch_backend::bounded_nthash_simd,
+            exact_simd_range_route::require_continuation, fixed_highway_kernels());
+        REQUIRE(minimizer_range_stats_matches_backend(
+            minimizer_sketch_backend::bounded_nthash_simd, reverse_stats, true));
+        require_native_scalar_parity(reverse_range, reverse_collector);
+        std::vector<std::pair<std::uint64_t, std::uint64_t>> forward_positions, reverse_positions;
+        for (const auto& record : resident_collector.extract_sketches_data())
+            forward_positions.emplace_back(record.kmer(), record.last_pos());
+        for (const auto& record : reverse_collector.extract_sketches_data())
+            reverse_positions.emplace_back(record.kmer(), data.size() + 15u - 2u - record.last_pos());
+        std::ranges::sort(forward_positions);
+        std::ranges::sort(reverse_positions);
+        // Self-complementary IUPAC kmers can tie strand states; hashes and
+        // mirrored coordinates must still agree, including multiplicities.
+        REQUIRE(forward_positions == reverse_positions);
+    }
+    constexpr auto resident_width = static_cast<std::uint8_t>(
+        std::max(sizeof(p_storage_unit), sizeof(std::uint32_t)));
+    constexpr auto resident_letters = bioseq::storage::packed_letters_per_unit(
+        resident_width, range_type::traits::bits_per_char);
+    REQUIRE(resident_stats.bounded_nthash.source_storage_unit_bytes == resident_width);
+    REQUIRE(resident_stats.bounded_nthash.input_storage_units ==
+            bioseq::common::ceil_div(static_cast<bioseq::storage::sequence_size_t>(data.size()),
+                static_cast<bioseq::storage::sequence_size_t>(resident_letters)));
+    REQUIRE(resident_payload_allocations ==
+            static_cast<std::size_t>(sizeof(p_storage_unit) < sizeof(std::uint32_t)));
+
+    // The whole source fixes the selected width. An unaligned slice must stage
+    // at that same width so strict segment-statistics aggregation stays valid.
+    const auto allocations_before_slice = resident_payload_allocations;
+    const auto selected_width =
+        ::bioseq::simd::pipe::bounded_minimizer_storage_width(resident_view);
+    REQUIRE(selected_width == resident_width);
+    const auto slice_admission_bytes =
+        bioseq::storage::packed_sequence_admission_bytes<p_alphabet>(
+            resident_view.bp_size() - 2u, selected_width);
+    auto admitted_slice = admission.try_reserve(slice_admission_bytes);
+    REQUIRE(admitted_slice.has_value());
+    auto slice_permit = std::move(*admitted_slice);
+    collector_type unaligned_collector;
+    const auto unaligned_stats = minimizer_dispatch_range<minimizer_type>(
+        unaligned_collector, resident_view, 1u, resident_view.bp_size() - 1u,
+        10u, 15u, minimizer_sketch_backend::bounded_nthash_simd,
+        exact_simd_range_route::require_continuation, fixed_highway_kernels(),
+        ::bioseq::simd::pipe::exact_simd_input_storage::preserve_native_width,
+        std::addressof(slice_permit));
+    REQUIRE_FALSE(static_cast<bool>(slice_permit));
+    REQUIRE(admission.reserved_bytes() == reserved_before);
+    REQUIRE(minimizer_range_stats_matches_backend(
+        minimizer_sketch_backend::bounded_nthash_simd, unaligned_stats, true));
+    REQUIRE(unaligned_stats.bounded_nthash.source_storage_unit_bytes == resident_width);
+    REQUIRE(unaligned_stats.bounded_nthash.input_storage_units ==
+            bioseq::common::ceil_div(resident_view.bp_size() - 2u,
+                static_cast<bioseq::storage::sequence_size_t>(resident_letters)));
+    REQUIRE(resident_payload_allocations == allocations_before_slice + 1u);
+    REQUIRE_FALSE(unaligned_collector.extract_sketches_data().empty());
+    for (const auto& minimizer : unaligned_collector.extract_sketches_data()) {
+        REQUIRE(minimizer.last_pos() < data.size() - 2u);
+    }
+    auto combined_stats = resident_stats.bounded_nthash;
+    combined_stats.merge(unaligned_stats.bounded_nthash);
+    REQUIRE(combined_stats.is_internally_consistent(true));
+    REQUIRE(combined_stats.segments_combined == 2u);
+    REQUIRE_FALSE(combined_stats.aggregation_mismatch);
 
     collector_type fragmented_collector;
     {
@@ -817,6 +969,44 @@ void check_bounded_nthash_dna5_coordinate() {
         }
     }
     REQUIRE(admission.reserved_bytes() == reserved_before);
+    if constexpr (std::same_as<p_alphabet, seq::aa27>
+                  && std::same_as<p_storage_unit, std::uint32_t>) {
+        // One existing native fixture covers the forward-only exact constructor.
+        // Derive k from this existing output record's real hash capacity.
+        constexpr std::size_t exact_kmer = std::min<std::size_t>(15u,
+            minimizer_type::layout_type::k_hash_bits
+                / bioseq::minimizers::minimizer_exact_rank_bits<p_alphabet>);
+        static_assert(exact_kmer > 0u);
+        constexpr std::size_t exact_window = 5u;
+        collector_type exact_collector;
+        const auto exact_stats = minimizer_dispatch_range<minimizer_type>(
+            exact_collector, resident_view, 0u, resident_view.bp_size(),
+            exact_window, exact_kmer, minimizer_sketch_backend::exact_simd,
+            exact_simd_range_route::require_continuation, fixed_highway_kernels());
+        REQUIRE(minimizer_range_stats_matches_backend(
+            minimizer_sketch_backend::exact_simd, exact_stats, true));
+        REQUIRE(exact_stats.exact_simd_available);
+        REQUIRE_FALSE(exact_stats.scalar_available);
+        REQUIRE_FALSE(exact_stats.bounded_nthash_available);
+        REQUIRE(exact_stats.exact_simd.generic_u64_kernel_calls > 0u);
+        REQUIRE(exact_stats.exact_simd.resident_vector_stream_kernel_calls == 0u);
+        collector_type exact_oracle;
+        const auto oracle_stats = minimizer_dispatch_range<minimizer_type>(
+            exact_oracle, resident_view, 0u, resident_view.bp_size(),
+            exact_window, exact_kmer, minimizer_sketch_backend::scalar,
+            exact_simd_range_route::require_continuation, fixed_highway_kernels());
+        REQUIRE(oracle_stats.scalar_available);
+        const auto& actual = exact_collector.extract_sketches_data();
+        const auto& expected = exact_oracle.extract_sketches_data();
+        REQUIRE_FALSE(actual.empty());
+        REQUIRE(actual.size() == expected.size());
+        for (std::size_t index = 0u; index < actual.size(); ++index) {
+            CAPTURE(index, exact_kmer);
+            REQUIRE(actual[index].raw_value() == expected[index].raw_value());
+            REQUIRE(actual[index].strand() == 0u);
+        }
+        REQUIRE(admission.reserved_bytes() == reserved_before);
+    }
 }
 
 enum class injected_scanner_leaf {
@@ -954,7 +1144,7 @@ using resident_authority_type = bioseq::indexing::
                 ? 4'096u : 0u,
         .permit_reconciliations = 1u,
         .complete_source_traversals = 1u,
-        .complete_mapped_traversals = 1u,
+        .complete_mapped_traversals = 2u,
         .authority = authority,
     };
     state.source_authority =

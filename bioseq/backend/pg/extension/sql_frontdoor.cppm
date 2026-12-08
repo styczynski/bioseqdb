@@ -33,6 +33,7 @@ extern "C" {
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <cstring>
 #include <exception>
 #include <limits>
@@ -55,9 +56,12 @@ import bioseq.postgres.support;
 import bioseq.postgres.support.datums;
 import bioseq.postgres.types.compact_sequence;
 import bioseq.sequences;
+import bioseq.sequences.simd;
 import bioseq.postgres.storage.manager;
 import bioseq.storage.lazy_sequence;
+import bioseq.storage.size;
 import bioseq.indexing.symbol_counts;
+import bioseq.sequences.cigar;
 import bioseq.postgres.storage.indexing.admin.policy_catalog;
 import bioseq.postgres.scheduler.supervisor;
 
@@ -148,6 +152,38 @@ std::int64_t query_len(
  * Return -1 if the planner leaves this placeholder as a direct call.
  * @ingroup bioseq_sql_public_api
  */
+/** Internal helpers must never manufacture alignment metadata without a scan owner. */
+std::int64_t export_alignment_status(Datum sequence) {
+    static_cast<void>(sequence);
+    bioseq::postgres::support::raise_sql_error(ERRCODE_FEATURE_NOT_SUPPORTED,
+        {.message = "alignment export status requires an owning mmsearch custom scan"});
+    std::unreachable();
+}
+
+/** Return the owning scan's stable alignment ordinal through its placeholder only. */
+std::int64_t alignment_ordinal(Datum sequence) {
+    static_cast<void>(sequence);
+    bioseq::postgres::support::raise_sql_error(ERRCODE_FEATURE_NOT_SUPPORTED,
+        {.message = "alignment ordinal requires an owning mmsearch custom scan"});
+    std::unreachable();
+}
+
+/** An owning scan supplies the retained query; direct calls fail explicitly. */
+Datum alignment_query_sequence(Datum sequence) {
+    static_cast<void>(sequence);
+    bioseq::postgres::support::raise_sql_error(ERRCODE_FEATURE_NOT_SUPPORTED,
+        {.message = "alignment query sequence requires an owning mmsearch custom scan"});
+    std::unreachable();
+}
+
+/** An owning scan supplies the retained reference; direct calls fail explicitly. */
+Datum alignment_reference_sequence(Datum sequence) {
+    static_cast<void>(sequence);
+    bioseq::postgres::support::raise_sql_error(ERRCODE_FEATURE_NOT_SUPPORTED,
+        {.message = "alignment reference sequence requires an owning mmsearch custom scan"});
+    std::unreachable();
+}
+
 std::int64_t query_start(
         Datum el) {
     static_cast<void>(el);
@@ -276,13 +312,15 @@ float divergence(
 
 /**
  * @brief CIGAR operations supplied by the owning mmsearch scan.
- * A direct call returns !UNEXPECTED! to expose a missing planner rewrite.
+ * A direct call reports the missing planner owner through the SQL boundary.
  * @ingroup bioseq_sql_public_api
  */
-std::string cigar(
+Datum cigar(
         Datum el) {
     static_cast<void>(el);
-    return unowned_projection_result("cigar", std::string{"!UNEXPECTED!"});
+    bioseq::postgres::support::raise_sql_error(
+        ERRCODE_FEATURE_NOT_SUPPORTED,
+        {.message = "CIGAR requires an owning mmsearch custom scan"});
 }
 
 std::string gpu_warmup_shader_cache() {
@@ -319,6 +357,41 @@ vulkan_runtime_status() {
 std::int64_t symbol_count(
         Datum el,
         std::string sym) {
+    const auto descriptor = bioseq::postgres::support::invoke_pg_as_cpp(
+        [el] { return classify_and_describe_sequence_header(el); });
+    if (descriptor.alphabet_bound && pgseq_is_cigar_alphabet(descriptor.alphabet_code)) {
+        if (sym.size() != 1u || !seqan3::char_is_valid_for<bioseq::cigar_symbol>(sym.front())) {
+            bioseq::postgres::support::raise_sql_error(ERRCODE_INVALID_PARAMETER_VALUE,
+                {.message = "bioseq.symbol_count: symbol must be one CIGAR operation"});
+        }
+        bioseq::cigar_operation_mask<bioseq::cigar_symbol> selected;
+        selected.set(seqan3::to_rank(bioseq::cigar_symbol{}.assign_char(sym.front())));
+        const auto counted = with_pg_cigar_sequence<
+            std::expected<bioseq::storage::sequence_size_t, bioseq::cigar_error>>(
+            el, [&selected](auto& backend, auto view) {
+                return bioseq::cigar_count(backend, view, selected);
+            });
+        if (!counted) {
+            bioseq::postgres::support::invoke_pg_as_cpp(
+                [error = counted.error()] { pg_raise_cigar_error(error); });
+        }
+        return static_cast<std::int64_t>(*counted);
+    }
+    if (descriptor.alphabet_bound && is_quality_alphabet_code(descriptor.alphabet_code)) {
+        if (sym.size() != 1) bioseq::postgres::support::raise_sql_error(ERRCODE_INVALID_PARAMETER_VALUE,
+            {.message = "symbol_count requires exactly one quality byte"});
+        const int rank = bioseq::storage::indexing::letter_to_rank(descriptor.alphabet_code, sym.front());
+        if (rank < 0) bioseq::postgres::support::raise_sql_error(ERRCODE_INVALID_PARAMETER_VALUE,
+            {.message = "symbol_count byte is outside the quality alphabet"});
+        return with_pg_sequence_view<std::int64_t>(el, [rank](auto view) -> std::int64_t {
+            using Alphabet = typename decltype(view)::alphabet_type;
+            if constexpr (bioseq::sequences::quality_alphabet<Alphabet>) {
+                const auto counts = bioseq::indexing::tally_symbol_counts(view);
+                if (!counts) pg_raise_sequence_conversion_error(counts.error());
+                return (*counts)[static_cast<std::size_t>(rank)];
+            } else return 0;
+        });
+    }
     auto* const sequence_header = bioseq::postgres::support::invoke_pg_as_cpp(
         [el] { return reinterpret_cast<bioseq::pg_types::seq*>(PG_DETOAST_DATUM(el)); });
     if (sym.size() != 1) {
@@ -367,10 +440,11 @@ std::int64_t symbol_count(
 	}
 
 	std::int64_t symbol_count_result = 0;
-	bioseq::pg_types::seq::dispatch_instance(
+	std::optional<bioseq::sequences::sequence_conversion_error> tally_failure;
+	pgseq_dispatch_rank_packed_instance(
 		sequence_header->alphabet_code,
 		sequence_header->storage_unit_byte_width,
-		[sequence_header, symbol_rank, &symbol_count_result]
+		[sequence_header, symbol_rank, &symbol_count_result, &tally_failure]
 		<class sequence_type>() {
 			compact_sequence_range<sequence_type> sequence_range{
 				*sequence_header};
@@ -380,14 +454,21 @@ std::int64_t symbol_count(
 				bioseq::storage::make_lazy_sequence_view(resident_sequence);
 			const auto symbol_counts =
 				bioseq::indexing::tally_symbol_counts(sequence_view);
-			if (static_cast<std::size_t>(symbol_rank) < symbol_counts.size()) {
+			if (!symbol_counts) {
+				tally_failure = symbol_counts.error();
+				return;
+			}
+			if (static_cast<std::size_t>(symbol_rank) < symbol_counts->size()) {
 				symbol_count_result = static_cast<std::int64_t>(
-					symbol_counts[static_cast<std::size_t>(symbol_rank)]);
+					(*symbol_counts)[static_cast<std::size_t>(symbol_rank)]);
 			}
 		});
 
     bioseq::postgres::support::pfree_if_distinct_from(
         bioseq::postgres::support::pg_datum::from_raw(el), sequence_header);
+	if (tally_failure)
+		bioseq::postgres::support::invoke_pg_as_cpp(
+			[error = *tally_failure] { pg_raise_sequence_conversion_error(error); });
 	return symbol_count_result;
 }
 
@@ -416,8 +497,8 @@ struct first_var_visitor final {
 };
 
 /**
- * Keep a projection beside its source relation when a query has joins or
- * aggregates. Use the first column reference to build a PlaceHolderVar.
+ * Keep a projection beside its source relation when a query has joins,
+ * aggregates, or windows. Use the first column reference to build a PlaceHolderVar.
  * Return nullptr if the request cannot be rewritten or has no column reference.
  */
 [[nodiscard]] Node* try_wrap_in_placeholder(
@@ -428,10 +509,21 @@ struct first_var_visitor final {
 		return nullptr;
 	}
 	PlannerInfo* const planner_root = simplify_request->root;
+	// Quality statistics reuse this support hook. Move only a direct, owning
+	// column; transformed or null-extended expressions keep ordinary evaluation.
+	if (list_length(simplify_request->fcall->args) == 1) {
+		auto* argument = reinterpret_cast<Node*>(linitial(simplify_request->fcall->args));
+		if (argument == nullptr || !IsA(argument, Var)) return nullptr;
+		auto* column = reinterpret_cast<Var*>(argument);
+		if (column->varlevelsup != 0 || column->varattno <= 0
+			|| !bms_is_empty(column->varnullingrels)) return nullptr;
+	}
 	const bool has_joins = planner_root->hasJoinRTEs;
 	const bool has_aggregates =
 		planner_root->parse != nullptr && planner_root->parse->hasAggs;
-	if (!has_joins && !has_aggregates) {
+	const bool has_windows =
+		planner_root->parse != nullptr && planner_root->parse->hasWindowFuncs;
+	if (!has_joins && !has_aggregates && !has_windows) {
 		return nullptr;
 	}
 	first_var_finder finder{};
@@ -468,7 +560,7 @@ namespace bioseq::pg::sql_routines {
 
 /**
  * Give direct symbol counting a high planner cost and keep its projection
- * at the source relation in queries with joins or aggregates.
+ * at the source relation in queries with joins, aggregates, or windows.
  */
 Datum bioseq_symbol_count_support(
         Datum request_datum) {
@@ -486,8 +578,8 @@ Datum bioseq_symbol_count_support(
 	}
 	if (SupportRequestSimplify* simplify_request =
 			try_cast_pg_node<SupportRequestSimplify>(request_node)) {
-		/* Evaluate symbol_count at  its source relation so joins or aggregates
-		 * do not duplicate the projection work. */
+		/* Evaluate symbol_count at its source relation so joins, aggregates,
+		 * or windows do not duplicate the projection work. */
 		Node* const placeholder = try_wrap_in_placeholder(simplify_request);
 		if (placeholder != nullptr) {
 			return PointerGetDatum(placeholder);
@@ -534,7 +626,7 @@ Datum mmsearch_support(
 
 /**
  * Keep alignment-result projections at the scan that supplies their values
- * when the query contains joins or aggregates. Return NULL if PostgreSQL
+ * when the query contains joins, aggregates, or windows. Return NULL if PostgreSQL
  * should keep the original function expression.
  */
 Datum bioseq_placeholder_support(

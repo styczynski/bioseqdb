@@ -38,7 +38,7 @@ export module bioseq.postgres.table:custom_scan_per_row_join_execution;
 
 import bioseq.highway.dispatch_contract;
 import bioseq.indexing.type;
-import bioseq.pipeline.pipe;
+import bioseq.pipeline.minimap_parameters_contract;
 import bioseq.postgres.scheduler.dispatch_buffer.api;
 import bioseq.postgres.support;
 import bioseq.postgres.table.alignment_execution;
@@ -59,7 +59,6 @@ import :custom_scan_planner_aligner_contracts;
 import :custom_scan_per_row_join_runtime_contracts;
 import :custom_scan_runtime_buffer_contracts;
 import :custom_scan_runtime_match_contracts;
-import :custom_scan_runtime_pipeline_contracts;
 import :custom_scan_execution_stats_contracts;
 import :custom_scan_semantic_payload_query_sketch_route_contracts;
 
@@ -405,12 +404,15 @@ export {
                 estate, static_cast<std::uint32_t>(plan_node_id));
         params.downstream_active_wall = bioseq::postgres::table::alignment_execution::
                 borrow_downstream_active_wall_tracker(runtime->alignment_registration);
+        params.compute_alignment_score = false;
         params.do_cigar = false;
         params.compute_divergence = false;
         params.compute_mapq = false;
         params.compute_edit_distance = false;
         const bioseq_stub_oids& placeholder_oids = get_cached_stub_oids();
         for (auto const& site : runtime->placeholder_sites) {
+            params.compute_alignment_score = params.compute_alignment_score ||
+                is_bioseq_alignment_score_funcid(site.funcid, placeholder_oids);
             params.do_cigar = params.do_cigar || site.funcid == placeholder_oids.cigar_oid ||
                               site.funcid == placeholder_oids.has_cigar_oid ||
                               site.funcid == placeholder_oids.edit_oid;
@@ -467,9 +469,34 @@ export {
             target_storage_attno > relation_desc->natts
                 ? nullptr
                 : bioseq::postgres::support::tuple_descriptor_attribute(relation_desc, target_storage_attno - 1);
+        // The owner stores physical lineage separately from the evaluated result.
+        // A DNA source can therefore feed a protein target without changing the
+        // source-column identity or weakening the converted result-slot checks.
+        List* owner_descriptor = reinterpret_cast<List*>(
+            list_nth(cscan->custom_private, k_per_row_match_owner_descriptor));
+        const Index source_relid = static_cast<Index>(
+            intVal(list_nth(owner_descriptor, k_match_owner_base_relid)));
+        List* source_lineage = reinterpret_cast<List*>(
+            list_nth(owner_descriptor, k_match_owner_base_lineage));
+        const Var* storage_source = nullptr;
+        for (Node* source : postgres_list<Node>(source_lineage)) {
+            const Var* variable = try_cast_pg_node<Var>(source);
+            if (variable == nullptr || variable->varno != source_relid ||
+                variable->varattno != target_storage_attno || variable->varlevelsup != 0 ||
+                !bms_is_empty(variable->varnullingrels) ||
+                variable->vartype != get_cached_stub_oids().bioseq_seq_type_oid)
+                continue;
+            if (storage_source != nullptr && storage_source->vartypmod != variable->vartypmod) {
+                ereport(ERROR,
+                        (errcode(ERRCODE_DATA_CORRUPTED),
+                         errmsg("BioseqPerRowMmsearch source-column descriptors disagree")));
+            }
+            storage_source = variable;
+        }
         if (storage_attribute == nullptr || storage_attribute->attisdropped ||
             storage_attribute->atttypid != get_cached_stub_oids().bioseq_seq_type_oid ||
-            storage_attribute->atttypmod != expected_typmod) {
+            storage_source == nullptr || storage_source->vartypmod < 0 ||
+            storage_attribute->atttypmod != storage_source->vartypmod) {
             ereport(ERROR,
                     (errcode(ERRCODE_DATATYPE_MISMATCH),
                      errmsg("BioseqPerRowMmsearch target storage column changed")));
@@ -621,7 +648,8 @@ export {
         const bioseq_stub_oids& oids = get_cached_stub_oids();
         for (auto const& site : runtime.placeholder_sites) {
             batch_join_set_placeholder_value(
-                combined, site, *output.match, oids, context->ecxt_per_tuple_memory);
+                combined, site, *output.match, oids, context->ecxt_per_tuple_memory,
+                runtime.target_slot_resno, runtime.query_slot_resno);
         }
         ExecStoreVirtualTuple(combined);
         context->ecxt_scantuple = combined;
@@ -920,6 +948,16 @@ export {
             "Bioseq Honest Total Cost", nullptr, runtime->honest_total_cost, 2, es);
         ExplainPropertyFloat(
             "Bioseq Incumbent Cost Floor", nullptr, runtime->incumbent_cost_floor, 2, es);
+        unsigned retained_operands = 0u;
+        const auto& operand_oids = get_cached_stub_oids();
+        for (const auto& site : runtime->placeholder_sites) {
+            if (site.funcid == operand_oids.alignment_query_sequence_oid) retained_operands |= 1u;
+            if (site.funcid == operand_oids.alignment_reference_sequence_oid) retained_operands |= 2u;
+        }
+        if (retained_operands != 0u)
+            ExplainPropertyText("Bioseq Retained Alignment Operands",
+                retained_operands == 3u ? "query, reference"
+                : retained_operands == 1u ? "query" : "reference", es);
         ExplainPropertyInteger("Bioseq Match Placeholder Sites",
                                nullptr,
                                static_cast<std::int64_t>(runtime->placeholder_sites.size()),

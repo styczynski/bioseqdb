@@ -22,6 +22,8 @@ import bioseq.common.logging;
 import bioseq.common.checked_arithmetic;
 import bioseq.parallelism.memory_admission;
 import std;
+import bioseq.simd.utils;
+import bioseq.alignment.utils;
 
 export namespace bioseq::gpu::vulkan {
 
@@ -256,16 +258,33 @@ class runtime {
     /// @brief Builds ordered minimizers for one packed sequence.
     /// Returns a GPU buffer and minimizer count, or reports output  overflow.
     /// Optional query-hash bits restrict which minimizers are emitted.
+    /// Preallocated mode requires a uint32-safe semantic prefix bound and checks
+    /// each scanned tile against actual output capacity before writing. An optional
+    /// peak permit authorizes recovery from an underestimated capacity using the
+    /// completed count and a second emit submission. Without it, overflow is returned.
+    /// Exact-count mode keeps the supplied count limit, allocates after counting, and
+    /// grows the caller's existing peak permit before emitting. retained_host_bytes
+    /// covers the packed input, tile staging and query gate through both fences.
+    /// The caller retains the permit until the output allocation is freed or
+    /// transfers its exact resident share to the returned buffer's owner.
     runtime_sketch_result run_sketch_roundtrip(std::span<const std::byte> packed_sequence,
                                                const vulkan_rank_lut& rank_lut,
                                                const vulkan_sketch_params& params,
                                                std::uint64_t max_minimizers,
                                                std::span<const std::uint32_t> query_gate_words = {},
-                                               std::uint32_t query_gate_mask = 0u);
+                                               std::uint32_t query_gate_mask = 0u,
+                                               vulkan_sketch_output_allocation allocation =
+                                                   vulkan_sketch_output_allocation::preallocated,
+                                               bioseq::parallelism::memory_permit* peak_permit = nullptr,
+                                               std::uint64_t retained_host_bytes = 0u);
 
     /// @brief Builds ordered minimizers for a batch of query sequences.
     /// `materialization` selects a host copy or device-only output. Device-only
     /// results also carry authorization for later seed operations.
+    /// Host-and-device emission checks scanned tile ranges against actual capacity
+    /// across all tiles. Device-only mode counts first and accepts smaller
+    /// estimates when the checked actual output fits. Capacity is at most uint32;
+    /// all bound input/output descriptors must fit the device byte-range limit.
     runtime_sketch_batch_result
     run_sketch_tile_batch_roundtrip(std::span<const std::byte> packed_sequence,
                                     const vulkan_rank_lut& rank_lut,
@@ -296,7 +315,7 @@ class runtime {
 #endif
 
     /// @brief Loads target-index pipelines before reserving memory for the build.
-    void prepare_target_index_pipelines(const vulkan_sketch_params& params);
+    void prepare_target_index_pipelines(const vulkan_rank_lut& rank_lut, const vulkan_sketch_params& params);
 
     /// @brief Builds a GPU minimizer index with hash-sorted buckets and position lists.
     /// Counts minimizers first to size the output. `peak_permit` must cover the
@@ -315,6 +334,9 @@ class runtime {
 
     /// @brief Emits minimizer pairs and sorts by hash, then encoded position within each hash
     /// Returns the GPU buffers and a host copy of the pairs.
+    /// The conservative native count bound must fit uint32 so the append counter
+    /// cannot wrap. A smaller supplied capacity safely reports an invalid result
+    /// if exceeded; output allocations must fit the device descriptor byte limit.
     gpu_sorted_pair_result
     run_sketch_sort_pairs_roundtrip(std::span<const std::byte> packed_sequence,
                                     const vulkan_rank_lut& rank_lut,
@@ -334,41 +356,52 @@ class runtime {
 
     /// @brief Computes banded local alignment with affine gap penalties.
     /// Returns scores and endpoints for, each job.
-    [[nodiscard]] std::vector<gpu_alignment_extension_result_wire>
-    run_alignment_extension_roundtrip(std::span<const std::uint32_t> query_symbols,
-                                      std::span<const std::uint32_t> target_symbols,
+    [[nodiscard]] std::expected<std::vector<gpu_alignment_extension_result_wire>, bioseq::simd::alignment_contract_error>
+    run_alignment_extension_roundtrip(const gpu_packed_sequence_upload& query_symbols,
+                                      const gpu_packed_sequence_upload& target_symbols,
                                       std::span<const gpu_alignment_extension_job_wire> jobs,
-                                      const gpu_alignment_extension_params& params);
+                                      const gpu_alignment_extension_params& params,
+    const gpu_substitution_matrix& matrix);
 
     /// @brief Runs SneakySnake to rule out sequence pairs beyond the edit limit.
     /// Each result includes a lower bound and status. Unsupported cases are kept
     /// for later alignment, and invalid ranges are checked before reading sequence data.
+    /// rank_bits=0 retains descriptor-driven decoding; a registered positive width
+    /// requires every supplied descriptor to use that width before dispatch.
     [[nodiscard]] std::vector<bioseq::prefilter::prefilter_result>
-    run_sneaky_snake_rank_batch_roundtrip(std::span<const std::uint8_t> query_ranks,
-                                          std::span<const std::uint8_t> target_ranks,
-                                          std::span<const bioseq::prefilter::prefilter_job> jobs);
+    run_sneaky_snake_rank_batch_roundtrip(std::span<const gpu_packed_sequence_upload> queries,
+                                          std::span<const gpu_packed_sequence_upload> targets,
+        const vulkan_rank_lut& rank_lut,
+                                          std::span<const bioseq::prefilter::prefilter_job> jobs,
+        bioseq::simd::sequence_packed_rank_validation_kernel validate_ranks,
+        std::uint32_t rank_bits);
 
     /// @brief Runs GateKeeper to filter pairs before alignment.
     /// A mask-based rejection needs confirmation from the bounded-distance  check.
     /// Unsupported cases are kept, and invalid ranges are checkhd before reading data.
     [[nodiscard]] std::vector<bioseq::prefilter::prefilter_result>
-    run_gatekeeper_rank_batch_roundtrip(std::span<const std::uint8_t> query_ranks,
-                                        std::span<const std::uint8_t> target_ranks,
-                                        std::span<const bioseq::prefilter::prefilter_job> jobs);
+    run_gatekeeper_rank_batch_roundtrip(std::span<const gpu_packed_sequence_upload> queries,
+                                        std::span<const gpu_packed_sequence_upload> targets,
+        const vulkan_rank_lut& rank_lut,
+                                        std::span<const bioseq::prefilter::prefilter_job> jobs,
+        bioseq::simd::sequence_packed_rank_validation_kernel validate_ranks);
 
-    /// @brief Aligns expanded symbol arrays on the GPU and returns packed CIGAR strings.
-    /// Large batches run in waves to limit traceback memory.
-    [[nodiscard]] alignment_cigar_batch_result
-    run_alignment_simple_cigar_roundtrip(std::span<const std::uint32_t> query_symbols,
-                                         std::span<const std::uint32_t> target_symbols,
+    /// @brief Aligns native packed sequence windows on the GPU and returns packed CIGAR strings.
+    /// Uniform scoring may accept a valid heuristic script with its accurate score; it may be suboptimal.
+    /// Dense scoring and unresolved uniform jobs use DP. Large batches run in bounded traceback waves.
+    [[nodiscard]] std::expected<alignment_cigar_batch_result, bioseq::simd::alignment_contract_error>
+    run_alignment_simple_cigar_roundtrip(const gpu_packed_sequence_upload& query_symbols,
+                                         const gpu_packed_sequence_upload& target_symbols,
                                          std::span<const gpu_alignment_cigar_job_wire> jobs,
                                          const gpu_alignment_cigar_params& params,
+        const gpu_substitution_matrix& matrix,
                                          std::uint32_t packed_cigar_capacity);
 
     /// @brief Aligns packed sequence windows and attaches completion records to the coordinate receipt.
     /// Each job must match a recorded coordinate candidate. Returns alignment
-    /// results and the packed CIGAR strings read from the GPU.
-    [[nodiscard]] alignment_cigar_batch_result run_persisted_alignment_cigar_roundtrip(
+    /// results and the packed CIGAR strings read from the GPU. Uniform scoring may accept valid,
+    /// accurately scored heuristic scripts that are suboptimal; dense scoring uses DP.
+    [[nodiscard]] std::expected<alignment_cigar_batch_result, bioseq::simd::alignment_contract_error> run_persisted_alignment_cigar_roundtrip(
         std::span<const std::byte> query_packed,
         std::span<const std::byte> target_packed,
         std::span<const gpu_alignment_cigar_job_wire> jobs,
@@ -376,6 +409,7 @@ class runtime {
         std::span<const gpu_chain_candidate_header_wire> candidate_headers,
         std::span<const gpu_chain_candidate_wire> candidates,
         const gpu_alignment_cigar_params& params,
+        const gpu_substitution_matrix& matrix,
         std::uint32_t packed_cigar_capacity,
         persisted_grouped_soa_coordinate_operation_receipt& coordinate_receipt);
 
@@ -393,11 +427,12 @@ class runtime {
 #ifdef BIOSEQ_TEST_INDEXES
     /// @brief Tests packed-input alignment with a chosen target for traceback memory per submission.
     /// Returns CIGAR results and submission counts without attaching an operation receipt
-    [[nodiscard]] alignment_cigar_batch_result run_alignment_packed_cigar_roundtrip_for_test(
+    [[nodiscard]] std::expected<alignment_cigar_batch_result, bioseq::simd::alignment_contract_error> run_alignment_packed_cigar_roundtrip_for_test(
         std::span<const std::byte> query_packed,
         std::span<const std::byte> target_packed,
         std::span<const gpu_alignment_cigar_job_wire> jobs,
         const gpu_alignment_cigar_params& params,
+        const gpu_substitution_matrix& matrix,
         std::uint32_t packed_cigar_capacity,
         std::uint64_t preferred_traceback_wave_bytes);
 #endif
@@ -643,8 +678,9 @@ class runtime {
     };
 
     /// @brief Borrowed handles for a cached compute pipeline and its reusable descriptor set.
-    /// The cache key is `(kind, local_size, max_span)`. Alphabet and word-format
-    /// choices are passed to dispatches as  push constants. The cache owns these handles.
+    /// The cache key is `(kind, local_size, max_span)`. SneakySnake uses max_span
+    /// as its checked rank-width selector; other geometry remains in descriptors.
+    /// The cache owns these handles.
     struct compute_pipeline {
         shader_kind kind{};                         ///< Shader, algorithm selected by the cache key
         std::uint32_t local_size = 0;               ///< Workgroup-size selector stored in the shader key.
@@ -708,7 +744,7 @@ class runtime {
     compute_pipeline
     get_compute_pipeline_locked(shader_kind kind, std::uint32_t local_size, std::uint32_t max_span);
     /// @brief Loads all pipeline variants needed to build a target index.
-    void prepare_target_index_pipelines_locked(const vulkan_sketch_params& params);
+    void prepare_target_index_pipelines_locked(const vulkan_rank_lut& rank_lut, const vulkan_sketch_params& params);
     /// @brief Binds each supplied buffer in full to the pipeline's reusable descriptor set.
     void bind_compute_pipeline_descriptors_locked(const compute_pipeline& entry,
                                                   std::span<const VkBuffer> buffers);
@@ -739,13 +775,15 @@ class runtime {
                                         runtime_pipeline_use_collector* collector = nullptr,
                                         std::size_t collector_job_index = 0u);
     /// @brief Uploads and aligns one CIGAR batch, thes reads its results under the runtime lock.
-    /// Accepts packed bytes or, expanded ranks. The caller supplies a reservation
-    /// covering this batch's buffers.
-    [[nodiscard]] alignment_cigar_batch_result run_alignment_cigar_payload_roundtrip_locked(
+    /// Accepts native packed windows and a batch-owned prepared matrix buffer.
+    /// The caller supplies the exact reservation for the wave-local buffers.
+    [[nodiscard]] std::expected<alignment_cigar_batch_result, bioseq::simd::alignment_contract_error> run_alignment_cigar_payload_roundtrip_locked(
         std::span<const std::byte> query_payload,
         std::span<const std::byte> target_payload,
         std::span<const gpu_alignment_cigar_job_wire> jobs,
         const gpu_alignment_cigar_params& params,
+        const gpu_substitution_matrix& matrix,
+        const buffer& matrix_buf,
         std::uint32_t packed_cigar_capacity,
         std::span<const std::size_t> collector_job_indices,
         bool allow_unsupported_geometry,
@@ -754,11 +792,12 @@ class runtime {
     /// @brief Splits a CIGAR batch into submissions with memory reserved before allocation.
     /// Groups jobs around the preferred traceback size. Jobs can first run without
     /// traceback storage, then retry with storage when needed.
-    [[nodiscard]] alignment_cigar_batch_result
+    [[nodiscard]] std::expected<alignment_cigar_batch_result, bioseq::simd::alignment_contract_error>
     run_alignment_cigar_payload_waved_locked(std::span<const std::byte> query_payload,
                                              std::span<const std::byte> target_payload,
                                              std::span<const gpu_alignment_cigar_job_wire> jobs,
                                              const gpu_alignment_cigar_params& params,
+                                             const gpu_substitution_matrix& matrix,
                                              std::uint32_t packed_cigar_capacity,
                                              std::uint64_t preferred_traceback_wave_bytes,
                                              runtime_pipeline_use_collector* collector);
@@ -843,9 +882,12 @@ class runtime {
         shader_kind kind,
         std::uint32_t push_mode,
         std::size_t replay_index,
-        std::span<const std::uint8_t> query_ranks,
-        std::span<const std::uint8_t> target_ranks,
-        std::span<const bioseq::prefilter::prefilter_job> jobs);
+        std::span<const gpu_packed_sequence_upload> queries,
+        std::span<const gpu_packed_sequence_upload> targets,
+        const vulkan_rank_lut& rank_lut,
+        std::span<const bioseq::prefilter::prefilter_job> jobs,
+        bioseq::simd::sequence_packed_rank_validation_kernel validate_ranks,
+        std::uint32_t rank_bits);
     /// @brief Returns the memory charge for metadata held by both pipeline caches.
     [[nodiscard]] std::uint64_t pipeline_cache_metadata_bytes_locked() const noexcept;
     /// @brief Reserves memory before either pipeline cache grows.
@@ -891,7 +933,7 @@ class runtime {
     };
 
     struct prefilter_descriptor_binding_cache {
-        std::array<VkBuffer, 4> buffers{}; ///< Last bound query, target, job, and result buffers for one algorithm.
+        std::array<VkBuffer, 6> buffers{}; ///< Last bound packed input, record, job, result and policy buffers for one algorithm.
         VkDescriptorSet descriptor_set = VK_NULL_HANDLE; ///< Descriptor set updated with `buffers`.
     };
 
@@ -928,6 +970,8 @@ class runtime {
     buffer prefilter_target_buffer_;
     buffer prefilter_jobs_buffer_;
     buffer prefilter_results_buffer_;
+    buffer prefilter_target_records_buffer_;
+    buffer prefilter_rank_lut_buffer_;
     // Keep separate descriptor caches for SneakySnake and GateKeeper. Switching
     // algorithms then preserves each set's bindings when the buffers are unchanged.
     std::array<prefilter_descriptor_binding_cache, 2> prefilter_descriptor_binding_cache_{};

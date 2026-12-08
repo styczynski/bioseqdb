@@ -84,9 +84,8 @@ struct mapped_sorted_dense_prefix_view {
 
 /// Results of checking the complete mapped index payload.
 struct mapped_sorted_dense_payload_validation {
-    /** Rolling checksum over control and position payload words. */
-    std::uint64_t checksum =
-        bioseq::indexing::k_gpu_source_direct_checksum_seed;
+    /** CRC over initialized active controls followed by encoded positions. */
+    std::uint64_t checksum = 0u;
     /** Positions covered by validated control runs. */
     std::uint64_t covered_position_count = 0u;
     /** Whether the payload-validation pass was requested. */
@@ -131,24 +130,16 @@ validate_mapped_sorted_dense_payload(
             || (have_previous_hash && control.hash <= previous_hash)) {
             return validation;
         }
-        validation.checksum = bioseq::indexing::gpu_source_direct_checksum_word(
-            validation.checksum, control.hash);
-        validation.checksum = bioseq::indexing::gpu_source_direct_checksum_word(
-            validation.checksum, offset);
         for (std::uint64_t i = offset; i < offset + count; ++i) {
             const std::uint64_t encoded =
                 positions[static_cast<std::size_t>(i)];
             if ((encoded >> 1u) >= target_len) return validation;
-            validation.checksum =
-                bioseq::indexing::gpu_source_direct_checksum_word(
-                    validation.checksum, encoded);
         }
-        validation.checksum = bioseq::indexing::gpu_source_direct_checksum_word(
-            validation.checksum, count);
         validation.covered_position_count += count;
         previous_hash = control.hash;
         have_previous_hash = true;
     }
+    validation.checksum = bioseq::indexing::gpu_sorted_dense_payload_checksum(controls, positions);
     validation.is_valid =
         validation.covered_position_count == positions.size()
         && validation.checksum == expected_checksum;
@@ -211,7 +202,6 @@ validated_mapped_sorted_dense_prefix_view(
         gpu_resident_minimizer_index>& resident)
 {
     using bioseq::indexing::gpu_index_representation;
-    using bioseq::indexing::gpu_resident_accounting_authority;
     using bioseq::common::saturating_mul;
     if (!resident || !resident->slots.is_valid()
         || !resident->positions.is_valid()
@@ -224,8 +214,7 @@ validated_mapped_sorted_dense_prefix_view(
         || resident->representation
             != gpu_index_representation::source_direct_sorted_dense
         || !resident->key.source_direct_sorted_dense
-        || resident->key.representation
-            != gpu_index_representation::source_direct_sorted_dense
+        || resident->key.representation != gpu_index_representation::source_direct_sorted_dense
         || resident->key.sorted_dense_abi_revision
             != bioseq::indexing::k_minimizer_sorted_dense_gpu_abi_revision
         || resident->bucket_count == 0u
@@ -235,21 +224,20 @@ validated_mapped_sorted_dense_prefix_view(
         || resident->position_count == 0u
         || resident->position_count != resident->key.position_count
         || resident->slot_mask != 0u
+        || !resident->gate_identity.is_well_formed()
+        || !resident->gate_identity.is_exactly_equal_to(
+            bioseq::indexing::gpu_index_gate_identity_from_key(resident->key))
         || resident->target_position_offset != 0u
-        || resident->gate_identity.enabled
-        || resident->key.gate_enabled
-        || resident->key.gate_word_count != 0u
-        || resident->key.gate_mask != 0u
-        || resident->key.gate_digest_lo != 0u
-        || resident->key.gate_digest_hi != 0u
+        || resident->gate_identity.enabled || resident->key.gate_enabled
+        || resident->key.gate_word_count != 0u || resident->key.gate_mask != 0u
+        || resident->key.gate_digest_lo != 0u || resident->key.gate_digest_hi != 0u
         || resident->key.gate_canonical_words
         || resident->key.device_uuid != vulkan_runtime.features().device_uuid
         || resident->source_stream_checksum == 0u
-        || resident->source_stream_checksum
-            != resident->mapped_stream_checksum
-        || (resident->complete_source_traversals != 1u &&
-            resident->complete_source_traversals != 2u)
-        || resident->complete_mapped_traversals != 1u) {
+        || resident->source_stream_checksum != resident->mapped_stream_checksum
+        || (resident->complete_source_traversals != 1u && resident->complete_source_traversals != 2u)
+        || resident->complete_mapped_traversals != 2u
+        || resident->ownership != bioseq::gpu::vulkan::gpu_index_build_stats{}) {
         throw mapped_prefix_invalid_error{};
     }
     const std::uint64_t control_bytes = saturating_mul(
@@ -275,9 +263,9 @@ validated_mapped_sorted_dense_prefix_view(
             actual_allocation_sum)) {
         throw mapped_prefix_invalid_error{};
     }
-    // The resident, index was checked against its source checksum when built
-    // and  stays read-only during lookup. Reuse that result so each query avoids
-    // rescanning all target positions. Borrowed spans still use the full check.
+    // Source-copy owners retain independent source-versus-mapped validation.
+    // Their buffers remain read-only during lookup. Borrowed spans still use
+    // the full payload/checksum check at their ingress boundary.
     if (resident->target_len == 0u) {
         throw mapped_prefix_invalid_error{};
     }

@@ -15,6 +15,14 @@ export namespace bioseq::simd {
 
 using bioseq::storage::sequence_size_t;
 
+/** Stable packed status used only by internal per-row SQL export projections. */
+enum class match_export_status : std::uint64_t {
+    has_mapq = std::uint64_t{1} << 16,
+    has_dp_score = std::uint64_t{1} << 17,
+    has_edit_distance = std::uint64_t{1} << 18,
+    has_classification = std::uint64_t{1} << 19,
+};
+
 /**
  * @brief One alignment hit, with PAF-style coordinates and alignment details.
  *
@@ -43,14 +51,64 @@ struct match_result {
     std::int32_t secondary_chain_score = 0; ///< Best competing secondary chain score for this primary.
     float divergence = -1.f;                ///< Divergence estimated from minimizers, or -1 when unavailable.
     bool is_primary = true;                  ///< Whether this region is its own primary parent
-    bool has_cigar = false;                  ///< Whether base alignment was performed.
+    bool has_cigar = false;                  ///< Whether this result owns CIGAR operations.
 #if defined(BIOSEQ_BENCHMARK_E2E_INTERVALS)
-    alignment_result_vector<cigar_operation> cigar;  ///< CIGAR operations with their benchmark memory reservation.
+    alignment_result_vector<bioseq::cigar_run> cigar;  ///< CIGAR operations with their benchmark memory reservation.
 #else
-    std::vector<cigar_operation> cigar;      ///< CIGAR operations owned by this result.
+    std::vector<bioseq::cigar_run> cigar;      ///< CIGAR operations owned by this result.
 #endif
     sequence_size_t edit_distance = 0;      ///< Unit-cost edits in this  alignment, whgn exact edit counting was requested.
+    bool has_mapq = false;                  ///< MAPQ was computed, including a legitimate zero.
+    bool has_dp_score = false;              ///< Base alignment produced the DP score.
+    bool has_edit_distance = false;         ///< Unit-cost edit distance was computed exactly.
+    bool has_sam_classification = false;    ///< Classification covers the final surviving region set.
+    bool is_sam_primary = false;            ///< First surviving SAM root in this result set.
+    bool is_sam_secondary = false;          ///< Alternative mapping after available query-overlap classification.
+    bool is_supplementary = false;          ///< Other surviving nonsecondary SAM pieces.
+    std::uint64_t alignment_ordinal = 0;    ///< Stable ordinal within this query/target result set.
+
+    /** Return native SAM flag bits and explicit validity without sentinel inference. */
+    [[nodiscard]] constexpr std::uint64_t export_status() const noexcept {
+        std::uint64_t result = is_reverse ? 0x10u : 0u;
+        if (has_sam_classification) {
+            if (is_sam_secondary) result |= 0x100u;
+            if (is_supplementary) result |= 0x800u;
+            result |= static_cast<std::uint64_t>(match_export_status::has_classification);
+        }
+        if (has_mapq) result |= static_cast<std::uint64_t>(match_export_status::has_mapq);
+        if (has_dp_score) result |= static_cast<std::uint64_t>(match_export_status::has_dp_score);
+        if (has_edit_distance) result |= static_cast<std::uint64_t>(match_export_status::has_edit_distance);
+        return result;
+    }
 };
+
+/** Refresh representative election and ordinals after filtering or merging.
+ *  Preserve producer validity and reconciled secondary status; coordinate-only
+ *  results remain unclassified. */
+inline void finalize_match_result_classification(std::span<match_result> results) noexcept {
+    bool primary_selected = false;
+    std::uint64_t ordinal = 0;
+    for (auto& result : results) {
+        result.alignment_ordinal = ordinal++;
+        result.is_sam_primary = result.has_sam_classification && !result.is_sam_secondary && !primary_selected;
+        result.is_supplementary = result.has_sam_classification && !result.is_sam_secondary && primary_selected;
+        primary_selected = primary_selected || result.is_sam_primary;
+    }
+}
+
+/** Finalize validity and SAM classification after every region filter has run.
+ *  This does not change the existing chain-root is_primary meaning. Exporters
+ *  reconcile primary election across reference result sets using query identity. */
+inline void finalize_match_result_classification(std::span<match_result> results,
+    bool mapq_computed, bool edit_distance_computed, bool classification_available = true) noexcept {
+    for (auto& result : results) {
+        result.has_mapq = mapq_computed;
+        result.has_edit_distance = edit_distance_computed && result.has_dp_score;
+        result.has_sam_classification = classification_available;
+        result.is_sam_secondary = classification_available && !result.is_primary;
+    }
+    finalize_match_result_classification(results);
+}
 
 #if defined(BIOSEQ_BENCHMARK_E2E_INTERVALS)
 static_assert(!std::is_copy_constructible_v<match_result>);

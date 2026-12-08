@@ -1,35 +1,26 @@
 \section{Biological context}
 \label{sec:biology-sequences}
 
-"Significant scrutiny and attention have been given to genome-sequencing costs and how they are calculated since the beginning of the field of genomics in the late 1980s". \cite{nhgri_sequencing_cost_2026}
-NHGRI (National Human Genome Research Institute) has carefully tracked costs per genome and expose this data publically.
+"Significant scrutiny and attention have been given to genome-sequencing costs and how they are calculated since the beginning of the field of genomics in the late 1980s".\supercite{nhgri_sequencing_cost_2026}
+NHGRI (National Human Genome Research Institute) has carefully tracked costs per genome and exposed this data publicly.
 
 
-In the last 15 years, there has been seen a massive development of sequencing technologies. Companies like Applied Biosystems, Pacific Biosciences, Illumina, Roche have developed number of sequencing platforms, 
-e.g. SOLiD, GS FLX, and PacBio. These tools are able to generate an enormous amount of data in very short period of time.
-As an example, Illumina NextSeq can generate up to 360 Gbp (Gbp means here sequence of size of $10^9$ symbols) in approximately 2 days.~\autocite{illumina_website}
- 
-\noindent Although those platforms vary technologically, the general idea of sequencing is as follow:
-\begin{enumerate}
-\item DNA is fragmented through some specific physical and chemical methods, then adapter sequences are appended to the ends of the fragments.
-\item Fragments of unwanted size are removed
-\item The entire set of fragments is physically fixed on chemical bead.
-\item Amplification, where we duplicate fragments, is performed for example through PCR emulsion
-\item A combination of optical devices and fluorophores (light-sensitive chemicals) is used to make reads (reading of a fragment).
-\end{enumerate}
+In the last 15 years, there has been seen a massive development of sequencing technologies. Companies like Applied Biosystems, Pacific Biosciences, Illumina, Roche have developed a number of sequencing platforms,
+e.g. SOLiD, GS FLX, and PacBio. These tools are able to generate an enormous amount of data in a very short period of time.
+As an example, Illumina NextSeq can generate up to 360 Gbp (Gbp means here sequence of size of $10^9$ symbols) in approximately 2 days.\supercite{illumina_website}
 
 With new advancements in sequencing technologies, the cost of sequencing a genome has been decreasing significantly to the point where most popular open databases store more than 10s of petabytes of data.
-To make this data usesable researchers often need to perform search operations:
+To make this data usable, researchers often need to perform search operations:
 \begin{itemize}
-\item For bioinvestigative resarch: does this genomic sequence already contains known genes? Does it contain a known mutation? Is it a known pathogen?
-\item For evolutionary biology: is this genomic sequence a known evolutionary lineage? What is the genetic distance between this sequence and a known sequence?
-\item For legal research: is this DNA sample from known individual? Does it represent known kinship to someone else?
+\item For bioinvestigative research: Does this genomic sequence already contain known genes? Does it contain a known mutation? Is it a known pathogen?
+\item For evolutionary biology: Is this genomic sequence a known evolutionary lineage? What is the genetic distance between this sequence and a known sequence?
+\item For legal research: Is this DNA sample from a known individual? Does it represent a known genetic relationship to someone else?
 \end{itemize}
 This search operation is using an operation called "sequence alignment" which is the core concept of this thesis.
 
 \subsection{DNA, ribonucleic acid (RNA), and protein alphabets}
 
-DNA consists of nucleotides with 4 types of bases: adenine (A), cytosine (C), guanine (G) and thymine (T). Their symbols form an alphabet that I will operate on:
+DNA consists of nucleotides with 4 types of bases: adenine (A), cytosine (C), guanine (G) and thymine (T). Their symbols form an alphabet that I will operate on throughout this work:
 \[
   \Sigma_{\mathrm{DNA4}} =
   \{\mathtt{A},\mathtt{C},\mathtt{G},\mathtt{T}\}.
@@ -37,11 +28,11 @@ DNA consists of nucleotides with 4 types of bases: adenine (A), cytosine (C), gu
 
 Four symbols are sufficient for a DNA string with no unknown positions, but in practice sequencing may leave some nucleotides unresolved (for example, due to noise). The symbol \(\mathtt{N}\) represents an unknown nucleotide at a specific position.
 
-RNA uses the same alphabet as DNA except that \(\mathtt{T}\) is replaced by \(\mathtt{U}\). Many RNA molecules are transcribed from DNA.~\cite{crick_central_dogma_1970}
+RNA uses the same alphabet as DNA except that \(\mathtt{T}\) is replaced by \(\mathtt{U}\)\supercite{crick_central_dogma_1970}.
 
-A protein sequence is a sequence that uses 20 common amino-acid symbols. Its alphabet is larger, but we can construct a possible DNA coding sequence for it. This sequence is generally not unique because several codons can encode the same amino acid.
+A protein sequence is a sequence that uses 20 common amino-acid symbols. Its alphabet is larger, but we can construct a possible DNA coding sequence for it.
 
-In BioseqDB I will primarily focus on DNA4 and DNA5 support. Other alphabets for proteins or RNA are currently not supported.
+In BioseqDB I will primarily focus on DNA4 and DNA5 support. Other alphabets for proteins or RNA are currently supported experimentally on separate feature branches in the repository.
 
 \begin{table}[H]
   \centering
@@ -63,16 +54,19 @@ In BioseqDB I will primarily focus on DNA4 and DNA5 support. Other alphabets for
     Twenty amino-acid symbols, each encoded by a triplet of DNA bases \\
     \bottomrule
   \end{tabular}
-  \caption{Biological alphabets}
+  \caption{Biological alphabets.}
   \label{tab:biological-alphabets}
 \end{table}
 
-\section{Alignment operation}
+In this work I will also mention file formats that commonly are used for processing sequences - FASTA, FASTQ, SAM, BAM. They aren't described here as understanding the exact file encodings isn't essential to understanding the thesis, but an optional more in-detail introduction is available on the project website\supercite{selfref_project_biology}.
 
-Due to nature of biological sequences, search must be able to match fragments that are non-exact, thus alignment operation is similar to popular fuzzy-search operations on normal text.
-The alignment can be viewed as a processes that optimises gaps (insertions and deletions) in a way to optimise similarity metric. High similarity score between parts of sequences can indicate that they share same evolutionary origin or have a common purpose. By comparing newly found sequences to already researched ones, we can deduce lots of relevant biological data. \cite{zpp_bio}
+ 
+\section{Alignment example}
 
-We will consider finite nonemptystrings over the DNA4 alphabet. A gap is a symbol indicated by \texttt{-}. An alignment is a process of adding gaps to the sequences so that they are of the same length and at the same time, there is no index where a gap occurs in both sequences.
+Due to the nature of biological sequences, search must be able to match fragments that are non-exact. Thus, the alignment operation is similar to popular fuzzy-search operations on normal text.
+The alignment can be viewed as a process that optimises gaps (insertions and deletions) in a way to maximize a similarity metric. A high similarity score between parts of sequences can indicate that they share the same evolutionary origin or have a common purpose. By comparing newly found sequences to already researched ones, we can deduce lots of relevant biological data.\supercite{zpp_bio}
+
+We will consider finite and non-empty strings over the DNA4 alphabet and mark gaps with a symbol indicated by \texttt{-}. An alignment then is a process of adding gaps to the sequences so that they are of the same length and at the same time, there is no index where a gap occurs in both sequences.
 
 %TODO: Change those two sequences and replace this verbatim with nice looking tikz diagram similar to figure in 05_minimizers "Sliding minima from blockwise prefixes and suffixes. Blocks have the same width as the minimizer window ..." I want there to have nucleotide in coloured boxes (one color per A,C,T and G), "-" for delection without box. The sequences should be visually aligned and there should be cigar below with square-angled lines pointing to boxes/gaps describing each part - for example 2I should point to a gap of size 2
 As an example, let us present an alignment of $GATCAGATA$ and $CATTCAATCA$.
@@ -138,80 +132,510 @@ One of the possible alignments is:
     \node[cigar \kind] at ({7.58+.59*\i},2.92) {\op};
   \node[anchor=north west,align=left,text width=4.55cm,
         font=\sffamily\scriptsize] at (7.35,2.48) {%
-    \textbf{M}: both alignments consume a base (match or mismatch).\\[2pt]
-    \textbf{I}: the query consumes a base opposite a target gap.\\[2pt]
-    \textbf{D}: the target consumes a base opposite a query gap.};
+    \textbf{M}: both alignments provide a base (nucleotide), so it's either a match or a mismatch\\[2pt]
+    \textbf{I}: the target has a nucleotide, where the query has a gap (nucleotide was inserted)\\[2pt]
+    \textbf{D}: the target has a gap, where the query has a nucleotide (nucleotide was deleted)};
 \end{tikzpicture}
-\caption{Alignment of the target sequence \texttt{GATCAGATA} and query
-sequence \texttt{CATTCAATCA}. Orthogonal connectors map each ungapped
-sequence position to its aligned column; gaps are intentionally unboxed.}
+\caption{Alignment of the target sequence \texttt{GATCAGATA} and the query
+sequence \texttt{CATTCAATCA}.}
 \label{fig:biology-alignment-example}
 \end{figure}
 
 \noindent There are 4 cases that can occur during alignments:
 \begin{enumerate}
-\item Insertion - a gap has been added to the first sequence
-\item Deletion - a gap has been added to the second sequence
-\item Mismatch - letters at a given index are different
-\item Match - letters at a given index are the same
+\item Insertion - a gap has been added to the first sequence.
+\item Deletion - a gap has been added to the second sequence.
+\item Mismatch - letters at a given index are different.
+\item Match - letters at a given index are the same.
 \end{enumerate}
 
 
-\section{Technical considerations}
+% \section{Technical considerations}
 
-A typical workflow for sequence analysis includes $3$ data formats - FASTA, FASTQ, and SAM/BAM. Reference genome, stored in FASTA, is aligned with millions of reads in the FASTQ file and the result of alignment is saved as SAM/BAM file. The reason for the reference genome being in FASTA and reads in FASTQ is that we assume that the reference genome is correct, but reads produced by sequencers can contain various errors. Moreover, we're more likely to score alignments with high-quality bases higher than the ones with low-quality.
+% Typical processing pipeline involves operations on various file formats, which I do not describe here: FASTA, FASTQ, SAM, BAM. They are separately on project website~\cite{selfref_project_biology}
 
-\subsection{FASTA}
+% A typical workflow for sequence analysis includes $3$ data formats - FASTA, FASTQ, and SAM/BAM. Reference genome (stored in FASTA/FASTQ file) is aligned with millions of reads in the FASTA/FASTQ file and the result of alignment is saved as SAM/BAM file.
 
-FASTA is a text-based file format for storing nucleotide sequences. It is one of the most widely used formats in bioinformatics. The current standard specification is given by NCBI. Below is a description of the usually encountered version. \\
+% \subsection{FASTA}
 
-\noindent It consists of a series of entries separated by a new line. Each entry starts with a single-line header. The header starts with \texttt{>} and contains various metadata about the following sequence, like the description of the sequence, library accession number, and submission date. After the header comes the sequence itself represented with standard IUB/IUPAC acid codes, split into lines of length usually not exceeding $80$ characters. Aside from A, C, T, G commonly encountered is code N, which means any of A/C/T/G. Lowercase letters are treated the same as uppercase. The usual extension is .fasta and .fa. An example FASTA file:
+% FASTA is a text-based file format for storing nucleotide sequences. It is one of the most widely used formats in bioinformatics. The current standard specification is given by NCBI. Below is a description of the usually encountered version. \\
 
-%TODO: This verbatim with nice tikz diagram where on the left side we have text with line for "indentifier", "sequence" and on the left side we got text with lines to "HG_9357/2022" and "2022-03-01" with text "There's no standard for header, but usually metadata is separated by "|" or "/" characters"
-\begin{FastxFile}[fasta]
-(*@\FastxHeaderLine{>PartOfHumanGenome|HG_9357/2022|2022-03-01}@*)
-ACTTTGAGCTAGCATCGATTGGATCAGATGCAT
-ACTCATCGGCAGTCGCATCAGCTTGGACTACGT
-(*@\FastxHeaderLine{>PartOfMouseGenome|MG_5417/2019|2019-08-14}@*)
-ACTATAGGAGCAGANNNNNNNNCTAGAGACATC
-TCTGCGTNTNTTCCGGACGTACGTAGCATAGTC
-\end{FastxFile}
+% \noindent It consists of a series of entries separated by a new line. Each entry starts with a header occupying a single line, starting with \texttt{>} and containing various metadata about the following sequence, like the description of the sequence, library accession number, and submission date.
+% After the header comes the sequence itself represented with standard IUB/IUPAC acid codes, split into lines of length usually not exceeding $80$ characters.
+% Aside from A, C, T, G commonly encountered is code N, which means any of A/C/T/G. Lowercase letters are treated the same as uppercase.
 
-\noindent The advantages of this format are simplicity and human readability. The downside is that it is not optimal in terms of size. To adhere to this issue, compression software is used, like gzip.
+% %TODO: This verbatim with nice tikz diagram where on the left side we have text with line for "indentifier", "sequence" and on the left side we got text with lines to "HG_9357/2022" and "2022-03-01" with text "There's no standard for header, but usually metadata is separated by "|" or "/" characters"
+% \begin{FastxFile}[fasta]
+% (*@\FastxHeaderLine{>PartOfHumanGenome|HG_9357/2022|2022-03-01}@*)
+% ACTTTGAGCTAGCATCGATTGGATCAGATGCAT
+% ACTCATCGGCAGTCGCATCAGCTTGGACTACGT
+% (*@\FastxHeaderLine{>PartOfMouseGenome|MG_5417/2019|2019-08-14}@*)
+% ACTATAGGAGCAGANNNNNNNNCTAGAGACATC
+% TCTGCGTNTNTTCCGGACGTACGTAGCATAGTC
+% \end{FastxFile}
+
+% \noindent The advantages of this format are simplicity and human readability. The downside is that it is not optimal in terms of size for automatic pipelines.
 
 
-\subsection{FASTQ}
+% \subsection{FASTQ}
 
-FASTQ is an extension of the FASTA format. It enhances FASTA by adding quality scores of sequences. It is a standard output format of sequencers. \\
+% FASTQ is an extension of the FASTA format, that adds quality scores of sequences. It's a standard output format of sequencing equipment in bio labs. \\
 
-\noindent Each entry consists of $4$ lines. The first line starts with \texttt{@} and contains metadata about the sequence. The second line contains the sequence itself. The third line starts with \texttt{+} and may contain some additional metadata. The fourth line contains quality scores, represented by ASCII characters with codes from $33$ to $126$, one character per nucleotide. The file extension used is .fq and .fastq. Again, gzip can be used to reduce file size. An example FASTQ file:
+% \noindent Each entry consists of $4$ lines: yhe first line starts with \texttt{@} and contains metadata about the sequence, the second line contains the sequence itself, the third line starts with \texttt{+} and may contain some additional metadata and
+% the fourth line contains quality scores, represented by ASCII characters with codes from $33$ to $126$. An example FASTQ file:
 
-%TODO: This verbatim with nice tikz diagram where on the left side we have text (simialr to FASTA example) with line for "indentifier", "sequence", "quality scores" and "+ sign and identifier"
-\begin{FastxFile}[fastq]
-(*@\FastxHeaderLine{@HumanGenomeSequencerRead}@*)
-ACTACTAGACGG
-(*@\FastxSeparatorLine{+Genome20200301}@*)
-(*@\FastxQualityLine{*!]^#[$*@*!(}@*)
-\end{FastxFile}
+% %TODO: This verbatim with nice tikz diagram where on the left side we have text (simialr to FASTA example) with line for "indentifier", "sequence", "quality scores" and "+ sign and identifier"
+% \begin{FastxFile}[fastq]
+% (*@\FastxHeaderLine{@HumanGenomeSequencerRead}@*)
+% ACTACTAGACGG
+% (*@\FastxSeparatorLine{+Genome20200301}@*)
+% (*@\FastxQualityLine{*!]^#[$*@*!(}@*)
+% \end{FastxFile}
 
-\noindent The quality score is usually a phread score, meaning $Q$ satisfies $Q = -10 \log_{10} p$, where $p$ is the probability of a corresponding nucleotide being incorrect. ASCII codes from $33$ to $126$ are mapped from $0$ to $93$.
+% \noindent The quality score is usually a phread score, meaning $Q$ satisfies $Q = -10 \log_{10} p$, where $p$ is the probability of a corresponding nucleotide being incorrect. ASCII codes from $33$ to $126$ are mapped from $0$ to $93$.
 
-\Needspace{34\baselineskip}
-\subsection{CIGAR}
+% \Needspace{34\baselineskip}
+% \subsection{CIGAR}
 
-CIGAR is an acronym for Concise Idiosyncratic Gapped Alignment Report and has been originally defined by the Exonerate alignment program. The CIGAR format is designed to contain the minimal information necessary for the reconstruction of an alignment. This format does not include nucleotides.
-\cite{cigar_nbis_explained}
+% CIGAR is an acronym for Concise Idiosyncratic Gapped Alignment Report and has been originally defined by the Exonerate alignment program. The CIGAR format is designed to contain the minimal information necessary for the reconstruction of an alignment. This format does not include nucleotides.
+% \cite{cigar_nbis_explained}
 
+% \begin{itemize}
+% \setlength{\topsep}{.35\baselineskip}
+% \setlength{\itemsep}{.12\baselineskip}
+% \setlength{\parsep}{0pt}
+% \item M - match or mismatch
+% \item D - deletion
+% \item I - insertion
+% \item S - soft clipping. Can occur only at the beginning or at the end of the alignment. Indicates that nucleotides are clipped from the alignment.
+% \item H - hard clipping. The same as soft clipping, except that the clipped part is not present in the SEQ field of the SAM file.
+% \item N - skipped region
+% \item = - match
+% \item X - mismatch
+% \end{itemize}
+
+% Alignment foundations, scalable search, and the limits that motivate BioSeqDB.
+
+\section{Formal alignment definition}
+\label{sec:alignment-model}
+
+Alignment can be done in different ways, where the core algorithms stay the same, but some of the output conditions vary: There are local alignments, global alignments or clipping which just use different stopping conditions to tell where the alignment should stop and
+I won't go into the details of their exact stop condition implementation.
+
+Formally: Let \(X=x_1\ldots x_n\) and \(Y=y_1\ldots y_m\) be the sequences we align. 
+An alignment is a sequence of columns
+\[
+  A=((a_1,b_1),\ldots,(a_L,b_L)),
+  \qquad
+  (a_r,b_r)\in(\Sigma\cup\{-\})^2\setminus\{(-,-)\},
+\]
+where first and second elements receive contents of \(X\) and \(Y\) after gaps are removed:
+\begin{enumerate}
+\item An element of shape \(a_r, -\) signifies an insertion in \(X\).
+\item An element of shape \(-, b_r\) signifies a deletion in \(Y\).
+\item An element of shape \(m_r, m_r\) signifies a match.
+\item An element of shape \(a_r, b_r\) where \(a_r \neq b_r\) signifies a substitution.
+\end{enumerate}
+
+This alignment is an optimized sequence correspondence under a scoring model.
+For substitution score \(s(a,b)\) and gap cost \(g(\ell)\), the score is
+\[
+  S(A)=\sum_{\text{symbol pairs }r}s(a_r,b_r)
+       -\sum_{\text{gap runs }u}g(|u|).
+\]
+The scoring model may be formulated in different ways, but one of the simplest and most common conventions is to use an affine gap cost model:
+\begin{equation}
+  g(\ell)=q+\ell e,
+  \qquad \ell\geq 1,
+  \label{eq:affine-gap-convention}
+\end{equation}
+where \(q\) is the opening cost and \(e\) is the extension cost.
+
+In this model, gap of size one costs \(q+e\). Some scientific literature mentioning \(q+(\ell-1)e\) use a different
+parameter convention.
+
+% While we try to minimize the total cost, in practice the 
+% \begin{enumerate}
+% \item Global alignment consumes both complete sequences
+% \cite{needleman_wunsch_1970}
+% \item Local alignment may restart at zero and selects
+% the best pair of substrings \cite{smith_waterman_1981}
+% \item Semi-global and overlap
+% goals consume selected ends while allowing specified prefix/postfix to remain
+% unaligned
+% \item Extension begins from a fixed anchor and chooses an endpoint under
+% a stopping rule
+% \item Clipping will just finish on the rightmost gap and keep postfix unaligned
+% \item Local-extension fixes the start but allows endpoint inside
+% \end{enumerate}
+
+% Figure~\ref{fig:alignment-boundary-modes} shows schematic
+% examples of these modes.
+
+% \colorlet{alignmentamber}{ThesisYellow}
+% \colorlet{alignmentcream}{ThesisYellow!16}
+% \colorlet{alignmentgray}{ThesisGray!9}
+% \colorlet{alignmentlight}{ThesisGray!5}
+
+% \begin{figure}[H]
+%   \centering
+%   \begin{tikzpicture}[
+%       x=1cm,
+%       y=1cm,
+%       >=Latex,
+%       font=\footnotesize,
+%       panel title/.style={font=\small,align=center},
+%       matrix border/.style={draw=black,line width=0.45pt},
+%       penalty edge/.style={draw=black,line width=1.35pt,line cap=round},
+%       path line/.style={draw=alignmentamber,line width=1.15pt,
+%                         line cap=round,line join=round},
+%       query bar/.style={draw=black,dashed,fill=alignmentcream,
+%                         line width=0.55pt}
+%     ]
+
+%     % Global
+%     \begin{scope}[shift={(0,3.55)}]
+%       \node[panel title] at (1.8,2.78) {Global};
+%       \draw[matrix border] (1.05,1.02) rectangle (2.55,2.52);
+%       \draw[path line] (1.05,2.52) -- (1.40,2.17) -- (1.78,2.17)
+%         -- (1.78,1.78) -- (2.14,1.42) -- (2.55,1.02);
+%       \fill[black] (1.05,2.52) circle[radius=1.7pt];
+%       \fill[black] (2.55,1.02) circle[radius=1.7pt];
+%       \draw[-{Latex[length=1.8mm]},line width=0.55pt]
+%         (0.32,0.28) -- (3.28,0.28);
+%       \fill[alignmentcream] (0.38,0.52) rectangle (3.18,0.78);
+%       \draw[line width=0.55pt] (0.38,0.78) -- (3.18,0.78);
+%       \draw[dashed,line width=0.55pt] (0.38,0.52) -- (3.18,0.52);
+%     \end{scope}
+
+%     % Ends-free
+%     \begin{scope}[shift={(3.8,3.55)}]
+%       \node[panel title] at (1.8,2.78) {Ends-free};
+%       \draw[matrix border] (0.30,1.15) rectangle (3.30,2.40);
+%       \draw[penalty edge] (0.30,1.90) -- (0.30,2.40) -- (1.50,2.40);
+%       \draw[penalty edge] (2.40,1.15) -- (3.30,1.15) -- (3.30,1.53);
+%       \draw[path line] (1.48,2.40) -- (1.75,2.14) -- (2.05,2.14)
+%         -- (2.05,1.86) -- (2.48,1.43) -- (2.86,1.15);
+%       \draw[-{Latex[length=1.8mm]},line width=0.55pt]
+%         (0.30,0.28) -- (3.30,0.28);
+%       \draw[query bar] (0.82,0.52) rectangle (2.78,0.78);
+%     \end{scope}
+
+%     % Semi-global
+%     \begin{scope}[shift={(7.6,3.55)}]
+%       \node[panel title] at (1.8,2.78) {Semi-global};
+%       \draw[matrix border] (0.30,1.15) rectangle (3.30,2.40);
+%       \draw[penalty edge] (0.30,2.40) -- (3.30,2.40);
+%       \draw[penalty edge] (0.30,1.15) -- (3.30,1.15);
+%       \draw[path line] (1.20,2.40) -- (1.52,2.10) -- (1.82,2.10)
+%         -- (1.82,1.82) -- (2.34,1.32) -- (3.02,1.15);
+%       \draw[-{Latex[length=1.8mm]},line width=0.55pt]
+%         (0.30,0.28) -- (3.30,0.28);
+%       \fill[alignmentcream] (1.18,0.52) rectangle (3.02,0.78);
+%       \draw[dashed,-{Latex[length=1.5mm]},line width=0.55pt]
+%         (1.18,0.52) -- (2.85,0.52)
+%         -- (3.08,0.34);
+%       \draw[-{Latex[length=1.7mm]},line width=0.55pt]
+%         (1.18,0.78) -- (3.08,0.78);
+%     \end{scope}
+
+%     % Local
+%     \begin{scope}[shift={(11.4,3.55)}]
+%       \node[panel title] at (1.8,2.78) {Local};
+%       \draw[matrix border,fill=alignmentgray]
+%         (1.05,1.02) rectangle (2.55,2.52);
+%       \draw[path line] (1.40,2.28) -- (1.62,2.06) -- (1.90,2.06)
+%         -- (1.90,1.78) -- (2.18,1.50);
+%       \fill[alignmentamber] (1.40,2.28) circle[radius=1.8pt];
+%       \fill[alignmentamber] (2.18,1.50) circle[radius=1.8pt];
+%       \draw[-{Latex[length=1.8mm]},line width=0.55pt]
+%         (0.30,0.28) -- (3.30,0.28);
+%       \draw[query bar] (1.03,0.52) rectangle (2.57,0.78);
+%       \draw[dashed,-{Latex[length=1.5mm]}]
+%         (1.03,0.64) -- (0.58,0.35);
+%       \draw[dashed,-{Latex[length=1.5mm]}]
+%         (2.57,0.64) -- (3.02,0.35);
+%     \end{scope}
+
+%     % Extension
+%     \begin{scope}
+%       \node[panel title] at (1.8,2.78) {Extension};
+%       \draw[matrix border] (0.30,1.15) rectangle (3.30,2.40);
+%       \draw[penalty edge] (0.30,1.15) -- (3.30,1.15) -- (3.30,2.40);
+%       \draw[path line] (0.30,2.40) -- (0.66,2.08) -- (1.02,2.08)
+%         -- (1.02,1.76) -- (2.10,1.15);
+%       \fill[black] (0.30,2.40) circle[radius=1.7pt];
+%       \draw[-{Latex[length=1.8mm]},line width=0.55pt]
+%         (0.30,0.28) -- (3.30,0.28);
+%       \fill[alignmentcream] (0.30,0.52) rectangle (2.05,0.78);
+%       \draw[-{Latex[length=1.7mm]},line width=0.55pt]
+%         (0.30,0.65) -- (2.15,0.65);
+%       \draw[dashed] (2.78,0.55) -- (3.04,0.34);
+%     \end{scope}
+
+%     % Overlap
+%     \begin{scope}[shift={(3.8,0)}]
+%       \node[panel title] at (1.8,2.78) {Overlap};
+%       \draw[matrix border] (0.30,1.15) rectangle (3.30,2.40);
+%       \draw[penalty edge] (0.30,2.40) -- (0.30,1.15) -- (3.30,1.15);
+%       \draw[path line] (0.30,2.02) -- (0.68,1.68) -- (1.05,1.68)
+%         -- (1.43,1.34) -- (2.25,1.15);
+%       \draw[-{Latex[length=1.8mm]},line width=0.55pt]
+%         (0.30,0.28) -- (3.30,0.28);
+%       \draw[query bar] (0.54,0.52) rectangle (2.38,0.78);
+%       \draw[dashed,-{Latex[length=1.5mm]}]
+%         (0.54,0.64) -- (0.17,0.35);
+%     \end{scope}
+
+%     % Clipping
+%     \begin{scope}[shift={(7.6,0)}]
+%       \node[panel title] at (1.8,2.78) {Clipping};
+%       \draw[fill=alignmentlight,draw=black,line width=1.35pt]
+%         (0.30,1.15) rectangle (3.30,2.40);
+%       \draw[path line] (0.30,2.40) -- (0.70,2.08) -- (1.14,2.08)
+%         -- (1.14,1.75) -- (2.68,1.58);
+%       \draw[path line,dashed] (2.68,1.58) -- (2.68,1.15);
+%       \fill[black] (0.30,2.40) circle[radius=1.7pt];
+%       \fill[black] (3.30,1.15) circle[radius=1.7pt];
+%       \fill[alignmentamber] (2.68,1.58) circle[radius=1.8pt];
+%       \draw[-{Latex[length=1.8mm]},line width=0.55pt]
+%         (0.30,0.28) -- (3.30,0.28);
+%       \draw[query bar] (0.80,0.52) rectangle (2.60,0.78);
+%       \draw[-{Latex[length=1.6mm]},line width=0.55pt]
+%         (2.60,0.65) -- (2.72,0.65) -- (2.92,0.38);
+%     \end{scope}
+
+%     % Local extension
+%     \begin{scope}[shift={(11.4,0)}]
+%       \node[panel title,font=\footnotesize] at (1.95,2.78) {Local-extension};
+%       \draw[matrix border,fill=alignmentlight]
+%         (1.05,1.02) rectangle (2.55,2.52);
+%       \draw[path line] (1.05,2.52) -- (1.36,2.20) -- (1.68,2.20)
+%         -- (1.68,1.88) -- (2.05,1.50);
+%       \fill[black] (1.05,2.52) circle[radius=1.7pt];
+%       \fill[alignmentamber] (2.05,1.50) circle[radius=1.8pt];
+%       \draw[-{Latex[length=1.8mm]},line width=0.55pt]
+%         (0.30,0.28) -- (3.30,0.28);
+%       \draw[query bar] (0.30,0.52) rectangle (2.05,0.78);
+%       \draw[dashed,-{Latex[length=1.5mm]}]
+%         (2.05,0.64) -- (2.62,0.35);
+%     \end{scope}
+
+%     \draw[path line] (0.35,-0.20) -- (0.75,-0.20);
+%     \node[anchor=west] at (0.84,-0.20) {alignment path};
+%     \fill[black] (3.70,-0.20) circle[radius=1.7pt];
+%     \node[anchor=west] at (3.82,-0.20) {fixed endpoint};
+%     \fill[alignmentamber] (6.75,-0.20) circle[radius=1.8pt];
+%     \node[anchor=west] at (6.88,-0.20) {selected free endpoint};
+%     \draw[penalty edge] (10.60,-0.20) -- (11.02,-0.20);
+%     \node[anchor=west] at (11.12,-0.20) {penalized border};
+%   \end{tikzpicture}
+%   \caption{Black dots
+%     mark fixed endpoints (for example for global alignment we always align entire sequence so endpoints are 0 and len(Y)-1), yellow dots mark selected free endpoints, and bold
+%     border segments mark penalized or anchored boundaries (usually the border is the length of sequence, but under certain conditions we might have limits on the alignment length and coordinates). In each lower
+%     diagram, the solid arrow is the reference and the yellow dashed track is
+%     the query. These panels showcase how different libraries/algorithms handle different goals across number of scientific research projects}
+%   \label{fig:alignment-boundary-modes}
+% \end{figure}
+
+% Various practical implementations also use special stopping criteria, which usualy can be upper bound on the $S(A)$ score.
+
+\section{Dynamic programming definition}
+\label{sec:exact-dp}
+
+%TODO: There are some random indentations, we should fix it everywhere in the document
+Let \(H_{i,j}\) be the best score after consuming \(i\) symbols of \(X\) and
+\(j\) symbols of \(Y\). For a simpler linear gap cost model \(d\), we can define the algorithm's state matrix as:
+\begin{equation}
+  H_{i,j}=\max\bigl\{
+    H_{i-1,j-1}+s(x_i,y_j),
+    H_{i-1,j}-d,
+    H_{i,j-1}-d
+  \bigr\}.
+  \label{eq:linear-gap-dp}
+\end{equation}
+This is the intuitive definition based on 3 possible options (replacement or two variants of gap).
+
+For affine scoring model we need to hold main state and one state for each gap orientation.
+Let \(I_{i,j}\) and \(D_{i,j}\) end in gaps in \(X\) and \(Y\), respectively,
+and let \(M_{i,j}\) end in a symbol pair. Under
+Equation~\ref{eq:affine-gap-convention}, one formulation is
+\begin{equation}
+\begin{aligned}
+  M_{i,j} &= H_{i-1,j-1}+s(x_i,y_j),\\
+  I_{i,j} &= \max\{H_{i,j-1}-q-e,\ I_{i,j-1}-e\},\\
+  D_{i,j} &= \max\{H_{i-1,j}-q-e,\ D_{i-1,j}-e\},\\
+  H_{i,j} &= \max\{M_{i,j},I_{i,j},D_{i,j}\}.
+\end{aligned}
+\label{eq:affine-dp}
+\end{equation}
+
+The dynamic programming algorithm's state matrix can be used to retrieve the edit path as CIGAR string.
+
+Affine model in some scenarios might not be enough as it doesn't distinguish between short and long gaps. The two-piece affine model can support such feature without complicating the scoring function too much:
+\begin{equation}
+  g_2(\ell)=\min(q_1+\ell e_1,\ q_2+\ell e_2)
+\label{eq:two-piece-affine-model}
+\end{equation}
+This model permits different cost slopes for short and long gaps. In BioseqDB I use single affine model for the fastest alignment modes (adaptive block), while KSW2 variants support dual affine model.
+
+For large datasets evaluating entire large \(O(nm)\) matrix can make significant practical difference:
 \begin{itemize}
-\setlength{\topsep}{.35\baselineskip}
-\setlength{\itemsep}{.12\baselineskip}
-\setlength{\parsep}{0pt}
-\item M - match or mismatch
-\item D - deletion
-\item I - insertion
-\item S - soft clipping. Can occur only at the beginning or at the end of the alignment. Indicates that nucleotides are clipped from the alignment.
-\item H - hard clipping. The same as soft clipping, except that the clipped part is not present in the SEQ field of the SAM file.
-\item N - skipped region. Used for representing introns (part of the gene that is non-coded) in the alignment.
-\item = - match
-\item X - mismatch
+    \item We can evaluate alignments only close to diagonal, where by diagonal I mean that the best results should usually be located in cells $H_{i,j}$ where $|i-j|<B$. Being close to diagonal means that there aren't many large gaps between matching fragments. Designing algorithms around diagonals can make us skip evaluation of many far cells that do not contribute to the result.
+    \item In case of features that do not require traceback (CIGAR construction requires traceback, but score or coordinates of the best match do not) we can just store relevant slice in memory and avoid allocating large memory region.
+    \item We can introduce X-drop stop condition: stop when score falls below best score seen so far by more than X.
+    \item We can introduce Z-drop stop condition: the same as X-drop, but if the distance from diagonal is too high then stop as well (this means that we stop when there are too many gaps cumulatively)
+\label{lst:xdrop-zdrop-strategies}
 \end{itemize}
+
+Smart evaluation strategy can combine all these approaches. KSW2 and Block aligner for example use all of them. Block aligner\supercite{block_aligner_paper} evaluates only the most promising rectangular region in the matrix while KSW2\supercite{suzuki_kasahara_2018} focuses on diagonal-centered evaluation.
+
+\section{Seed and extend}
+\label{sec:seed-chain-extend}
+
+Applying local dynamic programming between a query of length \(m\) and a
+reference of length \(N\) costs \(O(Nm)\). Most reference positions don't contribute to the result. Long-read mappers therefore organize search into
+three stages\supercite{minimap2_paper}.
+
+First step is to use divide and conquer approach and split sequence into representatives known as seeds:
+%TODO: This equalition is formatted in very ugly way, fix it
+\begin{equation}
+\begin{aligned}
+  \operatorname{Seed}(x_1,\ldots,x_n)
+    &= \bigl\{(s_1,i_1,j_1),\ldots,(s_k,i_k,j_k)\bigr\},\\
+    &\text{where }1\leq i_a,j_a\leq n
+      \quad\text{for all }a\in\{1,\ldots,k\}.
+\end{aligned}
+\label{eq:seeding-def}
+\end{equation}
+
+Seed $(s_a, i_a, j_a)$ is some representative of the sequence substring $x_a = x_{i_a}x_{i_a+1}...x_{j_a}$. This can be implemented in different ways. This definition is the most abstract one.
+If a seed occurs in both query and reference, then we can conclude that two represented substrings are very similar.
+Using some concrete seeding function we can obtain intersection for query and reference:
+\begin{equation}
+  S_{X\cap Y}=\left\{
+    (s,i_x,j_x,i_y,j_y)\;\middle|\;
+    \begin{aligned}
+      (s,i_x,j_x)&\in\operatorname{Seed}(X),\\
+      (s,i_y,j_y)&\in\operatorname{Seed}(Y)
+    \end{aligned}
+  \right\}.
+\label{eq:matching-seeds}
+\end{equation}
+
+%TODO: textbf doesn't work in most of the places, can we fix it?
+\begin{enumerate}
+  \item \textbf{Seeding:} Generate $Seed(X)$ and $Seed(Y)$ and obtain $S_{X \cap Y}$.
+  \item \textbf{Chaining:} As matching seeds will cover only parts of both sequences that match without errors, we still need to fill in the gaps between them. We connect seeds from $S_{X \cap Y}$ into chains using similar dynamic programming approach as in usual aligner. This gives us some approximate alignments.
+  \item \textbf{Extension:} Perform usual alignment algorithm on the approximate fragments to obtain final results.
+\end{enumerate}
+
+%TODO: Describe different flavours of seeding like minimizers, strobomers etc. I want here to have figure created from description "pic11 — Three seed constructions: minimizers, spaced seeds, strobemers" from DOCS/CURRENT/TECH_SPECS/0367_RECONSTRUCTION_REFERENCE_FOR_14_SEQUENCE_ALGORITHM_FIGURES_PIC1_PIC14.md docment
+
+\textbf{Minimizers} are one of many possible seeding model definitions. Given parameters $w$ and $k$, a window $W$ of length $l = w + k - 1$ contains
+$w$ consecutive $k$-mers. The minimizer of the window is the smallest $k$-mer (subsequence of length $k$) in the window.
+For random minimizers, $k$-mers are ordered by a pseudo-random order, usually given by
+comparing hashes of the $k$-mers. In case of ties, the leftmost smallest $k$-mer is chosen.\supercite{roberts_minimizers_2004}
+Overlapping windows often retain the same representative, which is emitted once.
+
+DNA is double-stranded and the majority of sequencing technologies
+do not distinguish these two strands. Genomic sequences thus need to satisfy additional constraint: sequence and its reverse complement (complementation is marked by a line above letter and indicates reversible operation of swapping: $A \leftrightarrow T, C \leftrightarrow G$) should be handled in the same way by the software (they should be indistinguishable)
+In our case this means that for minimizer of a window $W$ at position $p$ we need to have minimizer $\overline{W^{c}}$ at position $w-1-p = |W| - k - p$.\supercite{groot_koerkamp_simd_minimizers_2025}
+In most of the software due to simplicity truly canonical minimizers aren't used. This can be implemented as future feature, but in the current moment, instead I take minimum of hashes of $k$-mer and its reverse complement: $m^{\text{canonical}} = \min(m, \overline{m^{c}})$.
+
+\raggedbottom
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[
+      scale=0.82,
+      transform shape,
+      >=Latex,
+      node distance=0.62cm,
+      stage/.style={draw, rounded corners=2pt, minimum height=1.05cm,
+                    minimum width=2.65cm, align=center, fill=ThesisGray!8},
+      datum/.style={draw, rounded corners=8pt, minimum height=0.72cm,
+                    minimum width=1.55cm, align=center, fill=ThesisBlue!8},
+      note/.style={font=\footnotesize, align=center, text width=2.65cm}
+    ]
+    \node[datum] (query) {query};
+    \node[stage, right=of query] (sketch) {sketch\\representative \(k\)-mers};
+    \node[stage, right=of sketch] (lookup) {index lookup\\seed occurrences};
+    \node[datum, right=of lookup] (anchors) {anchors\\\((r,q,o,\ell)\)};
+    \node[stage, below=1.62cm of anchors] (chain)
+      {chaining DP};
+    \node[datum, left=of chain] (regions) {regions};
+    \node[stage, left=of regions] (extend) {base-level alignment};
+    \node[stage, left=of extend] (post) {postprocess};
+    \node[datum, left=of post] (result) {score, coordinates\\CIGAR};
+
+    \draw[->] (query) -- (sketch);
+    \draw[->] (sketch) -- (lookup);
+    \draw[->] (lookup) -- (anchors);
+    \draw[->] (anchors) -- (chain);
+    \draw[->] (chain) -- (regions);
+    \draw[->] (regions) -- (extend);
+    \draw[->] (extend) -- (post);
+    \draw[->] (post) -- (result);
+
+    \node[note, below=0.36cm of sketch] {reduces sequence to set of minimizers};
+    \node[note, below=0.36cm of chain]
+      {gets rid of random and\\inconsistent hits};
+    \node[note, below=0.36cm of extend]
+      {runs the usual DP alignment};
+  \end{tikzpicture}
+  \caption{This is a generalized overview of all steps of seed--chain--extend approach that is implemented both in minimap2 and in BioseqDB (although the specific implementation of each step differs and these processing stages are discussed in later chapters).}
+  \label{fig:seed-chain-extend}
+\end{figure}
+
+
+\section{Limitations of existing tools}
+\label{sec:limitations-existing-tools}
+
+Most of the current most popular tools implement variations of the seed and extend approach described in the previous section. However, the algorithm outlined here is heavily underspecified to be directly implemented as a computer program:
+\begin{itemize}
+  \item $S_{X \cap Y}$ can be implemented as intersection of two hash maps where $Seed(X)$ is realized as map from seed to its start/end: $S \rightarrow \mathbb{N}^2$ where seed itself is represented by it's hash $S = \mathbb{Z}$. This opens few important questions: what hashing strategy to choose? Which map implementation to choose?
+  \item As $Seed(X)$ can be computed before alignment starts we can store it in memory and persist it to disk to speed up processing in the future. Which binary format we want to choose?
+  \item Anchors as tuples will be implemented as some concrete binary structure and authors need to specify their representation (do we store them as AOS or SOA? What are widths of elements and their types?). Each decision will impact performance as there can be millions of anchors per long sequence and additional bytes sum up to MBs of additional memory to be processed (and slowdowns).
+  \item Finally, what is the most effective way to parallelize this computation (the most straightforward approach is to split input sequences $X$ and $Y$ into chunks).
+\end{itemize}
+
+Most of the current state of the art tools choose to:
+\begin{enumerate}
+  \item File-based operation, which usually builds pipelines by heavy usage of scripting languages.
+  \item Suboptimal or non-extensible internal data structures.
+  \item Optimise only selected parts of the algorithm like hash function properties or one specific stage.
+\end{enumerate}
+This leads to different consequences for the user.
+
+\subsection{File-based operation}
+
+Operating directly on the disk with simplistic wire format means that seed index is usually one large binary blob, not prepared for highly-concurrent access. The interface doesn't offer modern features like buffer pooling or lazy loading.
+Additionally, the format of indexes is largely undocumented by authors.
+Missing of lazy loading feature is the most hurting to the user, because if index is large it will be loaded entirely into memory and can overwhelm SWAP space.
+This degrades performance by several orders of magnitude and can be avoided by splitting sequences into smaller chunks. User doesn't know what is the exact relationship between sequence length and required memory space, so 
+this process takes time and involves guessing - index implementation sometimes offer complex parameters to adjust its partitioning (like in case of MMseqs2 user needs to guess the memory required for processing given input and computation will fail if the number is not big enough. User can adjust lengths of k-mers, filters, for which only relationship to memory is empirical), but entire responsibility is still shifted to the user and that leads to user frustration and recurring OOM
+issues or severely degraded performance.\supercite{mmseqs2_issue_338,mmseqs2_issue_517}
+Software not only treats indexes as files, but it operates on FASTA files directly. This means the user cannot easily sort/split/extract or filter records without using external tools.
+
+\subsection{Suboptimal or non-extensible internal data structures}
+
+Minimap2 uses 31 bits to encode anchor's position meaning that practically entire human genome (>3Gbps) cannot be aligned at once and require splitting via other tools before any operation is performed.
+LexiMap (not using seed and extend approach) limits maximum genome size to 268Mbp\supercite{lexicmap_faqs}.
+Additionally, software is implemented without proper abstractions - minimap2 code is non-easily extensible C code, while G3SA doesn't offer extension points for new types of indexes or sequences interfaces.
+
+\subsection{Selective optimisations}
+Optimisations are usually fixed for one single platform (AVX512 or SSE) and either get severe performance penalties (scalar fallbacks) or user cannot use them at all. SIMD support is quite popular even though it supports one or two selected platforms, but GPU support exists usually only for NVIDIA graphics cards.
+This leads to a difficult situation for the user as they need to choose between several versions of the same tool (\supercite{mm2_fast_paper},\supercite{mm2_gpu_paper}), while better, more modern software like G3SA exists purely on NVIDIA hardware\supercite{g3sa_paper}
+Modern hardware like MacBook Pro M3 with arm64 architecture won't be able to utilise any integrated GPU acceleration. While minimap2 offers compatibility layer to port SSE code to NEON, it does not vectorize all operations and code ported from SSE doesn't account for lane widths and instruction level parallelism available in M2-M4 chips.\supercite{simd_opt_website_jake}
+
+I wanted to address these limitations by implementing BioseqDB, Postgres extension that will provide the following features:
+\begin{itemize}
+  \item Tight integration with Postgres meaning that user can operate on sequences (loaded FASTA files) directly using SQL rather than resorting to external toolkits.
+  \item Support for indexes and storage structures designed with parallelism and lazy-loading from the start, meaning that software can be run on very RAM-constrained device and still perform well. At the same time design will incorporate assumption about arbitrarily large sequences, so the user will be able to operate on >3Gbps records without any additional steps.
+  \item Provide layer of abstractions written using latest C++26 standard, so the algorithms can be reused in separate software or extended to different types of new sequences and indexes.
+  \item Provide optimised kernels for SIMD and GPU architectures written using architecture-agnostic, but performant code.
+\end{itemize}
+
+Tight integration with Postgres also means that as a side effect, we can utilise some benefits of persistent state: deferring expensive operations, keeping large indexing structures in memory in case use reruns query and more effective memory-disk caching schemes.
+
+

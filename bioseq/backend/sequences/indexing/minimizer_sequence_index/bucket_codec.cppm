@@ -190,12 +190,12 @@ struct direct_minimizer_bucket_directory {
     /// Version of the saved directory layout.
     static constexpr std::uint32_t k_direct_minimizer_bucket_layout_revision = 2u;
     /// Flag indicating that Vulkan generated the buckets.
-    static constexpr std::uint32_t k_gpu_built = 1u << 0u;
     /// Directory format identifier.
     std::uint32_t magic = k_direct_minimizer_bucket_magic;
     /// Saved  directory layout version.
     std::uint32_t layout_revision = k_direct_minimizer_bucket_layout_revision;
     /// Flags describing how the buckets were generated.
+    /// Reserved; ordinary directories contain only the exact source-alphabet profile.
     std::uint32_t flags = 0;
     /// Reserved field written as zero in version 2.
     std::uint32_t reserved = 0;
@@ -249,7 +249,8 @@ struct direct_minimizer_bucket_directory_view {
         hdr = reinterpret_cast<const direct_minimizer_bucket_directory*>(owned.data());
         if (hdr->magic != direct_minimizer_bucket_directory::k_direct_minimizer_bucket_magic ||
             hdr->layout_revision !=
-                direct_minimizer_bucket_directory::k_direct_minimizer_bucket_layout_revision) {
+                direct_minimizer_bucket_directory::k_direct_minimizer_bucket_layout_revision ||
+            hdr->flags != 0u) {
             index_corruption_panic("directory: magic/layout revision");
         }
         n = static_cast<std::size_t>(hdr->num_buckets);
@@ -283,11 +284,7 @@ struct direct_minimizer_bucket_directory_view {
         }
         return nullptr;
     }
-    /** Return whether the saved directory marks its buckets as Vulkan-generated. */
-    [[nodiscard]] bool is_gpu_built() const noexcept {
-        return hdr != nullptr
-            && (hdr->flags & direct_minimizer_bucket_directory::k_gpu_built) != 0u;
-    }
+
 };
 
 namespace detail {
@@ -299,32 +296,39 @@ constexpr std::size_t k_encoded_header_bytes = minimizer_hashmap_fragment_index:
 constexpr std::size_t k_encoded_bucket_bytes = minimizer_hashmap_fragment_index::k_encoded_bucket_bytes;     // Bytes per hash record
 
 /**
- * Write the header, hash records and encoded positions into one bucket image.
- * The caller supplies a buffer large enough for all three parts.
+ * Write a bucket header and its hash records, returning the position destination.
+ * The caller supplies enough storage for the prefix and position_count positions.
  * @param out Destination buffer.
  * @param target_len_val Target length stored in the header.
- * @param bkts Hash records with offsets into poss.
- * @param poss Encoded positions.
+ * @param bkts Hash records with offsets into the following position array.
+ * @param position_count Number of positions the caller will write after the prefix.
  */
-inline void serialize_direct_minimizer_bucket_image(char* out,
-                                                    sequence_size_t target_len_val,
-                                                    std::span<const encoded_bucket_record> bkts,
-                                                    std::span<const std::uint64_t> poss) {
+[[nodiscard]] inline char* serialize_direct_minimizer_bucket_prefix(
+    char* out, sequence_size_t target_len_val,
+    std::span<const encoded_bucket_record> bkts, std::uint64_t position_count) {
     const encoded_bucket_header header{minimizer_hashmap_fragment_index::k_encoded_magic,
                                        minimizer_hashmap_fragment_index::k_encoded_layout_revision,
                                        static_cast<std::uint64_t>(target_len_val),
                                        static_cast<std::uint32_t>(bkts.size()),
                                        0u,
-                                       static_cast<std::uint64_t>(poss.size())};
+                                       position_count};
     std::memcpy(out, &header, k_encoded_header_bytes);
     if (!bkts.empty()) {
         std::memcpy(
             out + k_encoded_header_bytes, bkts.data(), k_encoded_bucket_bytes * bkts.size());
     }
+    return out + k_encoded_header_bytes + k_encoded_bucket_bytes * bkts.size();
+}
+
+/** Write a complete bucket image into caller-owned storage from contiguous positions. */
+inline void serialize_direct_minimizer_bucket_image(char* out,
+                                                    sequence_size_t target_len_val,
+                                                    std::span<const encoded_bucket_record> bkts,
+                                                    std::span<const std::uint64_t> poss) {
+    char* position_destination = serialize_direct_minimizer_bucket_prefix(
+        out, target_len_val, bkts, static_cast<std::uint64_t>(poss.size()));
     if (!poss.empty()) {
-        std::memcpy(out + k_encoded_header_bytes + k_encoded_bucket_bytes * bkts.size(),
-                    poss.data(),
-                    sizeof(std::uint64_t) * poss.size());
+        std::memcpy(position_destination, poss.data(), sizeof(std::uint64_t) * poss.size());
     }
 }
 

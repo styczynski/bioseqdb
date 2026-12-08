@@ -1,9 +1,19 @@
+# Production Bioseq loads the companion during _PG_init and owns a database
+# extension dependency; CREATE EXTENSION bioseq CASCADE installs both catalogs.
+set(_bioseq_extension_requires)
+if(NOT BIOSEQ_TEST_INDEXES)
+  if(NOT TARGET postgresql_bioseq_cache)
+    message(FATAL_ERROR "Production Bioseq requires BIOSEQ_BUILD_CACHE=ON")
+  endif()
+  set(_bioseq_extension_requires bioseq_cache)
+endif()
 bioseq_add_postgresql_extension(
   postgresql_bioseq
   TYPE POSTGRES_EXTENSION
   CXX 26
   RELOCATABLE
   NAME bioseq
+  REQUIRES ${_bioseq_extension_requires}
   COMMENT "BioSeqDB PG Extension"
   VERSION ${INSTALL_VERSION}
   COMPONENT ${PROJECT_NAME}
@@ -18,6 +28,7 @@ bioseq_add_postgresql_extension(
     safestring_static
     fmt
     ZLIB::ZLIB
+    ${BIOSEQ_LIBDEFLATE_TARGET}
     reflectcpp::reflectcpp
     libassert::assert
     foonathan_memory
@@ -160,6 +171,22 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|AppleClang")
       set_property(SOURCE "${_bioseq_highway_source}" APPEND PROPERTY COMPILE_OPTIONS "${_bioseq_highway_target_options}")
     endif()
   endforeach()
+  # This instantiation owner can create enormous LLVM inline-location graphs.
+  # Keep optimization and ordinary line tables, but use call-site locations for
+  # its inlined bodies. Other owners retain full inline-stack debug locations.
+  # Append after ordinary-source language and target ISA options are installed.
+  # Inspection is selected by retained per-TU artifacts, independently of the
+  # build configuration used to choose optimized dependency libraries.
+  if(CMAKE_CXX_FLAGS MATCHES "(^|[ \t])-save-temps=obj([ \t]|$)")
+    foreach(_bioseq_highway_source IN LISTS
+        BIOSEQ_HIGHWAY_GENERATED_TARGET_ORDINARY_IMPLEMENTATIONS)
+      if(_bioseq_highway_source MATCHES
+          "/instances/minimizer_two_stack_nthash\\.cppm$")
+        set_property(SOURCE "${_bioseq_highway_source}" APPEND PROPERTY
+          COMPILE_OPTIONS "-gno-inline-line-tables")
+      endif()
+    endforeach()
+  endif()
 endif()
 unset(_bioseq_hwy_sse2)
 unset(_bioseq_hwy_ssse3)
@@ -175,19 +202,15 @@ unset(_bioseq_highway_target)
 unset(_bioseq_highway_target_options)
 unset(_bioseq_highway_target_specific_sources)
 
+# Only the scheduler partition has PostgreSQL ownership. Neutral generated
+# kernels and inventory are shared with standalone IO through one static owner.
 target_sources(postgresql_bioseq
-  PRIVATE
-    ${BIOSEQ_HIGHWAY_GENERATED_PRODUCTION_ORDINARY_IMPLEMENTATIONS}
-    "${BIOSEQ_HIGHWAY_GENERATED_DISPATCH_INVENTORY}"
-  PRIVATE FILE_SET bioseq_highway_generated_primaries
+  PRIVATE FILE_SET bioseq_highway_generated_registry
     TYPE CXX_MODULES
     BASE_DIRS "${BIOSEQ_HIGHWAY_GENERATED_ROOT}"
-    FILES
-      ${BIOSEQ_HIGHWAY_GENERATED_PRODUCTION_PRIMARY_MODULES}
-      ${BIOSEQ_HIGHWAY_GENERATED_PRODUCTION_PARTITIONS}
-      "${BIOSEQ_HIGHWAY_GENERATED_DISPATCH_REGISTRY}")
+    FILES "${BIOSEQ_HIGHWAY_GENERATED_DISPATCH_REGISTRY}")
 target_link_libraries(postgresql_bioseq PRIVATE
-  bioseq_highway_fixed_target)
+  bioseq_highway_runtime)
 target_link_libraries(bioseq_modules_nopg PRIVATE
   bioseq_highway_target_policy)
 add_dependencies(postgresql_bioseq bioseq_highway_target_modules)
@@ -309,6 +332,8 @@ if(BIOSEQ_TEST_INDEXES)
   target_compile_definitions(bioseq_modules_nopg PRIVATE BIOSEQ_TEST_INDEXES=1)
   target_compile_definitions(
     bioseq_highway_fixed_target PRIVATE BIOSEQ_TEST_INDEXES=1)
+  target_compile_definitions(
+    bioseq_highway_runtime PRIVATE BIOSEQ_TEST_INDEXES=1)
   target_compile_definitions(bioseq_testing_support PRIVATE BIOSEQ_TEST_INDEXES=1)
   target_compile_definitions(
     bioseq_integration_test_support PRIVATE BIOSEQ_TEST_INDEXES=1)
@@ -339,6 +364,8 @@ if(BIOSEQ_BENCHMARK_E2E_INTERVALS)
     BIOSEQ_BENCHMARK_E2E_INTERVALS=1)
   target_compile_definitions(bioseq_highway_fixed_target PRIVATE
     BIOSEQ_BENCHMARK_E2E_INTERVALS=1)
+  target_compile_definitions(bioseq_highway_runtime PRIVATE
+    BIOSEQ_BENCHMARK_E2E_INTERVALS=1)
 endif()
 
 if(TARGET bioseq_integration_tests)
@@ -346,3 +373,8 @@ if(TARGET bioseq_integration_tests)
     bioseq_integration_tests
     postgresql_bioseq)
 endif()
+
+if(NOT BIOSEQ_TEST_INDEXES)
+  add_dependencies(postgresql_bioseq postgresql_bioseq_cache)
+endif()
+unset(_bioseq_extension_requires)

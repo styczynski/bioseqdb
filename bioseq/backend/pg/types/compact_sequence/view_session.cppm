@@ -4,28 +4,16 @@
  */
 module;
 
-#include <algorithm>
-#include <array>
-#include <cstddef>
-#include <cstdint>
-#include <cstring>
-#include <exception>
-#include <limits>
-#include <memory>
-#include <new>
-#include <optional>
-#include <ranges>
-#include <span>
-#include <stdexcept>
-#include <type_traits>
-#include <utility>
-
 #include <bioseq/pg_compat.h>
 extern "C" {
+#include "nodes/memnodes.h"
 #include "utils/expandeddatum.h"
+#include "utils/memutils.h"
 }
 
 export module bioseq.postgres.types.compact_sequence:view_session;
+
+import std;
 
 import bioseq.postgres.support;
 
@@ -34,6 +22,10 @@ import :source_abi;
 import :tree_types;
 import :tree_ops;
 import bioseq.common.checked_arithmetic;
+import bioseq.sequences.cigar_alphabet;
+import bioseq.sequences;
+import bioseq.sequences.quality_summary;
+import bioseq.parallelism.memory_admission;
 import bioseq.storage.layout;
 import bioseq.storage.coordinates;
 import bioseq.storage.lazy_sequence;
@@ -166,8 +158,23 @@ namespace {
 /** Check that a packed sequence's padding and byte size  match its declared length and type. */
 inline void validate_bound_flat(bioseq::pg_types::seq const& value)
 {
+    if (pgseq_is_cigar_alphabet(value.alphabet_code)) {
+        if (value.encoding != bioseq::sequence_encoding::cigar_rle
+            || value.padding_letters != 0u
+            || value.storage_unit_byte_width != sizeof(bioseq::cigar_run)) {
+            invalid_flat_sequence("invalid CIGAR codec metadata");
+        }
+        const auto payload = std::span<const std::byte>{
+            reinterpret_cast<const std::byte*>(value.data),
+            bioseq::postgres::support::varlena_4byte_size(&value)
+                - bioseq::pg_types::seq::header_bytes()};
+        const auto valid = bioseq::validate_cigar_payload<bioseq::cigar_symbol>(
+            payload, value.bp_size, value.space);
+        if (!valid) invalid_flat_sequence("invalid canonical CIGAR payload");
+        return;
+    }
     bool valid = false;
-    bioseq::pg_types::seq::dispatch_instance(
+    pgseq_dispatch_rank_packed_instance(
         static_cast<std::uint8_t>(value.alphabet_code),
         static_cast<std::uint8_t>(value.storage_unit_byte_width),
         [&valid, &value]<class p_instance>() {
@@ -193,6 +200,20 @@ inline void validate_bound_flat(bioseq::pg_types::seq const& value)
     if (!valid) {
         invalid_flat_sequence("bound header, padding, or payload size mismatch");
     }
+}
+
+/** Validate codec metadata before a source locator can acquire an owner. */
+[[nodiscard]] inline bool valid_locator_codec_metadata(
+    bioseq::pg_types::seq const& header, std::uint8_t physical_width) noexcept
+{
+    if (pgseq_is_cigar_alphabet(header.alphabet_code)) {
+        return header.encoding == bioseq::sequence_encoding::cigar_rle
+            && physical_width == sizeof(bioseq::cigar_run)
+            && header.padding_letters == 0u
+            && bioseq::valid_cigar_space(header.space);
+    }
+    return header.encoding == bioseq::sequence_encoding::rank_packed
+        && header.space == bioseq::cigar_space::compatibility;
 }
 
 } // namespace
@@ -240,7 +261,13 @@ classify_and_describe_sequence(Datum detoasted_or_expanded)
                 static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())
             || (expanded->alphabet_bound
                 && !is_supported_alphabet_code(
-                    expanded->type_params.alphabet_code))) {
+                    expanded->type_params.alphabet_code))
+            || (expanded->alphabet_bound
+                && pgseq_is_cigar_alphabet(expanded->type_params.alphabet_code)
+                && (expanded->type_params.encoding != bioseq::sequence_encoding::cigar_rle
+                    || expanded->type_params.storage_unit_byte_width != sizeof(bioseq::cigar_run)
+                    || !bioseq::valid_cigar_space(expanded->type_params.space)
+                    || expanded->bp_length > (std::numeric_limits<std::uint32_t>::max)()))) {
             ereport(ERROR,
                     (errcode(ERRCODE_DATA_CORRUPTED),
                      errmsg("invalid expanded bioseq.seq metadata")));
@@ -255,6 +282,8 @@ classify_and_describe_sequence(Datum detoasted_or_expanded)
                 expanded->type_params.storage_unit_byte_width,
             .alphabet_bound = expanded->alphabet_bound,
             .bp_length = expanded->bp_length,
+            .encoding = expanded->type_params.encoding,
+            .space = expanded->type_params.space,
         };
     }
 
@@ -274,6 +303,8 @@ classify_and_describe_sequence(Datum detoasted_or_expanded)
                     flat->storage_unit_byte_width),
                 .alphabet_bound = true,
                 .bp_length = flat->bp_size,
+                .encoding = flat->encoding,
+                .space = flat->space,
             };
         case pg_sequence_flat_kind::unbound: {
             if (flat->padding_letters != 0u
@@ -316,8 +347,16 @@ classify_and_describe_sequence(Datum detoasted_or_expanded)
                 || !is_supported_alphabet_code(
                     static_cast<std::uint8_t>(flat->alphabet_code))
                 || !pgseq_supported_storage_unit_byte_widths::
-                    contains_runtime(width)) {
-                invalid_flat_sequence("locator payload/header is outside the live v3 domain");
+                    contains_runtime(width)
+                || !valid_locator_codec_metadata(*flat, width)
+                || flat->bp_size != locator->logical_length
+                || (pgseq_is_cigar_alphabet(flat->alphabet_code)
+                    ? (locator->logical_length > (std::numeric_limits<std::uint32_t>::max)()
+                        || (locator->logical_length == 0u
+                            ? locator->encoded_payload_bytes != 0u
+                            : locator->encoded_payload_bytes < sizeof(bioseq::cigar_payload_header)))
+                    : locator->encoded_payload_bytes != 0u)) {
+                invalid_flat_sequence("locator payload/header is outside the live codec domain");
             }
             return {
                 .kind = pg_sequence_datum_kind::locator,
@@ -326,6 +365,8 @@ classify_and_describe_sequence(Datum detoasted_or_expanded)
                 .storage_unit_byte_width = width,
                 .alphabet_bound = true,
                 .bp_length = locator->logical_length,
+                .encoding = flat->encoding,
+                .space = flat->space,
             };
         }
         case pg_sequence_flat_kind::invalid:
@@ -362,7 +403,15 @@ classify_and_describe_sequence_header(Datum input)
     switch (kind) {
         case pg_sequence_flat_kind::bound: {
             bool metadata_ok = false;
-            bioseq::pg_types::seq::dispatch_instance(
+            if (pgseq_is_cigar_alphabet(header->alphabet_code)) {
+                metadata_ok = header->encoding == bioseq::sequence_encoding::cigar_rle
+                    && header->padding_letters == 0u
+                    && header->storage_unit_byte_width == sizeof(bioseq::cigar_run)
+                    && bioseq::valid_cigar_space(header->space)
+                    && raw_size >= bioseq::pg_types::seq::header_bytes()
+                        + sizeof(bioseq::cigar_payload_header)
+                    && raw_size % alignof(std::uint64_t) == 0u;
+            } else pgseq_dispatch_rank_packed_instance(
                 static_cast<std::uint8_t>(header->alphabet_code),
                 static_cast<std::uint8_t>(header->storage_unit_byte_width),
                 [header, raw_size, &metadata_ok]<class p_instance>() {
@@ -397,6 +446,8 @@ classify_and_describe_sequence_header(Datum input)
                     header->storage_unit_byte_width),
                 .alphabet_bound = true,
                 .bp_length = header->bp_size,
+                .encoding = header->encoding,
+                .space = header->space,
             };
             break;
         }
@@ -429,7 +480,8 @@ classify_and_describe_sequence_header(Datum input)
                 || !is_supported_alphabet_code(
                     static_cast<std::uint8_t>(header->alphabet_code))
                 || !pgseq_supported_storage_unit_byte_widths::
-                    contains_runtime(physical_width)) {
+                    contains_runtime(physical_width)
+                || !valid_locator_codec_metadata(*header, physical_width)) {
                 if (free_header) {
                     pfree(header);
                 }
@@ -442,6 +494,8 @@ classify_and_describe_sequence_header(Datum input)
                 .storage_unit_byte_width = physical_width,
                 .alphabet_bound = true,
                 .bp_length = header->bp_size,
+                .encoding = header->encoding,
+                .space = header->space,
             };
             break;
         }
@@ -457,6 +511,223 @@ classify_and_describe_sequence_header(Datum input)
     return descriptor;
 }
 
+/** Bounded byte adapter for a literal or immutable source CIGAR payload. */
+export struct pg_cigar_payload_reader {
+    pg_sequence_read_session* session{};
+    literal_piece const* literal{};
+    source_piece const* source{};
+
+    /** Copy encoded bytes without expanding logical operation positions. */
+    [[nodiscard]] std::expected<void, bioseq::cigar_error> read_bytes(
+        std::size_t offset, std::span<std::byte> output) const
+    {
+        const std::uint64_t capacity = literal != nullptr
+            ? literal->encoded_byte_count : source->locator.encoded_payload_bytes;
+        if (offset > capacity || output.size() > capacity - offset) {
+            return std::unexpected(bioseq::cigar_error{
+                bioseq::cigar_error_code::invalid_encoding, offset});
+        }
+        if (literal != nullptr) {
+            std::memcpy(output.data(), literal->bytes + offset, output.size());
+            return {};
+        }
+        if (session == nullptr || source == nullptr
+            || source->source.ops->read_encoded_bytes == nullptr) {
+            return std::unexpected(bioseq::cigar_error{
+                bioseq::cigar_error_code::invalid_encoding, offset});
+        }
+        // Source callbacks already convert PostgreSQL ERROR before returning
+        // through the ABI. Avoid a second heap-owning error bridge per record.
+        const auto status = source->source.ops->read_encoded_bytes(
+            source->source.state, *session, source->locator,
+            source->stored_type_params, offset,
+            std::span<std::uint8_t>{
+                reinterpret_cast<std::uint8_t*>(output.data()), output.size()});
+        if (status != pg_sequence_source_read_status::ok) {
+            return std::unexpected(bioseq::cigar_error{
+                bioseq::cigar_error_code::invalid_encoding, offset});
+        }
+        return {};
+    }
+};
+
+/** Independent canonical cursor over a logical window of the existing AVL tree.
+ * Its bounded stack follows tree height; source reads use the owning session's
+ * existing fragment cache. Only boundary runs are shortened. */
+export class pg_cigar_run_cursor {
+public:
+    using run_type = bioseq::cigar_run;
+private:
+    struct frame {
+        piece_edge edge{};
+        std::uint64_t from{};
+        std::uint64_t to{};
+    };
+    std::array<frame, max_pending_piece_edge_tokens> stack_{};
+    std::size_t stack_size_{};
+    pg_sequence_read_session* session_{};
+    frame leaf_{};
+    std::uint64_t leaf_remaining_{};
+    std::uint32_t run_index_{};
+    std::uint32_t available_{};
+    std::optional<run_type> current_{};
+    std::optional<run_type> pending_{};
+    std::optional<bioseq::cigar_error> failure_{};
+    bool exhausted_{};
+
+    /** Return a codec reader borrowing the active leaf's immutable backing. */
+    [[nodiscard]] auto reader() const
+    {
+        const bool literal = leaf_.edge.node->node_kind == piece_node::kind::literal;
+        auto const* literal_value = literal
+            ? std::addressof(leaf_.edge.node->payload.literal) : nullptr;
+        auto const* source_value = !literal
+            ? std::addressof(leaf_.edge.node->payload.source) : nullptr;
+        const auto logical_length = literal
+            ? literal_value->encoded_logical_length : source_value->locator.logical_length;
+        const auto space = literal ? literal_value->stored_type_params.space
+            : source_value->stored_type_params.space;
+        return bioseq::cigar_rle_reader<bioseq::cigar_symbol, pg_cigar_payload_reader>{
+            pg_cigar_payload_reader{session_, literal_value, source_value},
+            static_cast<std::uint32_t>(logical_length), space};
+    }
+
+    /** Locate the next intersecting leaf, pruning branches outside the window. */
+    [[nodiscard]] std::expected<bool, bioseq::cigar_error> next_leaf()
+    {
+        while (stack_size_ != 0u) {
+            const frame selected = stack_[--stack_size_];
+            if (!selected.edge || selected.from == selected.to) continue;
+            if (selected.edge.node->node_kind == piece_node::kind::branch) {
+                // Both preconditions of this allocation-free helper were
+                // established above, so its PostgreSQL error arm is unreachable.
+                const auto children = logical_children(selected.edge);
+                const auto split = children.first.node->bp_length;
+                if (stack_size_ + 2u > stack_.size()) {
+                    return std::unexpected(bioseq::cigar_error{
+                        bioseq::cigar_error_code::invalid_encoding});
+                }
+                if (selected.to > split) {
+                    stack_[stack_size_++] = {children.second,
+                        selected.from > split ? selected.from - split : 0u,
+                        selected.to - split};
+                }
+                if (selected.from < split) {
+                    stack_[stack_size_++] = {children.first, selected.from,
+                        std::min(selected.to, split)};
+                }
+                continue;
+            }
+            leaf_ = selected;
+            if (bioseq::storage::is_complemented(leaf_.edge.transform)) {
+                return std::unexpected(bioseq::cigar_error{
+                    bioseq::cigar_error_code::incompatible_alphabet});
+            }
+            const bool literal = selected.edge.node->node_kind == piece_node::kind::literal;
+            if (literal && selected.edge.node->payload.literal.encoding != literal_encoding::cigar_rle) {
+                return std::unexpected(bioseq::cigar_error{
+                    bioseq::cigar_error_code::invalid_encoding});
+            }
+            const auto physical_from = literal
+                ? selected.edge.node->payload.literal.symbol_from
+                : selected.edge.node->payload.source.from;
+            const auto physical_to = literal
+                ? selected.edge.node->payload.literal.symbol_to
+                : selected.edge.node->payload.source.to;
+            const bool reversed = bioseq::storage::is_reversed(selected.edge.transform);
+            const auto first_position = !reversed ? physical_from + selected.from
+                : physical_to - 1u - selected.from;
+            auto codec = reader();
+            const auto position = codec.seek(static_cast<std::uint32_t>(first_position));
+            if (!position) return std::unexpected(position.error());
+            run_index_ = position->run_index;
+            const auto operation = codec.run_at(run_index_);
+            if (!operation) return std::unexpected(operation.error());
+            current_ = *operation;
+            available_ = !reversed ? operation->length - position->offset
+                : position->offset + 1u;
+            leaf_remaining_ = selected.to - selected.from;
+            return true;
+        }
+        return false;
+    }
+
+    /** Read one physical run fragment; canonicalization is handled by next(). */
+    [[nodiscard]] std::expected<std::optional<run_type>, bioseq::cigar_error> next_raw()
+    {
+        if (leaf_remaining_ == 0u) {
+            const auto selected = next_leaf();
+            if (!selected) return std::unexpected(selected.error());
+            if (!*selected) return std::optional<run_type>{};
+        }
+        if (!current_.has_value()) {
+            auto codec = reader();
+            const auto operation = codec.run_at(run_index_);
+            if (!operation) return std::unexpected(operation.error());
+            current_ = *operation;
+            available_ = operation->length;
+        }
+        const auto count = static_cast<std::uint32_t>(
+            std::min<std::uint64_t>(available_, leaf_remaining_));
+        const run_type result{count, current_->operation};
+        leaf_remaining_ -= count;
+        available_ -= count;
+        if (available_ == 0u) {
+            current_.reset();
+            if (leaf_remaining_ != 0u) {
+                if (bioseq::storage::is_reversed(leaf_.edge.transform)) --run_index_;
+                else ++run_index_;
+            }
+        }
+        return std::optional<run_type>{result};
+    }
+public:
+    /** Construct a borrowed cursor; all backing must outlive its consumption. */
+    pg_cigar_run_cursor(pg_sequence_read_session& session, piece_edge root,
+                        std::uint64_t from, std::uint64_t to)
+        : session_(std::addressof(session))
+    {
+        if (from > to || (root ? to > root.node->bp_length : to != 0u)) {
+            failure_ = bioseq::cigar_error{bioseq::cigar_error_code::invalid_encoding};
+        } else if (root && from != to) {
+            stack_[stack_size_++] = {root, from, to};
+        }
+    }
+
+    /** Return one canonical run, clean end, or a sticky recoverable failure. */
+    [[nodiscard]] std::expected<std::optional<run_type>, bioseq::cigar_error> next()
+    {
+        if (failure_) return std::unexpected(*failure_);
+        if (exhausted_) return std::optional<run_type>{};
+        auto selected = pending_;
+        pending_.reset();
+        if (!selected) {
+            const auto first = next_raw();
+            if (!first) { failure_ = first.error(); return std::unexpected(*failure_); }
+            if (!first->has_value()) { exhausted_ = true; return std::optional<run_type>{}; }
+            selected = **first;
+        }
+        while (true) {
+            const auto following = next_raw();
+            if (!following) { failure_ = following.error(); return std::unexpected(*failure_); }
+            if (!following->has_value()) {
+                exhausted_ = true;
+                return selected;
+            }
+            const auto operation = **following;
+            if (operation.operation != selected->operation) {
+                pending_ = operation;
+                return selected;
+            }
+            if (operation.length > (std::numeric_limits<std::uint32_t>::max)() - selected->length) {
+                failure_ = bioseq::cigar_error{bioseq::cigar_error_code::length_overflow};
+                return std::unexpected(*failure_);
+            }
+            selected->length += operation.length;
+        }
+    }
+};
+
 namespace {
 
 /** Storage and read-session state used by the lazy sequence callbacks. */
@@ -471,9 +742,15 @@ template<class p_alphabet>
 /** Returns the complement rank for @p rank in alphabet @p p_alphabet. */
 [[nodiscard]] inline std::uint8_t complement_rank(std::uint8_t rank)
 {
-    return static_cast<std::uint8_t>(
-        bioseq::storage::lazy_sequence_traits<p_alphabet>::
-            letter_complement(rank));
+    if constexpr (bioseq::sequences::sequence_complementable<p_alphabet>) {
+        return static_cast<std::uint8_t>(
+            bioseq::storage::lazy_sequence_traits<p_alphabet>::letter_complement(rank));
+    } else {
+        ereport(ERROR,
+                (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                 errmsg("sequence alphabet does not support complementation")));
+        pg_unreachable();
+    }
 }
 
 template<class p_alphabet>
@@ -485,11 +762,33 @@ template<class p_alphabet>
     std::span<std::uint8_t> output)
 {
     const auto& literal = edge.node->payload.literal;
+    if constexpr (bioseq::cigar_operation_alphabet<p_alphabet>) {
+        if (literal.encoding != literal_encoding::cigar_rle
+            || bioseq::storage::is_complemented(edge.transform)) return false;
+        const compact_sequence_range<p_alphabet> full{
+            std::span<const std::byte>{literal.bytes,
+                static_cast<std::size_t>(literal.encoded_byte_count)},
+            static_cast<std::uint32_t>(literal.encoded_logical_length),
+            literal.stored_type_params.space};
+        const bool reversed = bioseq::storage::is_reversed(edge.transform);
+        const auto physical_from = !reversed ? literal.symbol_from + from
+            : literal.symbol_to - to;
+        const auto physical_to = !reversed ? literal.symbol_from + to
+            : literal.symbol_to - from;
+        std::size_t written = 0u;
+        for (const auto run : full.slice(physical_from, physical_to).runs()) {
+            const auto rank = static_cast<std::uint8_t>(seqan3::to_rank(run.operation));
+            const auto offset = !reversed ? written : output.size() - written - run.length;
+            std::fill_n(output.begin() + static_cast<std::ptrdiff_t>(offset), run.length, rank);
+            written += run.length;
+        }
+        return written == output.size();
+    }
     if (literal.encoding != literal_encoding::packed) {
         return false;
     }
     bool ok = false;
-    bioseq::pg_types::seq::dispatch_instance(
+    pgseq_dispatch_rank_packed_instance(
         literal.stored_type_params.alphabet_code,
         literal.stored_type_params.storage_unit_byte_width,
         [&ok, &literal, edge, from, to, output]<class p_instance>() {
@@ -589,27 +888,33 @@ template<class p_alphabet>
     std::uint64_t to,
     std::span<std::uint8_t> output)
 {
+    if constexpr (bioseq::cigar_operation_alphabet<p_alphabet>) {
+        const compact_sequence_range<p_alphabet> full{
+            std::span<const std::byte>{
+                reinterpret_cast<const std::byte*>(flat.data),
+                bioseq::postgres::support::varlena_4byte_size(&flat)
+                    - bioseq::pg_types::seq::header_bytes()},
+            flat.bp_size, flat.space};
+        std::size_t written = 0u;
+        for (const auto run : full.slice(from, to).runs()) {
+            std::fill_n(output.begin() + static_cast<std::ptrdiff_t>(written), run.length,
+                static_cast<std::uint8_t>(seqan3::to_rank(run.operation)));
+            written += run.length;
+        }
+        return written == output.size();
+    }
     bool ok = false;
-    bioseq::pg_types::seq::dispatch_instance(
+    pgseq_dispatch_rank_packed_instance(
         static_cast<std::uint8_t>(flat.alphabet_code),
         static_cast<std::uint8_t>(flat.storage_unit_byte_width),
         [&ok, &flat, from, to, output]<class p_instance>() {
           if constexpr (std::is_same_v<typename p_instance::alphabet_type,
                                        p_alphabet>) {
-            using range = compact_sequence_range<p_instance>;
-            using traits = typename range::traits;
-            using unit = typename traits::storage_unit;
-            auto const *units = reinterpret_cast<unit const *>(flat.data);
-            for (std::uint64_t position = from; position < to; ++position) {
-              unit word = units[position / traits::letters_per_unit];
-              const std::size_t shift =
-                  static_cast<std::size_t>(position %
-                                           traits::letters_per_unit) *
-                  traits::bits_per_char;
-              output[static_cast<std::size_t>(position - from)] =
-                  static_cast<std::uint8_t>((word >> shift) &
-                                            traits::char_mask);
-            }
+            // Borrow the already-validated flat storage for this bounded read.
+            // The common packed-word decoder preserves native ranks and final
+            // padding without allocating or retaining another source owner.
+            const compact_sequence_range<p_instance> sequence{flat};
+            sequence.template to_encoded_into<false>(output, from, to);
             ok = true;
           }
         });
@@ -719,6 +1024,9 @@ template <class p_alphabet>
         p_alphabet>::resident_packed_result {
   using view = bioseq::storage::lazy_sequence_view<p_alphabet>;
   auto const &state = *static_cast<pg_sequence_facade_state const *>(opaque);
+  if (state.descriptor.encoding != bioseq::sequence_encoding::rank_packed) {
+    return std::nullopt;
+  }
   if (state.flat == nullptr) {
 #ifdef BIOSEQ_TEST_INDEXES
     note_pg_sequence_facade_source_resident_probe();
@@ -966,6 +1274,7 @@ template <class p_alphabet>
                                              std::size_t unit_count,
                                              std::uint8_t requested_width) {
   auto const& state = *static_cast<pg_sequence_facade_state const*>(opaque);
+  if (state.descriptor.encoding != bioseq::sequence_encoding::rank_packed) return false;
   constexpr std::uint64_t bits_per_symbol =
       bioseq::storage::lazy_sequence_traits<p_alphabet>::k_logical_bits_per_symbol;
   const std::uint64_t letters_per_unit =
@@ -1245,6 +1554,192 @@ make_pg_sequence_call_owner(
     return result;
 }
 
+/** Keep tree-reader template instantiation in its owning module. */
+export [[nodiscard]] bool read_pg_quality_leaf_ranks(std::uint8_t alphabet,
+        pg_sequence_read_session& session, piece_edge edge, std::uint64_t from,
+        std::uint64_t to, std::span<std::uint8_t> output) {
+    bool read = false;
+    pgseq_supported_quality_alphabets::dispatch_alphabet_by_code(alphabet,
+        [&]<class Alphabet>() { read = emit_tree_range<Alphabet>(session, edge, from, to, output); });
+    return read;
+}
+
+/** Owned materialized bytes and generation-qualified literal windows have disjoint keys. */
+export enum class pg_quality_summary_identity : std::uint8_t { materialized, literal_window };
+
+namespace {
+struct quality_summary_cache_entry {
+    std::vector<std::byte> identity;
+    bioseq::sequences::quality_summary summary{};
+    std::size_t charge{};
+    pg_quality_summary_identity kind{};
+};
+struct quality_summary_cache {
+    MemoryContextCallback reset_callback{};
+    bioseq::parallelism::memory_permit permit;
+    std::array<quality_summary_cache_entry, 8> entries{};
+    std::size_t next{};
+};
+void reset_quality_summary_cache(void* opaque) noexcept {
+    std::destroy_at(static_cast<quality_summary_cache*>(opaque));
+}
+
+// The reset-callback chain is owned by this exact executor/function memory context.
+// No process-global lookup or borrowed Datum pointer survives a context reset.
+quality_summary_cache* acquire_quality_summary_cache(MemoryContext owner) {
+    for (auto* callback = owner->reset_cbs; callback; callback = callback->next)
+        if (callback->func == reset_quality_summary_cache)
+            return static_cast<quality_summary_cache*>(callback->arg);
+    auto permit = bioseq::parallelism::memory_admission_controller::instance()
+        .try_reserve(sizeof(quality_summary_cache) + 2 * alignof(quality_summary_cache));
+    if (!permit) return nullptr; // Optional memoization may decline admission.
+    auto* storage = bioseq::postgres::support::invoke_pg_as_cpp([owner] {
+        // PostgreSQL's ordinary allocation alignment can be 8 bytes, while
+        // the exact signed-128 summaries require 16-byte C++ alignment.
+        return static_cast<quality_summary_cache*>(MemoryContextAllocAligned(owner,
+            sizeof(quality_summary_cache), alignof(quality_summary_cache), 0));
+    });
+    auto* cache = std::construct_at(storage);
+    cache->permit = std::move(*permit);
+    cache->reset_callback = {reset_quality_summary_cache, cache, nullptr};
+    try {
+        bioseq::postgres::support::invoke_pg_as_cpp([owner, cache] {
+            MemoryContextRegisterResetCallback(owner, &cache->reset_callback);
+        });
+    } catch (...) {
+        std::destroy_at(cache);
+        bioseq::postgres::support::invoke_pg_as_cpp([storage] { pfree(storage); });
+        throw;
+    }
+    return cache;
+}
+
+} // namespace
+
+/** The memo belongs to the current executor/expression context, never to borrowed pointers. */
+export [[nodiscard]] std::optional<bioseq::sequences::quality_summary>
+find_pg_quality_summary(pg_quality_summary_identity kind, std::span<const std::byte> identity) {
+    if (identity.empty() || identity.size() > 64 * 1024
+        || CurrentMemoryContext == TopMemoryContext || CurrentMemoryContext == CacheMemoryContext)
+        return std::nullopt;
+    auto* cache = acquire_quality_summary_cache(CurrentMemoryContext);
+    if (!cache) return std::nullopt;
+    for (const auto& entry : cache->entries)
+        if (entry.kind == kind && entry.identity.size() == identity.size()
+            && std::memcmp(entry.identity.data(), identity.data(), identity.size()) == 0)
+            return entry.summary;
+    return std::nullopt;
+}
+
+/** Publish only a successfully validated reduction; declining optional admission is harmless. */
+export void remember_pg_quality_summary(pg_quality_summary_identity kind,
+        std::span<const std::byte> identity, const bioseq::sequences::quality_summary& summary) {
+    if (identity.empty() || identity.size() > 64 * 1024
+        || CurrentMemoryContext == TopMemoryContext || CurrentMemoryContext == CacheMemoryContext) return;
+    auto* cache = acquire_quality_summary_cache(CurrentMemoryContext);
+    if (!cache) return;
+    auto& entry = cache->entries[cache->next];
+    const auto desired_charge = std::max(entry.charge, 2 * identity.size());
+    if (!cache->permit.grow_to(cache->permit.bytes() + desired_charge - entry.charge)) return;
+    entry.identity.reserve(identity.size());
+    entry.identity.assign(identity.begin(), identity.end());
+    entry.summary = summary;
+    entry.kind = kind;
+    entry.charge = desired_charge;
+    cache->next = (cache->next + 1) % cache->entries.size();
+}
+
+/** Visit the existing immutable DAG. Full-node summaries are orientation invariant. */
+export template<bioseq::sequences::quality_alphabet Alphabet>
+[[nodiscard]] std::expected<bioseq::sequences::quality_summary, bioseq::sequences::quality_error>
+summarize_pg_quality_tree(pg_sequence_read_session& session, piece_edge root) {
+    using namespace bioseq::sequences;
+    using key = std::tuple<std::uintptr_t, std::uint64_t, std::uint64_t, std::uint64_t, std::uint64_t>;
+    return summarize_quality_dag<Alphabet>(static_cast<const piece_node*>(root.node),
+        [](const piece_node* node) -> key {
+            if (node->node_kind == piece_node::kind::source) {
+                const auto& source = node->payload.source;
+                const auto identity = source.source.ops->identity(source.source.state);
+                return {identity.control_address, identity.generation, source.locator.source_epoch,
+                    source.from, source.to};
+            }
+            return {reinterpret_cast<std::uintptr_t>(node), 0, 0, 0, 0};
+        },
+        [](const piece_node* node) -> std::optional<std::pair<const piece_node*, const piece_node*>> {
+            if (node->node_kind != piece_node::kind::branch) return std::nullopt;
+            return std::pair{node->payload.branch.left.node, node->payload.branch.right.node};
+        },
+        [&session](const piece_node* node) -> std::expected<quality_summary, quality_error> {
+            // The live tree owns this arena. Its monotonic generation prevents an
+            // address reused by a later literal from matching an earlier summary.
+            // Orientation is irrelevant to quality scores; the exact window is not.
+            std::array<std::uint64_t, 6> literal_identity{};
+            const bool literal = node->node_kind == piece_node::kind::literal;
+            if (literal) {
+                const auto& piece = node->payload.literal;
+                if (!piece.storage_arena) return std::unexpected(quality_error::invalid_summary);
+                literal_identity = {reinterpret_cast<std::uintptr_t>(piece.bytes),
+                    piece.storage_arena->generation, piece.symbol_from, piece.symbol_to,
+                    static_cast<std::uint64_t>(piece.stored_type_params.encode())
+                        | (std::uint64_t{supported_quality_alphabets::index_of<Alphabet>()} << 32),
+                    piece.encoded_logical_length};
+                if (const auto cached = find_pg_quality_summary(pg_quality_summary_identity::literal_window,
+                        std::as_bytes(std::span{literal_identity}))) {
+                    ++session.quality_statistics.cache_hits;
+                    return *cached;
+                }
+            }
+            ++session.quality_statistics.summary_extractions;
+            quality_summary result{};
+            const piece_edge edge{.node = node};
+            bool known = false;
+            if (node->node_kind == piece_node::kind::source) {
+                const auto& source = node->payload.source;
+                if (source.source.ops->read_quality_summary) {
+                    auto stored = source.source.ops->read_quality_summary(source.source.state, session,
+                        source.locator, source.stored_type_params, source.source.indexed_row_number,
+                        source.from, source.to, source.source.read_quality_index);
+                    if (!stored) return std::unexpected(stored.error());
+                    if (*stored) { result = **stored; known = true; }
+                }
+            }
+            if (!known) {
+                ++session.quality_statistics.fallbacks;
+                std::array<std::uint8_t, 4096> scratch{};
+                for (std::uint64_t offset = 0; offset < node->bp_length;) {
+                    const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(
+                        scratch.size(), node->bp_length - offset));
+                    if (!read_pg_quality_leaf_ranks(supported_quality_alphabets::index_of<Alphabet>(),
+                            session, edge, offset, offset + count,
+                            std::span{scratch}.first(count))) return std::unexpected(quality_error::source_read);
+                    session.quality_statistics.source_symbols += count;
+                    const auto part = summarize_quality_ranks<Alphabet>(std::span{scratch}.first(count));
+                    if (!part) return std::unexpected(part.error());
+                    const auto merged = merge_quality_summaries<Alphabet>(result, *part);
+                    if (!merged) return merged;
+                    result = *merged;
+                    offset += count;
+                }
+                if (node->node_kind == piece_node::kind::source) {
+                    const auto& source = node->payload.source;
+                    if (source.source.ops->remember_quality_summary)
+                        source.source.ops->remember_quality_summary(source.source.state, source.locator,
+                            source.from, source.to, result);
+                }
+            }
+            if (literal) remember_pg_quality_summary(pg_quality_summary_identity::literal_window,
+                std::as_bytes(std::span{literal_identity}), result);
+            return result;
+        }, [](const key& identity) noexcept {
+            std::size_t value{};
+            std::apply([&value](auto... fields) {
+                ((value ^= std::hash<decltype(fields)>{}(fields) + 0x9e3779b97f4a7c15ULL
+                    + (value << 6) + (value >> 2)), ...);
+            }, identity);
+            return value;
+        });
+}
+
 #ifdef BIOSEQ_TEST_INDEXES
 /* Compare all four read orientations for fkat and tree-backed views.
  * The input must include a real sequence source. Flatten a separate copy
@@ -1303,7 +1798,7 @@ export [[nodiscard]] bool pg_sequence_facade_orientation_contract_probe(
     auto* local_session = begin_pg_sequence_read_session(CurrentMemoryContext);
     session = local_session;
     try {
-      bioseq::pg_types::seq::dispatch_instance(
+      pgseq_dispatch_rank_packed_instance(
           source_descriptor.alphabet_code,
           source_descriptor.storage_unit_byte_width,
           [local_session, input, source_descriptor, flat_datum,
@@ -1412,7 +1907,11 @@ p_result with_pg_sequence_view(
             CurrentMemoryContext);
         session = local_session;
         try {
-            bioseq::pg_types::seq::dispatch_instance(
+            if (pgseq_is_cigar_alphabet(descriptor.alphabet_code)) {
+                auto* owner = make_pg_sequence_call_owner<bioseq::cigar_symbol>(
+                    *local_session, dispatch_datum, descriptor);
+                result.emplace(std::forward<p_function>(view_callback)(owner->view()));
+            } else pgseq_dispatch_rank_packed_instance(
                 descriptor.alphabet_code,
                 descriptor.storage_unit_byte_width,
                 [&result, &view_callback, dispatch_datum, descriptor,
@@ -1496,7 +1995,13 @@ p_result with_pg_sequence_views(
             CurrentMemoryContext);
         session = local_session;
         try {
-            bioseq::pg_types::seq::dispatch_instance(
+            if (pgseq_is_cigar_alphabet(left.alphabet_code)) {
+                auto* left_owner = make_pg_sequence_call_owner<bioseq::cigar_symbol>(
+                    *local_session, dispatch[0], left);
+                auto* right_owner = make_pg_sequence_call_owner<bioseq::cigar_symbol>(
+                    *local_session, dispatch[1], right);
+                result.emplace(std::forward<p_function>(callback)(left_owner->view(), right_owner->view()));
+            } else pgseq_dispatch_rank_packed_instance(
                 left.alphabet_code,
                 left.storage_unit_byte_width,
                 [&result, &callback, local_session,
@@ -1545,6 +2050,43 @@ export struct pg_sequence_rank_value {
     std::uint8_t rank;
 };
 
+/** Random-access TOAST byte provider for one CIGAR position lookup. */
+export struct pg_cigar_datum_payload_reader {
+    Datum input;
+    std::size_t payload_bytes;
+    /** Fetch only the requested prefix, checkpoint, or run bytes. */
+    [[nodiscard]] std::expected<void, bioseq::cigar_error> read_bytes(
+        std::size_t offset, std::span<std::byte> output) const
+    {
+        if (offset > payload_bytes || output.size() > payload_bytes - offset) {
+            return std::unexpected(bioseq::cigar_error{
+                bioseq::cigar_error_code::invalid_encoding, offset});
+        }
+        if (VARATT_IS_4B_U(DatumGetPointer(input))) {
+            const auto* flat = reinterpret_cast<const bioseq::pg_types::seq*>(DatumGetPointer(input));
+            std::memcpy(output.data(), flat->data + offset, output.size());
+        } else {
+            const auto slice_offset = bioseq::pg_types::seq::header_bytes() - VARHDRSZ + offset;
+            if (slice_offset > static_cast<std::size_t>((std::numeric_limits<std::int32_t>::max)())
+                || output.size() > static_cast<std::size_t>((std::numeric_limits<std::int32_t>::max)())) {
+                return std::unexpected(bioseq::cigar_error{
+                    bioseq::cigar_error_code::output_too_large, offset});
+            }
+            auto* slice = PG_DETOAST_DATUM_SLICE(input,
+                static_cast<std::int32_t>(slice_offset),
+                static_cast<std::int32_t>(output.size()));
+            if (VARSIZE_ANY_EXHDR(slice) != output.size()) {
+                pfree(slice);
+                return std::unexpected(bioseq::cigar_error{
+                    bioseq::cigar_error_code::invalid_encoding, offset});
+            }
+            std::memcpy(output.data(), VARDATA_ANY(slice), output.size());
+            pfree(slice);
+        }
+        return {};
+    }
+};
+
 /* Read one letter for SQL subscripting. Flat values need only the header
  * and the packed unit containing that letter. Expanded values use a read
  * session and request one rank from the tree view, preserving lazy source reads. */
@@ -1571,7 +2113,26 @@ read_pg_sequence_rank_at(Datum input, std::uint64_t index)
             .alphabet_code = descriptor.alphabet_code,
             .rank = 0u,
         };
-        bioseq::pg_types::seq::dispatch_instance(
+        if (pgseq_is_cigar_alphabet(descriptor.alphabet_code)) {
+            const auto bytes = static_cast<std::size_t>(toast_raw_datum_size(input))
+                - bioseq::pg_types::seq::header_bytes();
+            const bioseq::cigar_rle_reader<bioseq::cigar_symbol,
+                pg_cigar_datum_payload_reader> reader{
+                    {input, bytes}, static_cast<std::uint32_t>(descriptor.bp_length), descriptor.space};
+            const auto payload_header = reader.read_header();
+            if (!payload_header) pg_raise_cigar_error(payload_header.error());
+            const auto expected_bytes = bioseq::measure_cigar_payload(payload_header->run_count);
+            if (!expected_bytes || *expected_bytes != bytes) {
+                pg_raise_cigar_error({bioseq::cigar_error_code::invalid_encoding});
+            }
+            const auto position = reader.seek(static_cast<std::uint32_t>(index));
+            if (!position) pg_raise_cigar_error(position.error());
+            const auto operation = reader.run_at(position->run_index);
+            if (!operation) pg_raise_cigar_error(operation.error());
+            result.rank = static_cast<std::uint8_t>(seqan3::to_rank(operation->operation));
+            return result;
+        }
+        pgseq_dispatch_rank_packed_instance(
             descriptor.alphabet_code,
             descriptor.storage_unit_byte_width,
             [input, index, &result]<class p_instance>() {
@@ -1657,7 +2218,13 @@ read_pg_sequence_rank_at(Datum input, std::uint64_t index)
             CurrentMemoryContext);
         session = local_session;
         try {
-            bioseq::pg_types::seq::dispatch_instance(
+            if (pgseq_is_cigar_alphabet(descriptor.alphabet_code)) {
+                auto* owner = make_pg_sequence_call_owner<bioseq::cigar_symbol>(
+                    *local_session, dispatch, descriptor);
+                std::array<std::uint8_t, 1> scratch{};
+                owner->view().template copy_ranks<false, false>(scratch, index, index + 1u);
+                result.rank = scratch[0];
+            } else pgseq_dispatch_rank_packed_instance(
                 descriptor.alphabet_code,
                 descriptor.storage_unit_byte_width,
                 [&result, dispatch, descriptor, index,

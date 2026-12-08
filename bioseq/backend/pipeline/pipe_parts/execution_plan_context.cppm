@@ -9,6 +9,7 @@ module;
 export module bioseq.pipeline.pipe:execution_plan_context;
 
 import std;
+export import bioseq.pipeline.minimap_parameters_contract;
 import :stage_graph;
 import :minimizer_execution;
 import bioseq.common.logging;
@@ -19,6 +20,7 @@ import bioseq.common.memory_budget;
 import bioseq.highway.dispatch_contract;
 import bioseq.sequences;
 import bioseq.sequences.kmers;
+import bioseq.sequences.kmers.minimizer_physical_registry;
 import bioseq.sequences.kmers.two_stack_minimizers;
 import bioseq.sequences.cigar;
 import bioseq.alignment;
@@ -86,129 +88,6 @@ export {
 
     namespace bioseq::simd::pipe {
 
-    /// CPU or Vulkan choices for seeding and chaining in one request.
-    enum class seed_chain_route : std::uint8_t {
-        host_seed_host_chain,
-        host_seed_vulkan_chain,
-        vulkan_seed_host_chain,
-        vulkan_seed_vulkan_chain,
-    };
-
-    /// Classify seeding and chaining independently, from later alignment stages.
-    [[nodiscard]] inline seed_chain_route classify_seed_chain_route(
-        const minimap2_parameters& params) {
-        bool device_seed = false;
-        switch (params.minimizer_algorithm) {
-        case minimizer_algorithm::scalar:
-        case minimizer_algorithm::simd_minimap2_reference:
-        case minimizer_algorithm::two_stack_nthash:
-        case minimizer_algorithm::bounded_nthash_simd:
-            break;
-        case minimizer_algorithm::vulkan_minimap_integer:
-            device_seed = true;
-            break;
-        default:
-            throw std::invalid_argument("statement plan has an unknown minimizer algorithm");
-        }
-        bool device_chain = false;
-        switch (params.chaining_algorithm) {
-        case chaining_algorithm::scalar_minimap2:
-        case chaining_algorithm::simd_minimap2:
-        case chaining_algorithm::range_minimum_query:
-            break;
-        case chaining_algorithm::vulkan_tiled_dynamic_programming:
-            device_chain = true;
-            break;
-        default:
-            throw std::invalid_argument("statement plan has an unknown chaining algorithm");
-        }
-        return device_seed
-            ? (device_chain ? seed_chain_route::vulkan_seed_vulkan_chain
-                            : seed_chain_route::vulkan_seed_host_chain)
-            : (device_chain ? seed_chain_route::host_seed_vulkan_chain
-                            : seed_chain_route::host_seed_host_chain);
-    }
-
-    /// Shared statement settings and route, fixed before pipeline preparation.
-    struct statement_execution_plan final {
-        const minimap2_parameters frozen_parameters;
-        const seed_chain_route route;
-
-        /// Check the stored route for Vulkan seeding.
-        [[nodiscard]] bool uses_vulkan_seed() const {
-            switch (route) {
-            case seed_chain_route::host_seed_host_chain:
-            case seed_chain_route::host_seed_vulkan_chain:
-                return false;
-            case seed_chain_route::vulkan_seed_host_chain:
-            case seed_chain_route::vulkan_seed_vulkan_chain:
-                return true;
-            }
-            throw std::logic_error{"statement plan contains an invalid seed/chain route"};
-        }
-    };
-
-    using statement_execution_plan_owner = std::shared_ptr<const statement_execution_plan>;
-
-    /// Check the selected algorithms and required runtime bindings, then create
-    /// the shared statement plan. Invalid settings throw before allocation.
-    [[nodiscard]] inline statement_execution_plan_owner make_statement_execution_plan(
-        minimap2_parameters frozen_parameters) {
-#if defined(BIOSEQ_BENCHMARK_E2E_INTERVALS)
-        if (frozen_parameters.prefilter_enabled ||
-            frozen_parameters.base_alignment_algorithm == base_alignment_algorithm::ksw2_batched) {
-            throw std::invalid_argument(
-                "E2E execution excludes prefilter and legacy batched alignment");
-        }
-#endif
-        if (frozen_parameters.kmer_size <= 0 || frozen_parameters.window_size <= 0) {
-            throw std::invalid_argument("statement plan requires positive minimizer k and w");
-        }
-        switch (frozen_parameters.base_alignment_algorithm) {
-        case base_alignment_algorithm::ksw2:
-        case base_alignment_algorithm::block_aligner:
-        case base_alignment_algorithm::ksw2_batched:
-            // Batched KSW2 remains valid for ordinary calls. E2E benchmarks reject
-            // it in  the check above.
-            break;
-        default:
-            throw std::invalid_argument("statement plan has an unknown alignment algorithm");
-        }
-        const auto route = classify_seed_chain_route(frozen_parameters);
-        switch (route) {
-        case seed_chain_route::host_seed_host_chain:
-            break;
-        case seed_chain_route::host_seed_vulkan_chain:
-            if (!frozen_parameters.vulkan_enabled) {
-                throw std::invalid_argument{"selected Vulkan chaining is disabled"};
-            }
-            break;
-        case seed_chain_route::vulkan_seed_host_chain:
-        case seed_chain_route::vulkan_seed_vulkan_chain:
-            if (!frozen_parameters.vulkan_enabled ||
-                !frozen_parameters.vulkan_seed_hits_enabled) {
-                throw std::invalid_argument{"selected Vulkan seeding is disabled"};
-            }
-            break;
-        }
-        if (frozen_parameters.highway_kernels == nullptr) {
-            // PostgreSQL and standalone callers must supply their selected Highway
-            // kernels. Shared core code cannot choose a binding for the caller.
-            throw std::invalid_argument{
-                "statement plan requires an explicit Highway binding"};
-        }
-        const auto owner = std::make_shared<const statement_execution_plan>(
-            std::move(frozen_parameters), route);
-#if defined(BIOSEQ_BENCHMARK_E2E_INTERVALS)
-        if (owner->frozen_parameters.downstream_active_wall != nullptr &&
-            !owner->frozen_parameters.downstream_active_wall
-                 ->bind_benchmark_e2e_statement_owner(owner)) {
-            throw std::logic_error{"E2E observation tracker belongs to a different statement owner"};
-        }
-#endif
-        return owner;
-    }
-
     /**
      * @brief Own a fresh context and the memory reservations for one attempt.
      *
@@ -217,167 +96,56 @@ export {
      * each attempt owns its temporary memory.
      */
     struct route_attempt_memory final {
-        bioseq::parallelism::operation_memory_retention retention{};
-
     private:
-        friend class route_worker_context_factory;
-        bioseq::parallelism::memory_admission_controller* admission_ = nullptr;
-        bioseq::parallelism::memory_footprint_probe footprint_probe_ = nullptr;
+        std::optional<bioseq::parallelism::memory_admission_failure> last_refusal_;
 
-    public:
-        ::context::context fresh_context;
-
-    private:
-        /** Adjust a pending reservation to the allocator's actual byte count. */
-        [[nodiscard]] static bool reconcile_permit(
-            void* opaque_permit,
-            std::uint64_t actual_bytes) noexcept {
-            auto& permit = *static_cast<bioseq::parallelism::memory_permit*>(
-                opaque_permit);
-            if (!permit.grow_to(actual_bytes)) {
-                return false;
-            }
-            permit.shrink_to(actual_bytes);
-            return permit.bytes() == actual_bytes;
+        /** Keep the original refusal alive while a context constructor unwinds. */
+        static void record_refusal(
+            void* state,
+            const bioseq::parallelism::memory_admission_failure& failure) noexcept {
+            *static_cast<std::optional<bioseq::parallelism::memory_admission_failure>*>(state)
+                = failure;
         }
 
-        /** Reserve and allocate context backing, then  keep or transfer its reservation. */
-        [[nodiscard]] static ::context::backing_allocation_authority
-        materialize_context_allocation(
-            void* opaque_attempt,
-            std::uint64_t requested_bytes,
-            ::context::backing_allocation_lifetime lifetime,
-            void* operation_state,
-            ::context::backing_allocation_materializer materializer,
-            ::context::backing_allocation_cleanup cleanup) {
-            auto& attempt = *static_cast<route_attempt_memory*>(opaque_attempt);
-            if (requested_bytes == 0u || materializer == nullptr || cleanup == nullptr
-                || attempt.admission_ == nullptr) {
-                throw std::invalid_argument{
-                    "context allocation hook received an invalid transaction"};
-            }
-
+        /** Preserve the existing pipeline-only refusal formatting on every growth. */
+        [[noreturn]] static void reject_context_allocation(
+            const bioseq::parallelism::memory_admission_failure& failure) {
 #if defined(BIOSEQ_BENCHMARK_E2E_INTERVALS)
-            bioseq::parallelism::memory_admission_failure admission_failure{};
-            auto permit = attempt.admission_->try_reserve(
-                requested_bytes, std::addressof(admission_failure));
+            throw std::runtime_error{detail::format_e2e_memory_admission_refusal(
+                "context_backing", failure)};
 #else
-            auto permit = attempt.admission_->try_reserve(requested_bytes);
+            static_cast<void>(failure);
+            throw std::bad_alloc{};
 #endif
-            if (!permit.has_value()) {
-#if defined(BIOSEQ_BENCHMARK_E2E_INTERVALS)
-                throw std::runtime_error{detail::format_e2e_memory_admission_refusal(
-                    "context_backing", admission_failure)};
-#else
-                throw std::bad_alloc{};
-#endif
-            }
-
-            try {
-                ::context::backing_allocation_materialization allocation{};
-                ::context::backing_allocation_authority authority{};
-                (void)attempt.admission_->materialize(
-                    *permit,
-                    [&allocation,
-                     &permit,
-                     operation_state,
-                     materializer]()
-                        -> bioseq::parallelism::memory_materialization_snapshot {
-                        const ::context::backing_allocation_reconciliation reconciliation{
-                            .state = std::addressof(*permit),
-                            .reconcile = &route_attempt_memory::reconcile_permit,
-                        };
-                        allocation = materializer(operation_state, reconciliation);
-                        if (allocation.actual_allocation_bytes != permit->bytes()) {
-                            bioseq_log<logging_level::debug>(
-                                "context allocation failed exact permit reconciliation");
-                            std::abort();
-                        }
-                        return {
-                            .actual_allocation_bytes = allocation.actual_allocation_bytes,
-                            .fully_touched_bytes = allocation.fully_touched_bytes,
-                            .is_host_visible = allocation.is_host_visible,
-                            .is_host_coherent = allocation.is_host_coherent,
-                            .is_process_footprint_reflected =
-                                allocation.is_process_footprint_reflected,
-                        };
-                    },
-                    attempt.footprint_probe_);
-
-                if (lifetime == ::context::backing_allocation_lifetime::context) {
-                    if (allocation.primary_owner_bytes != 0u
-                        || allocation.replacement_owner_bytes != 0u) {
-                        bioseq_log<logging_level::debug>(
-                            "context-lifetime allocation exposed adjacent ownership");
-                        std::abort();
-                    }
-                    if (*permit
-                        && !attempt.retention.retain_context_block(std::move(*permit))) {
-                        throw std::logic_error{
-                            "context backing permit could not enter attempt retention"};
-                    }
-                    return authority;
-                }
-
-                if (allocation.primary_owner_bytes == 0u
-                    || allocation.replacement_owner_bytes
-                        > (std::numeric_limits<std::uint64_t>::max)()
-                            - allocation.primary_owner_bytes
-                    || allocation.primary_owner_bytes
-                            + allocation.replacement_owner_bytes
-                        != allocation.actual_allocation_bytes) {
-                    bioseq_log<logging_level::debug>(
-                        "adjacent context allocation exposed invalid ownership geometry");
-                    std::abort();
-                }
-                if (!*permit) {
-                    return authority;
-                }
-
-                if (allocation.replacement_owner_bytes == 0u) {
-                    authority.primary.emplace(std::move(*permit));
-                    return authority;
-                }
-                auto primary_permit = permit->split_off(
-                    allocation.primary_owner_bytes);
-                if (!primary_permit) {
-                    bioseq_log<logging_level::debug>(
-                        "adjacent context allocation permit split failed");
-                    std::abort();
-                }
-                authority.primary.emplace(std::move(primary_permit));
-                authority.replacement.emplace(std::move(*permit));
-                return authority;
-            } catch (...) {
-                cleanup(operation_state);
-                throw;
-            }
         }
 
     public:
+        std::optional<bioseq::parallelism::admitted_context> workspace;
 
-        /**
-         * @brief Attach memory accounting before the context allocates its initial blocks.
-         * @param admission Controller used for reservations and allocation accounting.
-         * @param configuration Initial arena sizes.
-         * @param footprint_probe Function that measures process memory.
-         */
+        /** Construct the common admitted owner while pipeline diagnostics remain live. */
         explicit route_attempt_memory(
             bioseq::parallelism::memory_admission_controller& admission =
                 bioseq::parallelism::memory_admission_controller::instance(),
             const ::context::context::arena_configuration& configuration = {},
             bioseq::parallelism::memory_footprint_probe footprint_probe =
                 bioseq::parallelism::live_process_footprint_probe)
-            : admission_(std::addressof(admission))
-            , footprint_probe_(footprint_probe)
-            , fresh_context(
-                  configuration,
-                  ::context::backing_allocation_hook{
-                      .state = this,
-                      .transaction =
-                          &route_attempt_memory::materialize_context_allocation,
-                  })
-        {}
+        {
+            try {
+                workspace.emplace(admission, configuration, footprint_probe,
+                    bioseq::parallelism::memory_admission_failure_observer{
+                        .state = std::addressof(last_refusal_),
+                        .record = &route_attempt_memory::record_refusal,
+                    }, &route_attempt_memory::reject_context_allocation);
+            } catch (const std::bad_alloc&) {
+#if defined(BIOSEQ_BENCHMARK_E2E_INTERVALS)
+                if (last_refusal_) {
+                    throw std::runtime_error{detail::format_e2e_memory_admission_refusal(
+                        "context_backing", *last_refusal_)};
+                }
+#endif
+                throw;
+            }
+        }
 
 #if defined(BIOSEQ_BENCHMARK_E2E_INTERVALS)
         /**
@@ -386,7 +154,7 @@ export {
          */
         [[nodiscard]] bioseq::parallelism::memory_admission_snapshot
         alignment_workspace_diagnostic_snapshot() const noexcept {
-            return admission_->diagnostic_snapshot();
+            return workspace->controller().diagnostic_snapshot();
         }
 #endif
 
@@ -415,10 +183,10 @@ export {
             }
 #if defined(BIOSEQ_BENCHMARK_E2E_INTERVALS)
             bioseq::parallelism::memory_admission_failure admission_failure{};
-            auto pending_permit = admission_->try_reserve(
+            auto pending_permit = workspace->controller().try_reserve(
                 *preallocation_bound, std::addressof(admission_failure));
 #else
-            auto pending_permit = admission_->try_reserve(*preallocation_bound);
+            auto pending_permit = workspace->controller().try_reserve(*preallocation_bound);
 #endif
             if (!pending_permit) {
 #if defined(BIOSEQ_BENCHMARK_E2E_INTERVALS)
@@ -430,7 +198,7 @@ export {
             }
             // Free pending storage before its reservation on any exception.
             std::vector<canonical_seed_job_span> pending_storage;
-            const auto materialization = admission_->materialize(
+            const auto materialization = workspace->controller().materialize(
                 *pending_permit,
                 [&pending_permit, &pending_storage, count]()
                     -> bioseq::parallelism::memory_materialization_snapshot {
@@ -462,7 +230,7 @@ export {
                         .is_process_footprint_reflected = true,
                     };
                 },
-                footprint_probe_);
+                workspace->footprint_probe());
             const auto exact_bytes = static_cast<std::uint64_t>(pending_storage.capacity()) *
                                      sizeof(canonical_seed_job_span);
             if (materialization.allocation_snapshot.actual_allocation_bytes != exact_bytes ||
@@ -519,7 +287,7 @@ export {
                 reinterpret_cast<route_attempt_memory*>(slot.bytes.data()),
                 *factory.admission_, factory.configuration_, factory.footprint_probe_);
             slot.constructed = true;
-            return owner->fresh_context;
+            return owner->workspace->memory;
         }
 
     public:
@@ -596,8 +364,8 @@ export {
             std::size_t maximum_concurrency,
             route_attempt_memory& parent,
             const ::context::context::arena_configuration& configuration = {})
-            : route_worker_context_factory(maximum_concurrency, *parent.admission_,
-                                           configuration, parent.footprint_probe_) {}
+            : route_worker_context_factory(maximum_concurrency, parent.workspace->controller(),
+                                           configuration, parent.workspace->footprint_probe()) {}
 
         ~route_worker_context_factory() {
             for (auto& slot : slots_) {
@@ -896,21 +664,24 @@ export {
                     bioseq::indexing::gpu_resident_accounting_authority::retained_exact_permit &&
                 materialization.retained_permit_bytes == materialization.actual_allocation_bytes &&
                 materialization.reflected_footprint_bytes == 0u;
+            // A dispatched lookup can emit no anchors and still owns its reservation.
+            // Release that permit even when the output slab shrinks to zero.
+            const bool seed_dispatched = seed_dispatches != 0u;
             const bool slab_exact =
-                slab_capacity_before == 0u && slab_requested_bytes == slab_actual_bytes &&
+                slab_capacity_before == 0u && slab_actual_bytes <= slab_requested_bytes &&
                 slab_actual_bytes == slab_retained_permit_bytes &&
-                (slab_actual_bytes == 0u ? slab_permit_releases == 0u : slab_permit_releases == 1u);
+                (seed_dispatched ? slab_requested_bytes != 0u && slab_permit_releases == 1u
+                                 : slab_requested_bytes == 0u && slab_permit_releases == 0u);
             const bool zero_query = zero_query_bypasses == 1u;
             const bool seed_memory_exact =
-                zero_query ? seed_reserved_bytes == 0u && seed_planned_vulkan_bytes == 0u &&
-                                 seed_actual_vulkan_bytes == 0u
-                : slab_actual_bytes == 0u
-                    ? seed_reserved_bytes == 0u && seed_planned_vulkan_bytes == 0u &&
-                          seed_actual_vulkan_bytes == 0u
-                    : seed_reserved_bytes != 0u && seed_planned_vulkan_bytes != 0u &&
-                          seed_planned_vulkan_bytes == seed_actual_vulkan_bytes;
-            const bool zero_anchor =
-                !zero_query && seed_roundtrips != 0u && zero_anchor_bypasses == seed_roundtrips;
+                seed_dispatched
+                    ? seed_planned_vulkan_bytes != 0u &&
+                          seed_planned_vulkan_bytes == seed_actual_vulkan_bytes &&
+                          seed_planned_vulkan_bytes <=
+                              (std::numeric_limits<std::uint64_t>::max)() - slab_requested_bytes &&
+                          seed_reserved_bytes >= seed_planned_vulkan_bytes + slab_requested_bytes
+                    : seed_reserved_bytes == 0u && seed_planned_vulkan_bytes == 0u &&
+                          seed_actual_vulkan_bytes == 0u;
             const bool lookup_exact =
                 zero_query ? cache_required_hits == cache_required_lookups &&
                                  cache_required_lookups == completed_seed_consumers &&
@@ -924,11 +695,10 @@ export {
                 (zero_query ? slab_actual_bytes == 0u && slab_requested_bytes == 0u &&
                                   zero_anchor_bypasses == 0u && seed_dispatches == 0u &&
                                   seed_fence_completions == 0u
-                 : slab_actual_bytes == 0u
-                     ? zero_anchor_bypasses == seed_roundtrips && seed_dispatches == 0u &&
-                           seed_fence_completions == 0u
-                     : zero_anchor_bypasses == 0u && seed_dispatches == seed_roundtrips &&
-                           seed_fence_completions == seed_roundtrips);
+                 : seed_dispatched
+                     ? zero_anchor_bypasses == 0u && seed_dispatches == seed_roundtrips &&
+                           seed_fence_completions == seed_roundtrips
+                     : zero_anchor_bypasses == seed_roundtrips && seed_fence_completions == 0u);
             return exact_materialization && source_releases == 1u &&
                    source_released_bytes == source_capacity_bytes &&
                    source_released_after_publication && cache_preinsertions == 1u && lookup_exact &&
@@ -938,7 +708,7 @@ export {
                    materialization.source_checksum != 0u &&
                    materialization.source_checksum == materialization.mapped_checksum &&
                    materialization.complete_source_traversals == 1u &&
-                   materialization.complete_mapped_traversals == 1u;
+                   materialization.complete_mapped_traversals == 2u;
         }
 
         void log_terminal(std::string_view status, std::string_view reason) noexcept {
@@ -1043,7 +813,7 @@ export {
                                  mapped_prefix_passes == 2u * cache_required_lookups,
                                  mapped_prefix_bypass),
                     stage_status(slab_admission_started,
-                                 slab_requested_bytes == slab_actual_bytes &&
+                                 slab_actual_bytes <= slab_requested_bytes &&
                                      slab_actual_bytes == slab_retained_permit_bytes,
                                  explicit_pipeline_bypass || zero_anchor_bypass),
                     stage_status(seed_dispatch_started,
@@ -1119,6 +889,8 @@ export {
 
         std::atomic<std::size_t> remaining_seed_users{0};
         bioseq::indexing::gpu_minimizer_index_cache* owned_gpu_cache = nullptr;
+        /** Operation-owned target bytes are required independently of optional cache reuse. */
+        std::shared_ptr<const bioseq::indexing::gpu_resident_minimizer_index> operation_gpu_resident;
         transient_target_index_release_authorization owned_cpu_index{};
         bioseq::parallelism::memory_permit retained_seed_arena_permit{};
 
@@ -1180,12 +952,25 @@ export {
                 return {};
 
             release_receipt stats{};
+            if (operation_gpu_resident) {
+                // Shared persistent-cache ownership intentionally survives this operation.
+                // Release our direct owner before clearing an operation-owned cache so the
+                // same physical allocation is accounted for exactly once.
+                if (operation_gpu_resident.use_count() == 1u) {
+                    stats.gpu_resident_bytes_released = bioseq::common::saturating_add(
+                        operation_gpu_resident->slots.allocation_bytes,
+                        operation_gpu_resident->positions.allocation_bytes);
+                }
+                operation_gpu_resident.reset();
+            }
             if (owned_gpu_cache != nullptr) {
                 auto* const cache_to_release = owned_gpu_cache;
                 owned_gpu_cache = nullptr;
-                stats.gpu_resident_bytes_released = cache_to_release->resident_bytes();
+                const auto cache_bytes = cache_to_release->resident_bytes();
+                stats.gpu_resident_bytes_released = bioseq::common::saturating_add(
+                    stats.gpu_resident_bytes_released, cache_bytes);
                 cache_to_release->clear();
-                stats.gpu_cache_evictions = stats.gpu_resident_bytes_released != 0u ? 1u : 0u;
+                stats.gpu_cache_evictions = cache_bytes != 0u ? 1u : 0u;
                 if (owned_cpu_index.direct_ledger != nullptr) {
                     auto& ledger = *owned_cpu_index.direct_ledger;
                     ledger.cache_cleanup_releases = stats.gpu_cache_evictions;

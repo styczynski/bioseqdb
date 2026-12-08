@@ -699,6 +699,18 @@ export {
         ExplainPropertyText("Bioseq Projected Columns", projected_columns_str, es);
 
         CustomScan* cscan = expect_pg_node<CustomScan>(to_pg_node(node->ss.ps.plan));
+        List* explain_owned_mmsearch =
+            list_length(cscan->custom_exprs) >= 4
+                ? reinterpret_cast<List*>(list_nth(cscan->custom_exprs, 3))
+                : NIL;
+        List* match_result_quals = list_length(cscan->custom_exprs) >= 5
+                                       ? reinterpret_cast<List*>(list_nth(cscan->custom_exprs, 4))
+                                       : NIL;
+        if (match_result_quals != NIL) {
+            const char* match_filter =
+                bioseq_column_pushdown_clauses_str(context, match_result_quals);
+            ExplainPropertyText("Bioseq Match Filter", match_filter, es);
+        }
         List* chunk_group_filter = storage_prunable_quals_without_mmsearch(
             postgres_list<List>(cscan->custom_exprs).get_second(), get_cached_stub_oids());
         if (chunk_group_filter != nullptr) {
@@ -723,19 +735,86 @@ export {
             ExplainPropertyText("Bioseq Vectorized Filter", vectorized_where_clauses, es);
         }
 
-        /* Read symbol_count calls from the plan so plain EXPLAIN lists metadata
-         * lookups too. The executor fills symbol_count_sites only on its first scan. */
+        /* Reuse the frozen scan snapshot for symbol-count and alignment policies. */
+        scan_state* explain_scan_state = scan_state::from_custom_scan_state(node);
+        const bioseq_scan_runtime* explain_runtime =
+            (explain_scan_state != nullptr && explain_scan_state->runtime_state != nullptr)
+                ? static_cast<const bioseq_scan_runtime*>(explain_scan_state->runtime_state)
+                : nullptr;
+        const per_scan_aligner_state* aligner_snapshot =
+            (explain_runtime != nullptr) ? &explain_runtime->aligner_state : nullptr;
+        frozen_scan_semantics explain_frozen_semantics{};
+        const bool explain_semantics_valid =
+            aligner_snapshot != nullptr && aligner_snapshot->execution_plan
+                ? true
+                : decode_bioseq_semantic_payload(cscan->custom_private, &explain_frozen_semantics);
+        const bool explain_read_sequence_index =
+            aligner_snapshot != nullptr && aligner_snapshot->execution_plan
+                ? explain_runtime->buffer.reads_sequence_index()
+            : explain_semantics_valid ? explain_frozen_semantics.read_sequence_index
+                                      : false;
+        const bioseq::indexing::index_read_requirement explain_index_read_requirement =
+            aligner_snapshot != nullptr && aligner_snapshot->execution_plan
+                ? aligner_snapshot->index_read_requirement
+            : explain_semantics_valid ? explain_frozen_semantics.index_read_requirement
+                                      : bioseq::indexing::index_read_requirement::allow;
+
+        if (explain_runtime && explain_runtime->placeholder_consts.quality_distinct_sources) {
+            const auto& counts = explain_runtime->placeholder_consts;
+            ExplainPropertyInteger("Bioseq Quality Index Hits", nullptr, counts.quality_index_hits, es);
+            ExplainPropertyInteger("Bioseq Quality Summary Cache Hits", nullptr, counts.quality_cache_hits, es);
+            ExplainPropertyInteger("Bioseq Quality Missing or Stale Fallbacks", nullptr, counts.quality_fallbacks, es);
+            ExplainPropertyInteger("Bioseq Quality Payload Validations", nullptr, counts.quality_validations, es);
+            ExplainPropertyInteger("Bioseq Quality Source Symbols Read", nullptr, counts.quality_source_symbols, es);
+            ExplainPropertyInteger("Bioseq Quality Summary Extractions", nullptr, counts.quality_distinct_sources, es);
+            ExplainPropertyInteger("Bioseq Quality Numeric Conversions", nullptr, counts.quality_numeric_conversions, es);
+        }
+
+        /* Read symbol_count calls from the plan so plain EXPLAIN lists their route
+         * too. The executor fills symbol_count_sites only on its first scan. */
         {
             StringInfoData meta_buf;
             initStringInfo(&meta_buf);
             bool first = true;
             const bioseq_stub_oids& oids_snapshot = get_cached_stub_oids();
+            // The target list may be NIL for constant/count projections. Walk
+            // its expressions so nested retained-operand helpers are included.
+            std::pair<const bioseq_stub_oids*, unsigned> retained_operands{&oids_snapshot, 0u};
+            const auto inspect_operand = [](
+                pg_expression_walk_cursor,
+                pg_node_view expression,
+                std::pair<const bioseq_stub_oids*, unsigned>& state) -> pg_walk_step {
+                if (const auto* function = expression.try_cast<FuncExpr>()) {
+                    if (function->funcid == state.first->alignment_query_sequence_oid)
+                        state.second |= 1u;
+                    if (function->funcid == state.first->alignment_reference_sequence_oid)
+                        state.second |= 2u;
+                }
+                return pg_walk_step::descend;
+            };
+            static_cast<void>(walk_pg_expression_including_root(
+                to_pg_node(node->ss.ps.plan->targetlist), retained_operands, inspect_operand));
+            // Merely requesting a helper does not make this scan its owner.
+            if (explain_owned_mmsearch != NIL && retained_operands.second != 0u)
+                ExplainPropertyText("Bioseq Retained Alignment Operands",
+                    retained_operands.second == 3u ? "query, reference"
+                    : retained_operands.second == 1u ? "query" : "reference", es);
             Relation scan_rel = node->ss.ss_currentRelation;
             for (auto tgt : postgres_list<TargetEntry>(node->ss.ps.plan->targetlist)) {
                 if (tgt == nullptr) {
                     continue;
                 }
                 FuncExpr* fe = try_cast_pg_node<FuncExpr>(to_pg_node(tgt->expr));
+                if (fe && oids_snapshot.quality_statistic_kind(fe->funcid) && list_length(fe->args) == 1) {
+                    auto* column = try_cast_pg_node<Var>(reinterpret_cast<Node*>(linitial(fe->args)));
+                    if (column && column->vartypmod >= 0 && bms_is_empty(column->varnullingrels)
+                        && is_quality_alphabet_code(compact_sequence_stdc_type_params::decode(column->vartypmod).alphabet_code)) {
+                        ExplainPropertyText("Bioseq Quality Summary",
+                            explain_read_sequence_index ? "symbol_counts candidate; exact bounded fallback"
+                                                        : "exact bounded source reduction", es);
+                        ExplainPropertyText("Bioseq Quality Mean Order", "numeric with 40 fractional digits", es);
+                    }
+                }
                 if (fe == nullptr || fe->funcid != oids_snapshot.symbol_count_oid ||
                     list_length(fe->args) != 2) {
                     continue;
@@ -790,45 +869,22 @@ export {
                                  rank);
             }
             if (!first) {
-                ExplainPropertyText("Bioseq Fetched From Meta", meta_buf.data, es);
+                ExplainPropertyText(explain_read_sequence_index
+                                        ? "Bioseq Symbol Count Index Candidates"
+                                        : "Bioseq Symbol Counts From Sequence",
+                                    meta_buf.data,
+                                    es);
             }
             pfree(meta_buf.data);
         }
 
         /* Show index-use estimates and the alignment pipeline only for mmsearch.
-         * A scan that only reads symbol_count metadata does not use the minimizer index. */
-        /* Reuse the scan snapshot for the index summary and  pipeline details. */
-        scan_state* explain_scan_state = scan_state::from_custom_scan_state(node);
-        const bioseq_scan_runtime* explain_runtime =
-            (explain_scan_state != nullptr && explain_scan_state->runtime_state != nullptr)
-                ? static_cast<const bioseq_scan_runtime*>(explain_scan_state->runtime_state)
-                : nullptr;
-        const per_scan_aligner_state* aligner_snapshot =
-            (explain_runtime != nullptr) ? &explain_runtime->aligner_state : nullptr;
-        frozen_scan_semantics explain_frozen_semantics{};
-        const bool explain_semantics_valid =
-            aligner_snapshot != nullptr && aligner_snapshot->execution_plan
-                ? true
-                : decode_bioseq_semantic_payload(cscan->custom_private, &explain_frozen_semantics);
-        const bool explain_read_sequence_index =
-            aligner_snapshot != nullptr && aligner_snapshot->execution_plan
-                ? explain_runtime->buffer.reads_sequence_index()
-            : explain_semantics_valid ? explain_frozen_semantics.read_sequence_index
-                                      : false;
-        const bioseq::indexing::index_read_requirement explain_index_read_requirement =
-            aligner_snapshot != nullptr && aligner_snapshot->execution_plan
-                ? aligner_snapshot->index_read_requirement
-            : explain_semantics_valid ? explain_frozen_semantics.index_read_requirement
-                                      : bioseq::indexing::index_read_requirement::allow;
+         * A symbol-count projection alone does not use the minimizer index. */
 
         {
             /* Use saved feature flags when available. Otherwise inspect the plan,
              * including mmsearch calls kept separately from ordinary scan filters. */
             const bioseq_stub_oids& explain_oids = get_cached_stub_oids();
-            List* explain_owned_mmsearch =
-                cscan != nullptr && list_length(cscan->custom_exprs) >= 4
-                    ? reinterpret_cast<List*>(list_nth(cscan->custom_exprs, 3))
-                    : NIL;
             scan_feature_flags features =
                 (aligner_snapshot != nullptr && aligner_snapshot->execution_plan)
                     ? aligner_snapshot->features

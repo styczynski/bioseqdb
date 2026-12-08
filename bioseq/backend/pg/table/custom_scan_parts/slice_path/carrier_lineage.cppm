@@ -164,6 +164,12 @@ export {
         }
         builder.producer_expressions.push_back(reinterpret_cast<Node*>(copyObject(expression)));
         builder.producer_dependencies.push_back(std::move(dependencies));
+        if (slice_project_is_sequence_conversion(expression, *builder.oids)) {
+            // Conversion executes as one opaque SQL expression. Only its physical
+            // inputs become lazy sources; its output never inherits source metadata.
+            builder.found = true;
+            slice_project_note_source_binding(builder, expression, stable_id);
+        }
         return stable_id;
     }
 
@@ -277,6 +283,28 @@ export {
         }
     }
 
+    struct slice_project_discovery {
+        slice_project_ir_builder* builder = nullptr;
+        bool found = false;
+    };
+
+    struct slice_project_discovery_visitor {
+        [[nodiscard]] pg_walk_step operator()(pg_expression_walk_cursor,
+                                              pg_node_view node,
+                                              slice_project_discovery& discovery) const {
+            if (slice_project_node_opcode(node.get(), *discovery.builder->oids).has_value() ||
+                slice_project_is_sequence_conversion(node.get(), *discovery.builder->oids)) {
+                if (contain_volatile_functions(node.get())) {
+                    return pg_walk_step::skip_subtree;
+                }
+                (void)slice_project_build_ir_node(*discovery.builder, node.get());
+                discovery.found = true;
+                return pg_walk_step::skip_subtree;
+            }
+            return pg_walk_step::descend;
+        }
+    };
+
     [[nodiscard]] std::uint32_t slice_project_build_ir_node(slice_project_ir_builder& builder,
                                                             Node* expression) {
         check_stack_depth();
@@ -284,6 +312,16 @@ export {
             return 0u;
         const auto operation = slice_project_node_opcode(expression, *builder.oids);
         if (!operation.has_value()) {
+            if (slice_project_is_sequence_conversion(expression, *builder.oids)) {
+                /* Describe nested operations without treating a conversion as a
+                 * transparent dependency. PostgreSQL still evaluates the whole
+                 * cast, and its result keeps its own opaque producer identity. */
+                slice_project_discovery discovery{&builder};
+                slice_project_discovery_visitor visitor;
+                for (Node* argument : postgres_list<Node>(slice_project_call_arguments(expression))) {
+                    walk_pg_expression_including_root(argument, discovery, visitor);
+                }
+            }
             return slice_project_add_producer(builder, expression);
         }
         builder.found = true;
@@ -295,7 +333,8 @@ export {
         }
         if (List* arguments = slice_project_call_arguments(expression); arguments != NIL) {
             for (Node* argument : postgres_list<Node>(arguments)) {
-                if (slice_project_node_opcode(argument, *builder.oids).has_value()) {
+                if (slice_project_node_opcode(argument, *builder.oids).has_value() ||
+                    slice_project_is_sequence_conversion(argument, *builder.oids)) {
                     (void)slice_project_build_ir_node(builder, argument);
                 } else if (exprType(argument) == builder.oids->bioseq_seq_type_oid) {
                     (void)slice_project_add_producer(builder, argument);
@@ -317,7 +356,8 @@ export {
         } else if (IsA(expression, SubscriptingRef)) {
             auto* subscript = reinterpret_cast<SubscriptingRef*>(expression);
             Node* source = reinterpret_cast<Node*>(subscript->refexpr);
-            if (slice_project_node_opcode(source, *builder.oids).has_value()) {
+            if (slice_project_node_opcode(source, *builder.oids).has_value() ||
+                slice_project_is_sequence_conversion(source, *builder.oids)) {
                 (void)slice_project_build_ir_node(builder, source);
             } else {
                 (void)slice_project_add_producer(builder, source);
@@ -325,27 +365,6 @@ export {
         }
         return slice_project_add_producer(builder, expression);
     }
-
-    struct slice_project_discovery {
-        slice_project_ir_builder* builder = nullptr;
-        bool found = false;
-    };
-
-    struct slice_project_discovery_visitor {
-        [[nodiscard]] pg_walk_step operator()(pg_expression_walk_cursor,
-                                              pg_node_view node,
-                                              slice_project_discovery& discovery) const {
-            if (slice_project_node_opcode(node.get(), *discovery.builder->oids).has_value()) {
-                if (contain_volatile_functions(node.get())) {
-                    return pg_walk_step::skip_subtree;
-                }
-                (void)slice_project_build_ir_node(*discovery.builder, node.get());
-                discovery.found = true;
-                return pg_walk_step::skip_subtree;
-            }
-            return pg_walk_step::descend;
-        }
-    };
 
     [[nodiscard]] bool slice_project_discover_target(PathTarget* target,
                                                      slice_project_ir_builder& builder) {

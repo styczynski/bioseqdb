@@ -18,6 +18,7 @@ import bioseq.common.checked_arithmetic;
 import bioseq.pipeline.runtime_contract;
 import bioseq.sequences;
 import bioseq.sequences.kmers;
+import bioseq.sequences.kmers.hashers.base;
 import bioseq.sequences.kmers.highway_minimizer_contract;
 import bioseq.sequences.kmers.vulkan_minimizers;
 import bioseq.storage.scanner;
@@ -42,9 +43,9 @@ inline constexpr std::uint32_t k_minimizer_hash_semantics_revision = 1u;
 /// Revision of the saved segment-local position encoding: `(local_bp << 1) | strand`.
 inline constexpr std::uint32_t k_minimizer_segment_local_position_encoding_revision = 2u;
 /// Revision of the grouped-SoA payload byte layout.
-inline constexpr std::uint16_t k_grouped_soa_payload_layout_abi_revision = 1u;
+inline constexpr std::uint16_t k_grouped_soa_payload_layout_abi_revision = 2u;
 /// Revision consumed by grouped-SoA GPU readers.
-inline constexpr std::uint32_t k_grouped_soa_gpu_abi_revision = 3u;
+inline constexpr std::uint32_t k_grouped_soa_gpu_abi_revision = 4u;
 /// Magic word stored at the start of the grouped-SoA manifest extension.
 inline constexpr std::uint32_t k_grouped_soa_extension_magic = 0x42494f53u;
 /// Revision encoded in the grouped-SoA manifest extension.
@@ -52,7 +53,8 @@ inline constexpr std::uint16_t k_grouped_soa_extension_layout_revision = 2u;
 /// Exact byte length of the grouped-SoA manifest extension.
 inline constexpr std::uint16_t k_grouped_soa_extension_bytes = 48u;
 /// DNA4 identifier in the saved format. It is the index in supported_alphabets.
-inline constexpr std::uint16_t k_minimizer_persisted_dna4_alphabet_code = 0u;
+inline constexpr std::uint16_t k_minimizer_persisted_dna4_alphabet_code =
+    ::bioseq::minimizers::minimizer_profile_alphabet_id<seq::dna4>();
 /// DNA5 identifier from the minimizer profile registry used by queries.
 inline constexpr std::uint16_t k_minimizer_persisted_dna5_alphabet_code =
     ::bioseq::minimizers::minimizer_profile_alphabet_id<seq::dna5>();
@@ -70,7 +72,7 @@ inline constexpr std::uint16_t k_minimap_scheme_revision = 0u;
 /// Saved identifier for  the 32-bit ntHash r7 sum scheme.
 inline constexpr std::uint16_t k_bounded_nthash_u32_r7_sum_scheme_id = 1u;
 /// Saved revision of the 32-bit ntHash r7 sum scheme.
-inline constexpr std::uint16_t k_bounded_nthash_u32_r7_sum_scheme_revision = 1u;
+inline constexpr std::uint16_t k_bounded_nthash_u32_r7_sum_scheme_revision = 2u;
 /// Sentinel used when no persisted minimizer scheme is selected.
 inline constexpr std::uint16_t k_invalid_minimizer_scheme_id =
     (std::numeric_limits<std::uint16_t>::max)();
@@ -128,7 +130,7 @@ enum class minimizer_producer_backend : std::uint8_t {
 };
 
 /// Version of the producer IDs, stored in manifest byte 127.
-inline constexpr std::uint8_t k_minimizer_producer_identity_revision = 1u;
+inline constexpr std::uint8_t k_minimizer_producer_identity_revision = 2u;
 
 /// Identifies a minimizer implementation and the version of its saved ID.
 struct minimizer_producer_identity {
@@ -190,19 +192,78 @@ is_supported_minimizer_scheme_identity(std::uint16_t scheme_id,
             scheme_revision == k_bounded_nthash_u32_r7_sum_scheme_revision);
 }
 
-/// Get the hash and selection scheme used by a backend. For exact_simd this
-/// describes the continuation/index path. Unknown backends return, an invalid identity.
+/// Resolve the hash/selection scheme from backend and complete native exact-key capacity.
 [[nodiscard]] constexpr minimizer_scheme_identity
-minimizer_scheme_identity_for_backend(minimizer_sketch_backend backend) noexcept {
+minimizer_scheme_identity_for_backend(minimizer_sketch_backend backend,
+    std::size_t alphabet_code, std::size_t kmer_size) noexcept {
+    const auto rank_bits = bioseq::minimizers::exact_rank_bits_for_alphabet_code(alphabet_code);
+    if (!rank_bits || kmer_size == 0u)
+        return {};
+    const bool exact_fits = bioseq::minimizers::exact_minimizer_shape_fits(*rank_bits, kmer_size);
     switch (backend) {
     case minimizer_sketch_backend::scalar:
     case minimizer_sketch_backend::vulkan_segment:
-    case minimizer_sketch_backend::exact_simd:
-        return k_minimap_scheme_identity;
+        if (exact_fits) return k_minimap_scheme_identity;
+        [[fallthrough]];
     case minimizer_sketch_backend::bounded_nthash_simd:
-        return k_bounded_nthash_u32_r7_sum_scheme_identity;
+        return kmer_size <= 31u ? k_bounded_nthash_u32_r7_sum_scheme_identity
+                               : minimizer_scheme_identity{};
+    case minimizer_sketch_backend::exact_simd:
+        return exact_fits ? k_minimap_scheme_identity : minimizer_scheme_identity{};
     }
     return {};
+}
+
+/// The ordinary untagged format has one exact profile per source alphabet.
+/// Its window stays fixed; its k is bounded by the exact hash word capacity.
+inline constexpr std::size_t k_ordinary_minimizer_index_window_size = 10u;
+
+/** Derive the ordinary index's fixed k from native exact-rank width, without changing query k. */
+[[nodiscard]] constexpr std::size_t ordinary_minimizer_index_kmer_size(
+    const std::size_t exact_rank_bits) noexcept {
+    constexpr std::size_t default_kmer_size = 15u;
+    constexpr std::size_t hash_capacity = std::numeric_limits<std::uint64_t>::digits;
+    return exact_rank_bits == 0u || exact_rank_bits > hash_capacity
+        ? 0u : std::min(default_kmer_size, hash_capacity / exact_rank_bits);
+}
+
+/** Check a requested query against the ordinary format identified by its source alphabet. */
+[[nodiscard]] constexpr bool ordinary_minimizer_index_parameters_match(
+    const std::size_t alphabet_code,
+    const std::int64_t kmer_size,
+    const std::int64_t window_size) noexcept {
+    const auto rank_bits = bioseq::minimizers::exact_rank_bits_for_alphabet_code(alphabet_code);
+    return rank_bits.has_value() && kmer_size > 0 &&
+        static_cast<std::uint64_t>(kmer_size) == ordinary_minimizer_index_kmer_size(*rank_bits) &&
+        window_size == static_cast<std::int64_t>(k_ordinary_minimizer_index_window_size);
+}
+
+/** Bind the optional erased alphabet code to the typed ordinary source before any writes. */
+template <sequence_alphabet p_alphabet>
+[[nodiscard]] inline std::uint8_t ordinary_minimizer_index_alphabet_code(
+    const std::uint8_t requested_code) {
+    constexpr auto typed_code = bioseq::minimizers::minimizer_profile_alphabet_id<p_alphabet>();
+    static_assert(typed_code < bioseq::minimizers::k_unbound_packed_alphabet_code);
+    if (requested_code != bioseq::minimizers::k_unbound_packed_alphabet_code &&
+        requested_code != typed_code) {
+        throw exact_simd_index_runtime_error{exact_simd_index_status::unsupported_alphabet,
+            "ordinary minimizer source alphabet disagrees with its typed registry identity"};
+    }
+    return static_cast<std::uint8_t>(typed_code);
+}
+
+/** Ordinary storage's alphabet-derived fixed k always fits; explicit bounded producers cannot write it. */
+[[nodiscard]] constexpr bool ordinary_minimizer_index_backend_supported(
+    const minimizer_sketch_backend backend) noexcept {
+    switch (backend) {
+    case minimizer_sketch_backend::scalar:
+    case minimizer_sketch_backend::exact_simd:
+    case minimizer_sketch_backend::vulkan_segment:
+        return true;
+    case minimizer_sketch_backend::bounded_nthash_simd:
+        return false;
+    }
+    return false;
 }
 
 /**
@@ -229,17 +290,24 @@ minimizer_algorithm_for_explicit_sketch_backend(minimizer_sketch_backend backend
 /// Get the hsh and selection scheme for a saved producer identity.
 /// Unsupported IDs or revisions return  an invalid scheme.
 [[nodiscard]] constexpr minimizer_scheme_identity
-minimizer_scheme_identity_for_producer_backend(minimizer_producer_identity identity) noexcept {
+minimizer_scheme_identity_for_producer_backend(minimizer_producer_identity identity,
+    std::size_t alphabet_code, std::size_t kmer_size) noexcept {
     if (!is_supported_minimizer_producer_backend_identity(identity)) {
         return {};
     }
     switch (identity.id) {
     case minimizer_producer_backend::scalar:
+        return minimizer_scheme_identity_for_backend(
+            minimizer_sketch_backend::scalar, alphabet_code, kmer_size);
     case minimizer_producer_backend::exact_simd:
+        return minimizer_scheme_identity_for_backend(
+            minimizer_sketch_backend::exact_simd, alphabet_code, kmer_size);
     case minimizer_producer_backend::vulkan_segment:
-        return k_minimap_scheme_identity;
+        return minimizer_scheme_identity_for_backend(
+            minimizer_sketch_backend::vulkan_segment, alphabet_code, kmer_size);
     case minimizer_producer_backend::bounded_nthash_simd:
-        return k_bounded_nthash_u32_r7_sum_scheme_identity;
+        return minimizer_scheme_identity_for_backend(
+            minimizer_sketch_backend::bounded_nthash_simd, alphabet_code, kmer_size);
     case minimizer_producer_backend::invalid:
         break;
     }
@@ -351,7 +419,7 @@ struct minimizer_generation_algorithm_identity {
         ::bioseq::minimizers::minimizer_highway_owner_id::none;
     std::uint16_t alphabet_id = 0u;
     std::uint8_t record_position_log2 = 0u;
-    std::uint8_t physical_kmer_size = 0u;
+    std::uint8_t hash_bits = 0u;
     minimizer_scalar_width hash_width = minimizer_scalar_width::u32;
     std::uint8_t packed_storage_bits = 0u;
     std::uint16_t runtime_kmer_size = 0u;
@@ -362,8 +430,8 @@ struct minimizer_generation_algorithm_identity {
     operator==(const minimizer_generation_algorithm_identity&) const = default;
 };
 
-static_assert(k_grouped_soa_payload_layout_abi_revision == 1u);
-static_assert(k_minimizer_producer_identity_revision == 1u);
+
+
 static_assert(k_grouped_soa_payload_layout_abi_revision ==
               ::bioseq::minimizers::minimizer_profile_payload_layout_abi_revision);
 static_assert(k_minimizer_producer_identity_revision ==
@@ -442,17 +510,20 @@ make_minimizer_generation_algorithm_identity(
                                                          selection.packed_storage_bits);
     using family_type = minimizer_physical_layout_family;
     using algorithm_type = ::bioseq::simd::minimizer_algorithm;
-    const family_type expected_family =
-        selection.requested_algorithm == algorithm_type::bounded_nthash_simd ||
-                selection.requested_algorithm == algorithm_type::two_stack_nthash
-            ? family_type::fixed_u32_hash_legacy_k15
+    const bool uses_bounded_hash = selection.requested_algorithm == algorithm_type::bounded_nthash_simd ||
+        ((selection.requested_algorithm == algorithm_type::vulkan_minimap_integer
+                || selection.requested_algorithm == algorithm_type::scalar)
+            && !exact_minimizer_shape_fits_for_alphabet_code(
+                selection.alphabet_id, selection.runtime_kmer_size));
+    const family_type expected_family = uses_bounded_hash
+            ? family_type::fixed_u32_hash
             : selection.effective_algorithm == algorithm_type::scalar
                 ? family_type::minimap2_scalar_reference_exact_k
                 : family_type::minimap2_reference_exact_k;
     if (record == nullptr || binding == nullptr || selection.family != expected_family ||
         record->record_id != selection.record_id ||
         record->position_log2 != selection.record_position_log2 ||
-        record->physical_kmer_size != selection.physical_kmer_size ||
+        record->hash_bits != selection.hash_bits ||
         binding->requested_algorithm != selection.requested_algorithm ||
         binding->effective_algorithm != selection.effective_algorithm ||
         binding->alphabet_id != selection.alphabet_id ||
@@ -470,7 +541,7 @@ make_minimizer_generation_algorithm_identity(
         .highway_owner_id = binding->highway_owner_id,
         .alphabet_id = selection.alphabet_id,
         .record_position_log2 = selection.record_position_log2,
-        .physical_kmer_size = selection.physical_kmer_size,
+        .hash_bits = selection.hash_bits,
         .hash_width = selection.hash_width,
         .packed_storage_bits = selection.packed_storage_bits,
         .runtime_kmer_size = selection.runtime_kmer_size,
@@ -498,7 +569,7 @@ make_minimizer_generation_algorithm_identity(
            identity.packed_storage_bits % 8u == 0u &&
            record->record_id == identity.physical_record_id &&
            record->position_log2 == identity.record_position_log2 &&
-           record->physical_kmer_size == identity.physical_kmer_size &&
+           record->hash_bits == identity.hash_bits &&
            binding->requested_algorithm == identity.requested_algorithm &&
            binding->effective_algorithm == identity.effective_algorithm &&
            binding->alphabet_id == identity.alphabet_id &&
@@ -676,6 +747,20 @@ struct grouped_soa_bucket_directory_entry;
            width == minimizer_scalar_width::u64;
 }
 
+/**
+ * Choose the existing canonical query transport for a physical hash width.
+ * The narrow grouped reader accepts H32 only; H16 uses the existing general
+ * uint64 reader, as H64 does. This does not change the physical hash identity.
+ * Return zero for an unsupported physical width.
+ */
+[[nodiscard]] constexpr std::uint8_t canonical_minimizer_query_hash_storage_width(
+    const minimizer_scalar_width physical_width) noexcept {
+    if (!is_minimizer_scalar_width(physical_width)) return 0u;
+    return physical_width == minimizer_scalar_width::u32
+        ? static_cast<std::uint8_t>(sizeof(std::uint32_t))
+        : static_cast<std::uint8_t>(sizeof(std::uint64_t));
+}
+
 /// Return the largest unsigned integer for this width, or zero for an unknown width.
 [[nodiscard]] constexpr std::uint64_t
 minimizer_scalar_width_max(minimizer_scalar_width width) noexcept {
@@ -706,13 +791,15 @@ select_grouped_soa_hash_width(minimizer_scheme_identity scheme,
         }
         return minimizer_scalar_width::u32;
     }
-    if (scheme != k_minimap_scheme_identity || kmer_size > 31u) {
+    const auto rank_bits = ::bioseq::minimizers::exact_rank_bits_for_alphabet_code(alphabet_code);
+    const auto hash_bits = rank_bits
+        ? bioseq::common::checked_mul(*rank_bits, static_cast<std::size_t>(kmer_size))
+        : std::nullopt;
+    if (scheme != k_minimap_scheme_identity || !hash_bits || *hash_bits > 64u) {
         return std::unexpected(minimizer_generation_encoding_error::storage_contract_mismatch);
     }
-    if (kmer_size <= 8u)
-        return minimizer_scalar_width::u16;
-    if (kmer_size <= 16u)
-        return minimizer_scalar_width::u32;
+    if (*hash_bits <= 16u) return minimizer_scalar_width::u16;
+    if (*hash_bits <= 32u) return minimizer_scalar_width::u32;
     return minimizer_scalar_width::u64;
 }
 
@@ -744,7 +831,8 @@ derive_grouped_soa_minimizer_profile(minimizer_scheme_identity scheme,
     const std::uint64_t max_hash =
         scheme == k_bounded_nthash_u32_r7_sum_scheme_identity
             ? static_cast<std::uint64_t>((std::numeric_limits<std::uint32_t>::max)())
-            : (std::uint64_t{1u} << (2u * kmer_size)) - 1u;
+            : *bioseq::common::checked_low_bits_mask<std::uint64_t>(
+                *::bioseq::minimizers::exact_rank_bits_for_alphabet_code(alphabet_code) * kmer_size);
     return grouped_soa_minimizer_profile{
         .layout = minimizer_generation_layout::grouped_soa_segment_local,
         .minimizer_scheme = scheme,
@@ -1012,7 +1100,8 @@ expected_grouped_soa_generation_identity_for_backend(
     std::uint16_t kmer_size,
     std::uint16_t window_size,
     std::optional<std::uint64_t> max_occ_cap = std::nullopt) noexcept {
-    const minimizer_scheme_identity scheme = minimizer_scheme_identity_for_backend(backend);
+    const minimizer_scheme_identity scheme = minimizer_scheme_identity_for_backend(
+        backend, alphabet_code, kmer_size);
     const minimizer_producer_identity producer_backend =
         minimizer_producer_backend_identity_for_backend(backend);
     const auto profile = derive_grouped_soa_minimizer_profile(

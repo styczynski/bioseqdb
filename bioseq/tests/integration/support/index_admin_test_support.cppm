@@ -36,6 +36,8 @@ inline constexpr std::string_view k_table = "index_admin_t";
         long long expected_scheme_identity,
         long long expected_scheme_revision,
         long long expected_producer_identity) {
+    // This SQL-only fixture independently pins the persisted producer format.
+    constexpr unsigned expected_producer_revision = 2;
     const row_t inspected = query_one(ctx, fmt::format(
         "WITH inspected AS ("
         " SELECT bioseq.inspect_ready_hash_major_minimizer_generation("
@@ -58,7 +60,7 @@ inline constexpr std::string_view k_table = "index_admin_t";
         "  AND (j->>'column_attno')::bigint>0 "
         "  AND j->>'index_name'='{}' "
         "  AND j->>'query_key'=j->'source'->>'sequence_rowno' "
-        "  AND (j->'source'->>'locator_revision')::bigint=3 "
+        "  AND (j->'source'->>'locator_revision')::bigint=4 "
         "  AND (j->'source'->>'num_fragments')::bigint>0 "
         "  AND (j->'source'->>'source_epoch')::bigint>0 "
         "  AND (j->'source'->>'alphabet_code')::bigint=0 "
@@ -113,7 +115,7 @@ inline constexpr std::string_view k_table = "index_admin_t";
         "  AND (j->'manifest'->'compatibility'->>"
         "       'count_semantics_revision')::bigint=1 "
         "  AND (j->'manifest'->'compatibility'->>"
-        "       'producer_backend_revision')::bigint=1 "
+        "       'producer_backend_revision')::bigint={} "
         "  AND (j->'manifest'->'compatibility'->>"
         "       'controls_per_block')::bigint=4096 "
         "  AND (j->'manifest'->'compatibility'->>'hash_seed')::bigint=0 "
@@ -160,7 +162,7 @@ inline constexpr std::string_view k_table = "index_admin_t";
         "       'stored_posting_width_bytes')::bigint "
         " THEN '1' ELSE '0' END "
         "FROM inspected;",
-        table, index_name, sequence_rowno, index_name));
+        table, index_name, sequence_rowno, index_name, expected_producer_revision));
     REQUIRE(inspected.size() == 9);
     for (const auto& field : inspected) {
         REQUIRE(field.has_value());
@@ -174,7 +176,7 @@ inline constexpr std::string_view k_table = "index_admin_t";
     REQUIRE(inspected[5].value()
             == std::to_string(expected_scheme_revision));
     REQUIRE(inspected[6].value() == std::to_string(expected_producer_identity));
-    REQUIRE(inspected[7].value() == "1");
+    REQUIRE(inspected[7].value() == std::to_string(expected_producer_revision));
     REQUIRE(inspected[8].value() == "1");
     return generation_id;
 }
@@ -207,7 +209,7 @@ inline constexpr std::string_view k_table = "index_admin_t";
     REQUIRE(inspected[3].value() == "15");
     REQUIRE(inspected[4].value() == "10");
     // Check the format revisions expected by this fragment-index inspector
-    REQUIRE(inspected[5].value() == "3");
+    REQUIRE(inspected[5].value() == "4");
     REQUIRE(inspected[6].value() == "2");
     REQUIRE(inspected[7].value()
             == std::to_string(expected_position_segment_span_bp));
@@ -309,7 +311,7 @@ void require_preserved_ready_bioseq_source_evidence(
     REQUIRE(source[0].value() == "1");
     REQUIRE(source[1].value() == "1");
     REQUIRE(std::stoll(source[2].value()) > 0);
-    REQUIRE(source[3].value() == "3");
+    REQUIRE(source[3].value() == "4");
     REQUIRE(source[4].value() == "1");
     REQUIRE(source[5].value()
             == std::to_string(k_hoe_probe_sequence.size()));

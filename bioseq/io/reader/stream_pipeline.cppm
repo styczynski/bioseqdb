@@ -9,6 +9,7 @@ module;
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <libassert/assert.hpp>
 #include <span>
 #include <string>
 #include <string_view>
@@ -27,6 +28,7 @@ import bioseq.io.buffer;
 import bioseq.io.fasta;
 import bioseq.io.fastq;
 import bioseq.io.sources;
+import bioseq.io.sinks;
 
 namespace bioseq::io::detail {
 
@@ -35,6 +37,8 @@ namespace bioseq::io::detail {
 /// Between them, `chunk` borrows packed words for the duration of the call
 /// If the sink provides `chunk_owned`, it takes the word vector instead.
 /// Only the final chunk can contain padding, and it has `end_of_record` set.
+/// Chunks are provisional: only `end_record` may publish a record. An error
+/// leaves its current record unfinished; the sink must discard that ownership.
 template <sequence_alphabet p_alphabet,
           typename p_storage_unit,
           sequence_file_format p_file_format,
@@ -49,27 +53,38 @@ template <sequence_alphabet p_alphabet,
     constexpr std::size_t bits_per_char = stream_traits_type::bits_per_char;
     constexpr std::size_t letters_per_unit = stream_traits_type::letters_per_unit;
 
-    buffer_slab slab(options.io.initial_buffer_size);
+    buffer_slab slab(options);
     std::size_t records_emitted = 0;
     bool aborted = false;
     std::string captured_error;
     std::size_t global_offset_base = 0;
 
     // Save and report only the first terminal pipeline, error.
-    auto failure_capture = [&aborted, &captured_error, &failure_fn](std::string&& msg) {
+    auto failure_capture = [&aborted, &captured_error, &failure_fn](std::string&& msg,
+            input_failure_kind kind = input_failure_kind::other) {
         if (!aborted) {
             captured_error = msg;
-            failure_fn(std::move(msg));
+            report_failure(failure_fn, std::move(msg), kind);
         }
         aborted = true;
     };
 
-    // Sequence words are drained between parser calls. Headers stay in scratch
-    // until the  record finishes. FASTQ qualities are parsed but not sent to the
-    // sink, and their scratch space is cleared after a chunk or record is emitted.
-    std::vector<char> header_scratch;
+    // No refill, parser or output callback may observe an unallocated slab.
+    if (slab.raw() == nullptr) {
+        if (options.io.max_buffer_size == 0u)
+            emit_failure(failure_capture, "input buffer limit is zero");
+        else
+            emit_failure(failure_capture, "cannot allocate input buffer (initial={}, maximum={})",
+                options.io.initial_buffer_size, options.io.max_buffer_size);
+        return std::unexpected(std::move(captured_error));
+    }
+
+    // Sequence words are drained between parser calls. Headers remain until
+    // completion; the shared FASTQ parser counts qualities without retaining them.
+    std::vector<char> header_scratch; // Batch parser attachment remains empty in the streaming path.
+    raw_header_buffer header_buffer;
     std::vector<p_storage_unit> seq_scratch;
-    std::vector<std::uint8_t> quality_scratch; // FASTQ content is ignored here.
+    std::vector<std::uint8_t> quality_scratch; // Attached but empty: retention is disabled.
 
     bool record_open = false; // begin_record already called
     std::size_t completed_header_start = 0;
@@ -79,16 +94,25 @@ template <sequence_alphabet p_alphabet,
 
     // Clear the scratch buffers after delivering a record.
     auto reset_record =
-        [&completed_padding, &header_scratch, &quality_scratch, &record_open, &seq_scratch]() {
+        [&completed_padding, &header_scratch, &header_buffer, &quality_scratch, &record_open, &seq_scratch]() {
             header_scratch.clear();
+            header_buffer.reset();
             seq_scratch.clear();
             quality_scratch.clear();
             record_open = false;
             completed_padding = 0;
         };
 
+    // Ownership-capable sinks keep the raw header until end_record; ordinary sinks borrow it.
+    auto begin_record = [&sink, &header_buffer]() {
+        if constexpr (requires(p_sink& destination, admitted_byte_buffer&& owner) {
+            destination.begin_record_owned(std::move(owner));
+        }) sink.begin_record_owned(header_buffer.take());
+        else sink.begin_record(header_buffer.view());
+    };
+
     // Give the sink the packed words, then prepare empty scratch for further input.
-    auto emit_stream_chunk = [&options, &quality_scratch, &seq_scratch, &sink](
+    auto emit_stream_chunk = [&seq_scratch, &sink, initial_capacity = slab.capacity](
                                  std::uint64_t chunk_bp, bool end_of_record) {
         if constexpr (requires(p_sink& sink_ref,
                                std::vector<p_storage_unit>&& owned_words,
@@ -99,7 +123,7 @@ template <sequence_alphabet p_alphabet,
             sink.chunk_owned(std::move(seq_scratch), chunk_bp, end_of_record);
             seq_scratch = {};
             seq_scratch.reserve(std::max<std::size_t>(
-                options.io.initial_buffer_size / sizeof(p_storage_unit), 1024));
+                initial_capacity / sizeof(p_storage_unit), 1024));
         } else {
             sink.chunk(packed_sequence_chunk<p_storage_unit>{
                 std::span<const p_storage_unit>(seq_scratch.data(), seq_scratch.size()),
@@ -107,17 +131,16 @@ template <sequence_alphabet p_alphabet,
                 end_of_record});
             seq_scratch.clear();
         }
-        quality_scratch.clear();
     };
 
     // Send completed words before refilling the input buffer. The header is
     // complete once any bdy words are available.
     auto drain_partial =
-        [&emit_stream_chunk, &header_scratch, &record_open, &seq_scratch, &sink]() {
+        [&emit_stream_chunk, &begin_record, &record_open, &seq_scratch]() {
             if (seq_scratch.empty())
                 return;
             if (!record_open) {
-                sink.begin_record(std::string_view(header_scratch.data(), header_scratch.size()));
+                begin_record();
                 record_open = true;
             }
             // The encoder keeps a partial  word in its state until record completion.
@@ -134,15 +157,14 @@ template <sequence_alphabet p_alphabet,
                             &completed_header_start,
                             &completed_padding,
                             &emit_stream_chunk,
-                            &header_scratch,
+                            &begin_record,
                             &record_open,
                             &records_emitted,
                             &reset_record,
                             &seq_scratch,
                             &sink]() {
         if (!record_open) {
-            sink.begin_record(std::string_view(header_scratch.data() + completed_header_start,
-                                               completed_header_size));
+            begin_record();
             record_open = true;
         }
         const std::uint64_t scratch_bp =
@@ -197,13 +219,14 @@ template <sequence_alphabet p_alphabet,
             bool need_refill = false;
             while (!aborted) {
                 parser_state.attach_to_batch(header_scratch, seq_scratch);
+                parser_state.streamed_header = &header_buffer;
                 const auto step = parse_one_fasta_record<p_alphabet, p_storage_unit>(
                     parser_state,
                     slab.raw(),
                     slab.fill_size,
                     slab.is_eof,
                     slab.parse_cursor,
-                    global_offset_base + slab.parse_cursor,
+                    global_offset_base,
                     emit_fasta,
                     failure_capture);
                 slab.parse_cursor = step.cursor;
@@ -212,8 +235,7 @@ template <sequence_alphabet p_alphabet,
                     continue;
                 }
                 if (step.outcome == parse_outcome::at_end_of_file) {
-                    if (record_open)
-                        complete_record();
+                    DEBUG_ASSERT(!record_open, "parser EOF must follow record completion");
                     if (aborted)
                         return std::unexpected(captured_error);
                     return records_emitted;
@@ -227,12 +249,11 @@ template <sequence_alphabet p_alphabet,
             }
             if (!need_refill)
                 continue;
-            if (slab.is_eof && slab.parse_cursor == slab.fill_size) {
-                if (record_open)
-                    complete_record();
-                if (aborted)
-                    return std::unexpected(captured_error);
-                return records_emitted;
+            if (slab.is_eof) {
+                reset_record();
+                emit_failure(failure_capture, "truncated sequence record at file position {}",
+                             global_offset_base + slab.fill_size);
+                return std::unexpected(captured_error);
             }
             global_offset_base += slab.parse_cursor;
             (void)slab.make_room();
@@ -241,6 +262,22 @@ template <sequence_alphabet p_alphabet,
 
     } else {
         fastq_parser_state<p_storage_unit, bits_per_char, letters_per_unit> parser_state;
+        parser_state.retain_quality = false;
+        auto deliver_quality = [&sink, &record_open, &begin_record](
+                std::span<const std::uint8_t> bytes, std::size_t offset) {
+            if constexpr (requires { sink.quality_chunk(bytes, offset); }) {
+                if (!record_open) {
+                    begin_record();
+                    record_open = true;
+                }
+                sink.quality_chunk(bytes, offset);
+            }
+            return true;
+        };
+        parser_state.quality_sink_state = &deliver_quality;
+        parser_state.quality_sink = [](void* state, std::span<const std::uint8_t> bytes, std::size_t offset) {
+            return (*static_cast<decltype(deliver_quality)*>(state))(bytes, offset);
+        };
         // Capture the completed FASTQ header and final-word padding.
         auto emit_fastq = [&capture_completion](std::size_t header_start,
                                                 std::size_t header_size,
@@ -274,13 +311,14 @@ template <sequence_alphabet p_alphabet,
             bool need_refill = false;
             while (!aborted) {
                 parser_state.attach_to_batch(header_scratch, seq_scratch, quality_scratch);
+                parser_state.streamed_header = &header_buffer;
                 const auto step = parse_one_fastq_record<p_alphabet, p_storage_unit>(
                     parser_state,
                     slab.raw(),
                     slab.fill_size,
                     slab.is_eof,
                     slab.parse_cursor,
-                    global_offset_base + slab.parse_cursor,
+                    global_offset_base,
                     options.encoder.strict_fastq,
                     emit_fastq,
                     failure_capture);
@@ -290,8 +328,7 @@ template <sequence_alphabet p_alphabet,
                     continue;
                 }
                 if (step.outcome == parse_outcome::at_end_of_file) {
-                    if (record_open)
-                        complete_record();
+                    DEBUG_ASSERT(!record_open, "parser EOF must follow record completion");
                     if (aborted)
                         return std::unexpected(captured_error);
                     return records_emitted;
@@ -305,12 +342,11 @@ template <sequence_alphabet p_alphabet,
             }
             if (!need_refill)
                 continue;
-            if (slab.is_eof && slab.parse_cursor == slab.fill_size) {
-                if (record_open)
-                    complete_record();
-                if (aborted)
-                    return std::unexpected(captured_error);
-                return records_emitted;
+            if (slab.is_eof) {
+                reset_record();
+                emit_failure(failure_capture, "truncated sequence record at file position {}",
+                             global_offset_base + slab.fill_size);
+                return std::unexpected(captured_error);
             }
             global_offset_base += slab.parse_cursor;
             (void)slab.make_room();

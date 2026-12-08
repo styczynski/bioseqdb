@@ -18,7 +18,9 @@ import bioseq.common.checked_arithmetic;
 import bioseq.common.memory_budget;
 import bioseq.highway.dispatch_contract;
 import bioseq.sequences;
+import bioseq.simd.utils;
 import bioseq.sequences.kmers;
+import bioseq.sequences.kmers.minimizer_physical_registry;
 import bioseq.sequences.kmers.two_stack_minimizers;
 import bioseq.sequences.cigar;
 import bioseq.alignment;
@@ -45,6 +47,7 @@ import bioseq.storage.size;
 import bioseq.indexing.type;
 import bioseq.indexing.minimizer_hashmap;
 import bioseq.indexing.minimizer_index;
+import bioseq.indexing.minimizer_sequence.admitted_runs;
 import bioseq.gpu.vulkan.runtime;
 import bioseq.sequences.kmers.vulkan_minimizers;
 import bioseq.indexing.gpu_minimizer_index;
@@ -55,6 +58,120 @@ import bioseq.parallelism.pool;
 import bioseq.parallelism.memory_admission;
 import bioseq.parallelism.pipeline_ops;
 import :execution_plan_context;
+
+export namespace bioseq::simd {
+
+/** Collect valid hash candidates using shared occurrence pruning, geometry and sorting. */
+template<class p_minimizer, minimizer_lookup_index p_index, sequence_alphabet Alphabet>
+[[nodiscard]] std::expected<void, alignment_contract_error> collect_seed_hits(
+    std::span<const p_minimizer> query_minimizers, const p_index& target_index,
+    bioseq::storage::lazy_sequence_view<Alphabet> query,
+    bioseq::storage::lazy_sequence_view<Alphabet> target,
+    std::int32_t max_occ, std::int32_t kmer_size,
+    ::bioseq::chaining::arena_slab<anchor>& anchors_out) {
+    static const auto* _seed_hits_desc =
+        bioseq::instrumentation::register_static_region("collect_seed_hits");
+    auto _seed_hits_scope = bioseq::instrumentation::region(_seed_hits_desc);
+    anchors_out.resize(0u);
+    if (kmer_size <= 0
+        || static_cast<std::uint64_t>(kmer_size) > std::numeric_limits<decltype(anchor::query_span)>::max())
+        return std::unexpected(alignment_contract_error::coordinates);
+    // Keep negative, zero and positive limits identical to the persisted reader.
+    const auto occurrence_threshold = bioseq::indexing::detail::effective_max_occ_threshold(max_occ);
+    const auto query_len = query.bp_size();
+    const auto target_len = target.bp_size();
+    // Reserve an initial capacity for direct callers. An already-large slab
+    // keeps its allocation, and push_back can grow it if more hits are found.
+    anchors_out.reserve(query_minimizers.size() * 2);
+
+    // Time the whole  lookup loop to keep per-minimizer profiler overhead low.
+    {
+        static const auto* _idx_lookup_desc =
+            bioseq::instrumentation::register_static_region("target_index_lookup");
+        auto _idx_lookup_scope = bioseq::instrumentation::region(_idx_lookup_desc);
+        // Every seed in this call uses the configured k-mer span.
+        const std::uint32_t query_span_value = static_cast<std::uint32_t>(kmer_size);
+        for (const auto& query_minimizer : query_minimizers) {
+            const minimizer_lookup_spans target_hits =
+                lookup_minimizer_spans(target_index, query_minimizer.kmer());
+            const std::uint64_t global_occurrence_count = target_hits.global_occurrence_count();
+            if (global_occurrence_count == 0 ||
+                global_occurrence_count > occurrence_threshold) {
+                continue;
+            }
+            if (!target_hits.positions_complete() || !target_hits.well_formed()) {
+                anchors_out.resize(0u);
+                throw bioseq::indexing::persisted_minimizer_lookup_error(
+                    "persisted minimizer positions unavailable or inconsistent "
+                    "after global occurrence pruning");
+            }
+
+            // Keep the encoded position and strand in 64 bits. A position at or
+            // above 2^31 needs an extra bit once the stranq is packed with it.
+            const std::uint64_t query_pos_encoded = query_minimizer.pos_strand_encoded();
+            // The query strand is shared by every target hit for this minimizer.
+            const std::uint32_t query_strand_bit = static_cast<std::uint32_t>(query_pos_encoded & 1ULL);
+            const sequence_size_t forward_query_pos =
+                static_cast<sequence_size_t>(query_pos_encoded >> 1);
+            // Compute both  strand coordinates once for all hits of this minimizer.
+            if (forward_query_pos >= query_len || query_span_value > forward_query_pos + 1u) {
+                anchors_out.resize(0u);
+                return std::unexpected(alignment_contract_error::coordinates);
+            }
+            const sequence_size_t reverse_query_pos =
+                query_len - (forward_query_pos + 1u - query_span_value) - 1u;
+
+            const auto contiguous32 = target_hits.contiguous_positions32();
+            const auto contiguous64 = target_hits.contiguous_positions();
+            if (!contiguous32.empty()) {
+                const auto appended = append_seed_hits_from_position_span<Alphabet>(contiguous32,
+                                                    query_strand_bit,
+                                                    forward_query_pos,
+                                                    reverse_query_pos,
+                                                    query_span_value,
+                                                    target_len, anchors_out);
+                if (!appended) { anchors_out.resize(0u); return std::unexpected(appended.error()); }
+            } else if (!contiguous64.empty()) {
+                const auto appended = append_seed_hits_from_position_span<Alphabet>(contiguous64,
+                                                    query_strand_bit,
+                                                    forward_query_pos,
+                                                    reverse_query_pos,
+                                                    query_span_value,
+                                                    target_len, anchors_out);
+                if (!appended) { anchors_out.resize(0u); return std::unexpected(appended.error()); }
+            } else {
+                for (const minimizer_position_span& target_span :
+                     target_hits.segmented_positions()) {
+                    const auto appended = append_seed_hits_from_position_span<Alphabet>(target_span.positions,
+                                                        query_strand_bit,
+                                                        forward_query_pos,
+                                                        reverse_query_pos,
+                                                        query_span_value,
+                                                        target_len, anchors_out);
+                    if (!appended) { anchors_out.resize(0u); return std::unexpected(appended.error()); }
+                }
+            }
+        }
+    } // end target_index_lookup scope
+
+    // Use the shared anchor sorter so every seeder gives chaining the same
+    // order. It groups strand/reference positions first, then resolves ties
+    // by the query key and full query position.
+    sort_seed_hits(anchors_out);
+
+    bioseq_log_lazy<logging_level::debug>([&anchors_out, &query_minimizers] {
+        bioseq_log_progress<logging_level::debug>(
+            "[minimap_port] Collected {} seed anchors from {} query minimizers"
+            " | footprint={}MB avail={}MB",
+            anchors_out.size(),
+            query_minimizers.size(),
+            bioseq::common::memory::process_footprint_bytes() >> 20,
+            bioseq::common::memory::system_available_bytes() >> 20);
+    });
+    return {};
+}
+
+} // namespace bioseq::simd
 
 export {
 
@@ -67,7 +184,8 @@ export {
      * Vulkan lookup uses the resident target index and returns anchors to the host.
      * A selected Vulkan lookup must succeed before chaining can start.
      */
-    struct seed_hit_stage : stage_base<seed_hit_stage, ::bioseq::chaining::anchor> {
+    template<sequence_alphabet p_alphabet>
+    struct seed_hit_stage : stage_base<seed_hit_stage<p_alphabet>, ::bioseq::chaining::anchor> {
         static constexpr std::string_view stage_name = "seed_hit_stage";
 
         statement_execution_plan_owner execution_plan;
@@ -78,6 +196,8 @@ export {
             return execution_plan->frozen_parameters;
         }
         sequence_size_t query_len;
+        bioseq::storage::lazy_sequence_view<p_alphabet> query_seq_;
+        bioseq::storage::lazy_sequence_view<p_alphabet> target_seq_;
         // The caller keeps this cache  alive through seed lookup. A nonempty
         // Vulkan lookup requires a cache, even when reuse is disabled.
         bioseq::indexing::gpu_minimizer_index_cache* gpu_index_cache = nullptr;
@@ -202,7 +322,14 @@ export {
                         // status record. Count an upload only in the call that creates
                         // the resident index. Later cache hits leave these counts zero
                         bioseq::indexing::gpu_index_upload_decline index_materialization{};
-                        if (gpu_index_cache == nullptr) {
+                        if (post_seed_lifetime != nullptr && post_seed_lifetime->operation_gpu_resident) {
+                            resident_index = post_seed_lifetime->operation_gpu_resident;
+                            if (!(resident_index->key == key) || resident_index->slots.owner != &runtime
+                                || resident_index->positions.owner != &runtime) {
+                                throw bioseq::gpu::vulkan::vulkan_runtime_error{
+                                    "operation-owned seed index disagrees with its native input identity"};
+                            }
+                        } else if (gpu_index_cache == nullptr) {
                             seed_decline.reason = bioseq::seeding::
                                 vulkan_seed_lookup_decline_reason::index_cache_unavailable;
                         } else if (gpu_index_identity.source_direct_sorted_dense) {
@@ -341,7 +468,7 @@ export {
                                     "seed permit byte authority is invalid"};
                             }
                             if (attempt_memory != nullptr) {
-                                if (!attempt_memory->retention.retain_context_block(
+                                if (!attempt_memory->workspace->retention.retain_context_block(
                                         std::move(seed_completion.retained_anchor_permit))) {
                                     throw std::logic_error{"seed block permit lost its attempt owner"};
                                 }
@@ -513,9 +640,18 @@ export {
                         query_len,
                         parameters().max_occ,
                         kmer_size);
+                const auto target_len = target_seq_.bp_size();
+                for (const auto& candidate : ordered_anchors) {
+                    const auto geometry = validate_seed_anchor_geometry<p_alphabet>(
+                        candidate, query_len, target_len,
+                        static_cast<std::size_t>(kmer_size));
+                    if (!geometry) {
+                        record_cpu_seed_completion();
+                        stats_dst->record_failure(geometry.error());
+                        return std::move(token).emit_batch(std::span<const anchor>{});
+                    }
+                }
                 record_cpu_seed_completion();
-                // The prepared batch owns this ordered span throughout the synchronous
-                // pipeline call, so chaining can read it directly.
                 return std::move(token).emit_batch(ordered_anchors);
             } else {
                 // CPU lookup writes anchors into the arena. The separate permin covers
@@ -535,12 +671,14 @@ export {
                     static_cast<std::size_t>(query_len),
                     static_cast<std::size_t>(target_index_ref.target_length()),
                     kmer_size));
-                collect_seed_hits<p_minimizer>(sketch_span,
-                                               target_index_ref,
-                                               query_len,
-                                               parameters().max_occ,
-                                               kmer_size,
-                                               anchors_slab);
+                const auto collected = collect_seed_hits<p_minimizer>(sketch_span,
+                    target_index_ref, query_seq_, target_seq_,
+                    parameters().max_occ, kmer_size, anchors_slab);
+                if (!collected) {
+                    record_cpu_seed_completion();
+                    stats_dst->record_failure(collected.error());
+                    return std::move(token).emit_batch(std::span<anchor>{});
+                }
                 seed_batch.jobs.push_back(
                     {submitted_query_ordinal, 0u, anchors_slab.size()});
                 const std::array<std::uint32_t, 1u> submitted_ordinals{
@@ -639,7 +777,8 @@ export {
         emitted_token<p_sink> process_pair(p_region_batch&& regions,
                                            p_anchor_batch&& anchors,
                                            emit_token<p_sink>&& token) {
-            if (!parameters().prefilter_enabled || !parameters().compute_edit_distance || regions.size() == 0) {
+            if (!parameters().prefilter_enabled || !parameters().exact_edit_filter_enabled ||
+                !parameters().compute_edit_distance || regions.size() == 0) {
                 return std::move(token).emit_batch_pair(
                     std::span<alignment_region>{regions.data(), regions.size()},
                     std::span<const anchor>{anchors.data(), anchors.size()});
@@ -649,11 +788,9 @@ export {
                 bioseq::instrumentation::register_static_region("prefilter");
             auto prefilter_scope = bioseq::instrumentation::region(prefilter_region);
 
-            std::vector<std::uint8_t> query_ranks;
-            std::vector<std::uint8_t> target_ranks;
             std::vector<prefilter::prefilter_job> jobs;
             std::vector<std::size_t> job_regions;
-            const std::uint64_t max_flat_offset = (std::numeric_limits<std::uint32_t>::max)();
+            const std::uint64_t max_job_coordinate = (std::numeric_limits<std::uint32_t>::max)();
 
             for (std::size_t region_index = 0; region_index < regions.size(); ++region_index) {
                 const alignment_region& region = regions[region_index];
@@ -662,58 +799,39 @@ export {
                     std::span<const anchor>{anchors.data(), anchors.size()},
                     parameters(),
                     [this,
-                     &query_ranks,
-                     &target_ranks,
                      &jobs,
                      &job_regions,
                      &region,
                      region_index,
-                     max_flat_offset](const mandatory_alignment_gap_window& window) {
+                     max_job_coordinate](const mandatory_alignment_gap_window& window) {
                         const std::uint64_t query_length = window.query_end - window.query_start;
                         const std::uint64_t target_length = window.target_end - window.target_start;
                         if (window.query_end > query_seq_.bp_size() ||
                             window.target_end > target_seq_.bp_size() ||
-                            query_length > max_flat_offset || target_length > max_flat_offset ||
-                            query_ranks.size() > max_flat_offset - query_length ||
-                            target_ranks.size() > max_flat_offset - target_length) {
+                            query_length > max_job_coordinate || target_length > max_job_coordinate ||
+                            window.query_start > max_job_coordinate ||
+                            window.target_start > max_job_coordinate) {
                             /* Skip this gap if its coordinates cannot fit the prefilter input.
                              * Other supported gaps can still supply a rejection  bound. */
                             return true;
                         }
 
-                        const auto query_offset = static_cast<std::uint32_t>(query_ranks.size());
-                        const auto target_offset = static_cast<std::uint32_t>(target_ranks.size());
-                        query_ranks.resize(query_ranks.size() +
-                                           static_cast<std::size_t>(query_length));
-                        target_ranks.resize(target_ranks.size() +
-                                            static_cast<std::size_t>(target_length));
-                        std::span<std::uint8_t> query_destination{
-                            query_ranks.data() + query_offset,
-                            static_cast<std::size_t>(query_length)};
-                        std::span<std::uint8_t> target_destination{
-                            target_ranks.data() + target_offset,
-                            static_cast<std::size_t>(target_length)};
-                        if (region.is_reverse) {
-                            query_seq_.template copy_ranks<true, false>(
-                                query_destination,
-                                static_cast<std::size_t>(window.query_start),
-                                static_cast<std::size_t>(window.query_end));
-                        } else {
-                            query_seq_.template copy_ranks<false, false>(
-                                query_destination,
-                                static_cast<std::size_t>(window.query_start),
-                                static_cast<std::size_t>(window.query_end));
+                        if constexpr (!supported_biological_alphabets::entry_for<p_alphabet>::is_complementable) {
+                            if (region.is_reverse) {
+                                throw std::invalid_argument{"protein prefilter region cannot request reverse complement"};
+                            }
                         }
-                        target_seq_.template copy_ranks<false, false>(
-                            target_destination,
-                            static_cast<std::size_t>(window.target_start),
-                            static_cast<std::size_t>(window.target_end));
                         jobs.push_back(prefilter::prefilter_job{
-                            .query_offset = query_offset,
-                            .target_offset = target_offset,
+                            .query_record_index = region.is_reverse ? 1u : 0u,
+                            .target_record_index = 0u,
+                            .query_start = static_cast<std::uint32_t>(window.query_start),
+                            .target_start = static_cast<std::uint32_t>(window.target_start),
                             .query_length = static_cast<std::uint32_t>(query_length),
                             .target_length = static_cast<std::uint32_t>(target_length),
                             .max_edits = parameters().prefilter_max_edits,
+                            .orientation = static_cast<std::uint32_t>(region.is_reverse
+                                ? bioseq::storage::sequence_transform::reverse_complement
+                                : bioseq::storage::sequence_transform::identity),
                         });
                         job_regions.push_back(region_index);
                         return true;
@@ -726,12 +844,22 @@ export {
                     std::span<const anchor>{anchors.data(), anchors.size()});
             }
 
+            const bool native_cpu = parameters().prefilter_backend != ::bioseq::prefilter::prefilter_backend::vulkan;
+            std::array<bioseq::storage::borrowed_rank_window_source, 2> query_sources{
+                query_seq_.template borrow_rank_source<false>(native_cpu), {}};
+            std::size_t query_source_count = 1u;
+            if constexpr (supported_biological_alphabets::entry_for<p_alphabet>::is_complementable) {
+                query_sources[1] = query_seq_.template borrow_rank_source<true>(native_cpu);
+                query_source_count = 2u;
+            }
+            const std::array target_sources{target_seq_.template borrow_rank_source<false>(native_cpu)};
+
             const prefilter::prefilter_batch_input input{
-                .query_ranks = query_ranks,
-                .target_ranks = target_ranks,
+                .queries = std::span{query_sources}.first(query_source_count),
+                .targets = target_sources,
                 .jobs = jobs,
             };
-            std::vector<prefilter::prefilter_result> results;
+            prefilter::prefilter_batch_result batch_results;
             using backend_type = ::bioseq::prefilter::prefilter_backend;
             using algorithm_type = ::bioseq::prefilter::resolved_prefilter_algorithm;
             const backend_type selected = parameters().prefilter_backend == backend_type::automatic
@@ -740,7 +868,7 @@ export {
             const algorithm_type algorithm = resolve_prefilter_algorithm(selected, jobs);
             switch (selected) {
             case backend_type::scalar:
-                results = sneaky_snake_scalar_batch(input);
+                batch_results = sneaky_snake_scalar_batch(input);
                 break;
             case backend_type::simd:
             case backend_type::automatic: {
@@ -750,20 +878,32 @@ export {
                     parameters().highway_kernels->common.sneaky_snake_simd_batch == nullptr) {
                     throw std::logic_error{"selected Highway table has no SneakySnake kernel"};
                 }
-                results = parameters().highway_kernels->common.sneaky_snake_simd_batch(input, {});
+                batch_results = parameters().highway_kernels->common.sneaky_snake_simd_batch(input, {});
                 break;
             }
             case backend_type::vulkan: {
+                if (parameters().highway_kernels == nullptr
+                    || parameters().highway_kernels->common.validate_packed_sequence_ranks == nullptr)
+                    throw std::logic_error{"selected Highway table has no packed-rank validator"};
+                const auto validate_ranks = parameters().highway_kernels->common.validate_packed_sequence_ranks;
                 if (algorithm == algorithm_type::gatekeeper) {
-                    results =
-                        prefilter::run_gatekeeper_vulkan_batch(query_ranks, target_ranks, jobs);
+                    batch_results =
+                        prefilter::run_gatekeeper_vulkan_batch(query_seq_, target_seq_, jobs, validate_ranks);
                 } else {
-                    results =
-                        prefilter::run_sneaky_snake_vulkan_batch(query_ranks, target_ranks, jobs);
+                    batch_results =
+                        prefilter::run_sneaky_snake_vulkan_batch(query_seq_, target_seq_, jobs, validate_ranks);
                 }
                 break;
             }
             }
+            if (!batch_results) {
+                const auto& failure = batch_results.error();
+                throw std::runtime_error{fmt::format(
+                    "prefilter input failure {} in job {} {} at position {}",
+                    static_cast<unsigned>(failure.code), failure.job_index,
+                    failure.target_source ? "target" : "query", failure.position)};
+            }
+            const auto& results = *batch_results;
             if (results.size() != jobs.size()) {
                 throw std::runtime_error("rank prefilter backend returned the wrong result count");
             }
@@ -929,6 +1069,9 @@ export {
                // Each dedicated target  route decides whether MAPQ runs and records
                // its completion.
                !params.compute_divergence && !params.compute_edit_distance &&
+               // Dedicated GPU result routes provide coordinates or CIGAR;
+               // score-only requests must retain the normal post-seed stage.
+               (!params.compute_alignment_score || params.do_cigar) &&
                !params.exact_edit_filter_enabled && !params.prefilter_enabled &&
                params.max_occ >= 0 && (!params.do_cigar || params.vulkan_extend_enabled);
     }
@@ -969,8 +1112,9 @@ export {
                    ::bioseq::simd::minimizer_algorithm::vulkan_minimap_integer &&
                params.chaining_algorithm ==
                    ::bioseq::simd::chaining_algorithm::vulkan_tiled_dynamic_programming &&
-               !params.do_cigar && !params.compute_divergence && !params.compute_mapq &&
-               !params.compute_edit_distance && !params.exact_edit_filter_enabled &&
+               !params.requires_base_alignment() &&
+               !params.compute_divergence && !params.compute_mapq &&
+               !params.exact_edit_filter_enabled &&
                !params.prefilter_enabled && params.max_occ >= 0;
     }
 
@@ -1123,6 +1267,41 @@ export {
                                 ? "invalid_identity"
                                 : "cache_not_empty"));
         }
+    }
+
+    /** Bind a completed GPU build to its native alphabet, record layout, counts, and query gate.
+     * Generic builds retain their existing route identity and do not claim
+     * to come from the distinct source-direct producer.
+     */
+    template <class Minimizer, sequence_alphabet Alphabet>
+    [[nodiscard]] inline bioseq::indexing::gpu_index_cache_identity
+    make_native_gpu_built_identity(
+        const bioseq::gpu::vulkan::runtime& runtime,
+        const bioseq::gpu::vulkan::gpu_built_index& built,
+        const bioseq::indexing::gpu_index_cache_identity& previous,
+        std::uint32_t kmer_size, std::uint32_t window_size) {
+        const auto operation_identity = previous.operation_identity != 0u
+            ? previous.operation_identity
+            : bioseq::indexing::next_gpu_source_direct_operation_identity();
+        using sequence_traits = typename compact_sequence_range<Alphabet>::traits;
+        const auto rank_policy = bioseq::gpu::vulkan::make_vulkan_rank_lut<
+            compact_sequence_range<Alphabet>>(
+                bioseq::gpu::vulkan::vulkan_minimizer_seed_policy_id<sequence_traits>(kmer_size));
+        auto identity = bioseq::indexing::make_gpu_source_direct_sorted_dense_identity<Minimizer>(
+            runtime, operation_identity, built.position_count, built.occupied_slots,
+            rank_policy.alphabet_size, rank_policy.alphabet_code, kmer_size, window_size);
+        identity.source_direct_sorted_dense = false;
+        identity.assembly_identity = previous.assembly_identity != 0u
+            ? previous.assembly_identity : operation_identity;
+        identity.seed_policy_id = rank_policy.seed_policy_id;
+        identity.packed_storage_bits = std::numeric_limits<std::uint32_t>::digits;
+        identity.gate_enabled = previous.gate_enabled;
+        identity.gate_word_count = previous.gate_word_count;
+        identity.gate_mask = previous.gate_mask;
+        identity.gate_digest_lo = previous.gate_digest_lo;
+        identity.gate_digest_hi = previous.gate_digest_hi;
+        identity.gate_canonical_words = previous.gate_canonical_words;
+        return identity;
     }
 
     /// Keep the query gate in shared const storage for the segment wave.

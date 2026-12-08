@@ -28,6 +28,7 @@ module;
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <concepts>
 #include <cstdlib>
 #include <functional>
 #include <limits>
@@ -39,7 +40,10 @@ module;
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
+#include <tuple>
+#include <variant>
 #include <vector>
 
 export module bioseq.bench.minimap2.alignment;
@@ -49,6 +53,9 @@ import bioseq.common.context;
 import bioseq.common.checked_arithmetic;
 import bioseq.common.seqan_adapter;
 import bioseq.sequences;
+import bioseq.sequences.translation;
+import bioseq.sequences.rank_pack;
+import bioseq.simd.utils;
 import bioseq.sequences.edit_distance_threshold;
 import bioseq.sequences.kmers.two_stack_minimizers;
 import bioseq.chaining.simd;
@@ -58,6 +65,7 @@ import bioseq.pipeline.minimap_port;
 import bioseq.pipeline.pipe;
 import bioseq.highway.test_support;
 import bioseq.storage.lazy_sequence;
+import bioseq.storage.size;
 import bioseq.instrumentation;
 import bioseq.parallelism.memory_admission;
 import bioseq.bench.framework;
@@ -124,13 +132,17 @@ struct prefilter_pipeline_match_count_parity_state {
 };
 
 /** @brief Generated sequence pairs and untimed representations for a run. */
-struct aligner_input {
+template<sequence_alphabet Alphabet, std::unsigned_integral Storage = std::uint32_t>
+struct aligner_input_for {
+    using alphabet_type = Alphabet;
+    using storage_unit = Storage;
+    using generator_type = gen::alphabet_sequence_generator<Alphabet, Storage>;
     /// Generated pairs are read-only after `on_input` returns, but
     /// `tool_minimap2` / `minimap_port` take non-const `compact_sequence_range&`
     /// refs even though they don't mutate. `mutable` lets concurrent
     /// `on_run` calls access them through their declared signatures
     /// without forcing a `const_cast` at every call site.
-    mutable std::vector<typename bench_generator_t::query_target_pair> pairs;
+    mutable std::vector<typename generator_type::query_target_pair> pairs;
     /// Pre-decoded ACGT strings in lock-step with `pairs`. Populated
     /// once in `build_input` so the per-iteration timing window of
     /// `run_aligner` does not include the O(bp_size) compact-to-ACGT
@@ -142,6 +154,8 @@ struct aligner_input {
     /// REPR_STORAGE_* test cases to force a specific minimizer representation
     /// storage instantiation (K=7 → 32-bit, K=27 → 128-bit).
     std::int32_t kmer_size_override = 0;
+    /// Native planted inputs require one primary covering the exact query and target interval.
+    bool require_exact_primary_position = false;
     /// Shared because the framework may move/copy an input while every timed
     /// execution tuple for one batch must contribute to the same zero-work
     /// parity ledger. The evaluator is the only writer.
@@ -150,12 +164,27 @@ struct aligner_input {
             std::make_shared<prefilter_pipeline_match_count_parity_state>();
 };
 
+/// Preserve the existing DNA fixture and callback type without a second implementation.
+using aligner_input = aligner_input_for<seq::dna4>;
+
+/// Native uint64 storage uses one runtime alphabet axis; existing DNA baselines retain uint32.
+/// Query and target ownership stay together in the selected alternative.
+using native_aligner_input = decltype([]<class... Entries>(std::tuple<Entries...>) {
+    return std::variant<aligner_input_for<typename Entries::alphabet_type, std::uint64_t>...>{};
+}(supported_biological_alphabets::alphabet_entries_tuple{}));
+
 /** @brief Correctness, routing, and backend execution stats for a run. */
 struct aligner_output {
     std::size_t total_results          = 0;
     std::size_t correct_pairs          = 0;
     std::size_t total_pairs            = 0;
     std::vector<std::uint8_t> correct_pair_flags;
+    /// Observed coordinates for the single planted native-alphabet query, recorded only for that group.
+    decltype(match_result::query_start) native_query_start = 0u;
+    decltype(match_result::query_end) native_query_end = 0u;
+    decltype(match_result::target_start) native_target_start = 0u;
+    decltype(match_result::target_end) native_target_end = 0u;
+    bool native_primary_position_exact = false;
     double      sum_abs_position_offset = 0.0;
     bool        vulkan_hardware_unavailable = false;
     /// The Vulkan-labelled rows are deliberately mixed CPU/GPU pipelines and
@@ -208,7 +237,7 @@ struct aligner_output {
 };
 
 using bench_pair_t = typename bench_generator_t::query_target_pair;
-using bench_sequence_t = typename bench_generator_t::seq_t;
+using bench_sequence_t = typename bench_generator_t::sequence_type;
 
 /// One fixed endpoint-corpus item. Every backend receives this exact query and
 /// this exact single target; `target_ordinal` is compared before coordinates so
@@ -482,10 +511,11 @@ static_assert([] {
 /// dna4/u32 storage and also keeps pre-decoded ACGT strings for the minimap2
 /// reference path. Generation shares the compact target across pairs and
 /// fills packed storage directly, so it carries no per-pair reference copy.
-[[nodiscard]] run_constraints estimate_aligner_resources(
+template<sequence_alphabet Alphabet, std::unsigned_integral Storage = std::uint32_t>
+[[nodiscard]] run_constraints estimate_aligner_resources_for(
     std::string_view /*data_dir*/,
     std::string_view /*test_case_name*/,
-    simdjson::dom::element data) noexcept
+    simdjson::dom::element data, bool prepare_reference_text = true) noexcept
 {
     const auto fragment_count = static_cast<std::size_t>(
         read_int_field(data, "fragment_count", 100));
@@ -495,7 +525,7 @@ static_assert([] {
         read_int_field(data, "reference_length", 10000));
 
     using range_t = compact_sequence_range<
-        sequence_custom_alphabet<seq::dna4, std::uint32_t>>;
+        sequence_custom_alphabet<Alphabet, Storage>>;
     using traits = typename range_t::traits;
     const auto packed_bytes_for = [] (std::size_t bp) noexcept -> std::size_t {
         return ((bp + traits::letters_per_unit - 1) / traits::letters_per_unit)
@@ -504,7 +534,8 @@ static_assert([] {
 
     const std::size_t target_packed = packed_bytes_for(reference_length);
     const std::size_t query_packed  = packed_bytes_for(fragment_length_mean);
-    const std::size_t acgt_bytes_per_pair = reference_length + fragment_length_mean;
+    const std::size_t acgt_bytes_per_pair = prepare_reference_text
+        ? reference_length + fragment_length_mean : 0u;
     const std::size_t cached_per_pair =
         target_packed + query_packed + acgt_bytes_per_pair;
     const std::size_t cached_input_bytes = fragment_count * cached_per_pair;
@@ -535,15 +566,23 @@ static_assert([] {
     };
 }
 
+/// Keep DNA baseline memory admission unchanged.
+[[nodiscard]] run_constraints estimate_aligner_resources(
+    std::string_view data_dir, std::string_view test_case_name,
+    simdjson::dom::element data) noexcept {
+    return estimate_aligner_resources_for<seq::dna4>(data_dir, test_case_name, data);
+}
+
 /// Materialise a `(query, target)` batch from the `data` JSON blob.
 /// Lives in `on_input`; runs once per `(benchmark, test_case, group)`
 /// batch. The generator dimensions come from the JSON blob; the framework-
 /// resolved tuples in `constraints` seed the zero-work off/Vulkan parity
 /// ledger with the rows and thresholds that are actually scheduled.
-[[nodiscard]] aligner_input build_input(std::string_view /*data_dir*/,
+template<sequence_alphabet Alphabet, std::unsigned_integral Storage = std::uint32_t>
+[[nodiscard]] aligner_input_for<Alphabet, Storage> build_aligner_input(std::string_view /*data_dir*/,
                                         std::string_view test_case_name,
                                         simdjson::dom::element data,
-                                        const run_constraints& constraints) {
+                                        const run_constraints& constraints, bool prepare_reference_text = true) {
     gen::generator_params params{};
     params.reference_length = static_cast<std::size_t>(
         read_int_field(data, "reference_length",
@@ -571,8 +610,9 @@ static_assert([] {
     params.seed = static_cast<std::uint64_t>(
         read_int_field(data, "seed", static_cast<std::int64_t>(params.seed)));
 
-    aligner_input input;
-    input.pairs = bench_generator_t(params).generate_sequences_pairs(params.fragment_count);
+    aligner_input_for<Alphabet, Storage> input;
+    input.pairs = gen::alphabet_sequence_generator<Alphabet, Storage>(params)
+        .generate_sequences_pairs(params.fragment_count);
     input.kmer_size_override = static_cast<std::int32_t>(
         read_int_field(data, "kmer_size", 0));
 
@@ -601,19 +641,368 @@ static_assert([] {
     // target that's an extra ~500 MB beyond the existing packed
     // representation. Acceptable: the cached input is held only for
     // the duration of the benchmark.
-    input.queries_acgt.reserve(input.pairs.size());
-    input.targets_acgt.reserve(input.pairs.size());
-    for (auto& pair : input.pairs) {
-        input.queries_acgt.push_back(
-            bioseq::bench::HWY_NAMESPACE::compact_sequence_to_acgt(pair.query));
-        input.targets_acgt.push_back(
-            bioseq::bench::HWY_NAMESPACE::compact_sequence_to_acgt(*pair.target));
+    if (prepare_reference_text) {
+        input.queries_acgt.reserve(input.pairs.size());
+        input.targets_acgt.reserve(input.pairs.size());
+        for (auto& pair : input.pairs) {
+            input.queries_acgt.push_back(
+                bioseq::bench::HWY_NAMESPACE::compact_sequence_to_acgt(pair.query));
+            input.targets_acgt.push_back(
+                bioseq::bench::HWY_NAMESPACE::compact_sequence_to_acgt(*pair.target));
+        }
+
     }
 
     bioseq_log<logging_level::debug>("[bioseq_benchmark] build_input '{}' produced {} pairs (k_override={})",
              test_case_name, input.pairs.size(), input.kmer_size_override);
     return input;
 }
+
+/// Keep all existing DNA dataset preparation and reference strings unchanged.
+[[nodiscard]] aligner_input build_input(
+    std::string_view data_dir, std::string_view test_case_name,
+    simdjson::dom::element data, const run_constraints& constraints) {
+    return build_aligner_input<seq::dna4>(data_dir, test_case_name, data, constraints);
+}
+
+/// Resolve a benchmark alphabet through the production registry before allocating input.
+[[nodiscard]] supported_biological_alphabets::alphabet_code_t native_benchmark_alphabet_code(
+    simdjson::dom::element data) {
+    std::string_view name;
+    if (data["alphabet"].get(name) != simdjson::SUCCESS)
+        throw std::invalid_argument("native benchmark requires an alphabet name");
+    const std::string terminated{name};
+    const auto code = supported_biological_alphabets::try_index_of_name(terminated.c_str());
+    if (!code) throw std::invalid_argument("native benchmark alphabet is not registered");
+    return *code;
+}
+
+/// Estimate native packed storage through the same admission helper without reference-text copies.
+[[nodiscard]] run_constraints estimate_native_aligner_resources(
+    std::string_view data_dir, std::string_view test_case_name,
+    simdjson::dom::element data) {
+    run_constraints resources{};
+    supported_biological_alphabets::dispatch_alphabet_by_code(native_benchmark_alphabet_code(data),
+        [&resources, data_dir, test_case_name, data]<class Alphabet>() {
+            resources = estimate_aligner_resources_for<Alphabet, std::uint64_t>(data_dir, test_case_name, data, false);
+        });
+    return resources;
+}
+
+/// Generate one zero-error, forward planted query directly in the selected native alphabet.
+[[nodiscard]] native_aligner_input build_native_aligner_input(
+    std::string_view data_dir, std::string_view test_case_name,
+    simdjson::dom::element data, const run_constraints& constraints) {
+    if (read_int_field(data, "fragment_count", 0) != 1
+        || read_double_field(data, "substitution_rate", -1.0) != 0.0
+        || read_double_field(data, "insertion_rate", -1.0) != 0.0
+        || read_double_field(data, "deletion_rate", -1.0) != 0.0
+        || read_double_field(data, "reverse_complement_rate", -1.0) != 0.0)
+        throw std::invalid_argument("native benchmark requires one exact forward planted query");
+    std::optional<native_aligner_input> input;
+    supported_biological_alphabets::dispatch_alphabet_by_code(native_benchmark_alphabet_code(data),
+        [&input, data_dir, test_case_name, data, &constraints]<class Alphabet>() {
+            auto typed = build_aligner_input<Alphabet, std::uint64_t>(data_dir, test_case_name, data, constraints, false);
+            typed.require_exact_primary_position = true;
+            input.emplace(std::in_place_type<aligner_input_for<Alphabet, std::uint64_t>>, std::move(typed));
+        });
+    return std::move(*input);
+}
+
+namespace conversion_benchmark {
+namespace conversion = bioseq::sequences;
+namespace storage = bioseq::storage;
+
+/** Native words stay packed throughout fixture ownership and measured processing. */
+template<sequence_alphabet Alphabet>
+using packed = compact_sequence_range<sequence_custom_alphabet<Alphabet, std::uint64_t>>;
+
+/** One amino-acid alphabet, both native sources, and independent packed expected outputs. */
+template<sequence_alphabet Alphabet>
+struct input_for {
+    using alphabet_type = Alphabet;
+    packed<seq::dna5> nucleotides;
+    packed<Alphabet> residues;
+    packed<seq::dna5> expected_inverse;
+    bool inverse{};
+};
+using input = decltype([]<class... Entries>(std::tuple<Entries...>) {
+    return std::variant<input_for<typename Entries::alphabet_type>...>{};
+}(supported_biological_alphabets::alphabet_entries_tuple{}));
+
+/** The permit outlives the vector; framework evaluation observes the actual generated words. */
+struct output {
+    bioseq::parallelism::memory_permit permit;
+    std::vector<std::uint64_t> words;
+    conversion::rank_pack_result packed_result{};
+    std::uint64_t allocation_ns{}, conversion_and_pack_ns{};
+    std::uint64_t packed_input_bytes{}, packed_output_bytes{}, input_symbols{}, output_symbols{};
+    std::uint64_t decoded_read_bytes{}, read_calls{}, maximum_read_symbols{};
+    std::uint64_t retained_output_admission_bytes{}, sampled_admission_highwater_bytes{};
+};
+
+/** Count checked reads and sample admission without changing source ownership or scheduling. */
+struct observed_source {
+    storage::borrowed_rank_window_source original;
+    std::uint64_t baseline_admission{};
+    mutable std::atomic<std::uint64_t> bytes{}, calls{}, maximum_read{}, admission_highwater{};
+
+    /** Raise a diagnostic high-water sample using relaxed atomics, valid for parallel readers. */
+    static void observe_max(std::atomic<std::uint64_t>& maximum, std::uint64_t value) {
+        auto previous = maximum.load(std::memory_order_relaxed);
+        while (previous < value && !maximum.compare_exchange_weak(
+            previous, value, std::memory_order_relaxed)) {}
+    }
+    /** Forward one bounded checked read, recording logical bytes rather than guessed DRAM traffic. */
+    [[nodiscard]] static const std::uint8_t* read(const void* state,
+        storage::sequence_size_t begin, std::size_t count, std::span<std::uint8_t> scratch) {
+        const auto& source = *static_cast<const observed_source*>(state);
+        const auto result = source.original.read_checked(begin, count, scratch);
+        if (!result) return nullptr;
+        source.bytes.fetch_add(count, std::memory_order_relaxed);
+        source.calls.fetch_add(1u, std::memory_order_relaxed);
+        observe_max(source.maximum_read, count);
+        const auto reserved = bioseq::parallelism::memory_admission_controller::instance().reserved_bytes();
+        observe_max(source.admission_highwater,
+            reserved > source.baseline_admission ? reserved - source.baseline_admission : 0u);
+        return result->data();
+    }
+    /** Return a monitored descriptor retaining the original source's worker-shareability. */
+    [[nodiscard]] storage::borrowed_rank_window_source view() const {
+        auto result = original;
+        result.context = this;
+        result.read_at = &read;
+        return result;
+    }
+};
+
+/** Benchmark-only inverse oracle: public SeqAn translation, independent of production LUTs. */
+template<seqan3::aminoacid_alphabet Alphabet>
+[[nodiscard]] consteval auto inverse_oracle() {
+    std::array<std::optional<std::array<std::uint8_t, 3>>, seqan3::alphabet_size<Alphabet>> table{};
+    std::array<std::pair<bool, std::size_t>, seqan3::alphabet_size<Alphabet>> preference{};
+    constexpr auto nucleotide_count = seqan3::alphabet_size<seq::dna5>;
+    for (std::size_t first = 0; first < nucleotide_count; ++first)
+        for (std::size_t second = 0; second < nucleotide_count; ++second)
+            for (std::size_t third = 0; third < nucleotide_count; ++third) {
+                const std::array<std::uint8_t, 3> codon{static_cast<std::uint8_t>(first),
+                    static_cast<std::uint8_t>(second), static_cast<std::uint8_t>(third)};
+                const auto first_base = seq::dna5{}.assign_rank(codon[0]);
+                const auto second_base = seq::dna5{}.assign_rank(codon[1]);
+                const auto third_base = seq::dna5{}.assign_rank(codon[2]);
+                const char amino_character = seqan3::to_char(seqan3::translate_triplet(
+                    first_base, second_base, third_base));
+                const auto reduced = seqan3::assign_char_to(amino_character, Alphabet{});
+                const char reduced_character = seqan3::to_char(reduced);
+                if (amino_character == '*' && reduced_character != '*') continue;
+                const auto rank = seqan3::to_rank(reduced);
+                const auto score = std::pair{amino_character != reduced_character,
+                    static_cast<std::size_t>(seqan3::to_char(first_base) == 'N')
+                    + static_cast<std::size_t>(seqan3::to_char(second_base) == 'N')
+                    + static_cast<std::size_t>(seqan3::to_char(third_base) == 'N')};
+                if (!table[rank] || score < preference[rank]) {
+                    table[rank] = codon;
+                    preference[rank] = score;
+                }
+            }
+    return table;
+}
+
+/** Bounded scalar oracle writes native packed output through the existing checked sink. */
+template<bool Inverse, seqan3::aminoacid_alphabet Alphabet, class Writer>
+[[nodiscard]] conversion::rank_pack_result scalar_reference(
+    const storage::borrowed_rank_window_source& source, Writer& writer) {
+    constexpr auto tile = bioseq::simd::sequence_rank_io_chunk_capacity;
+    constexpr auto input_quantum = Inverse ? 1u : 3u;
+    std::array<std::uint8_t, tile * input_quantum> scratch{};
+    constexpr auto representatives = inverse_oracle<Alphabet>();
+    const auto output_symbols = Inverse ? source.symbol_count * 3u : source.symbol_count / 3u;
+    for (std::size_t begin = 0; begin < source.symbol_count;) {
+        const auto count = std::min(scratch.size(), static_cast<std::size_t>(source.symbol_count - begin));
+        const auto ranks = source.read_checked(begin, count, scratch);
+        if (!ranks) throw std::runtime_error("conversion benchmark scalar source read failed");
+        for (std::size_t offset = 0; offset < count; offset += input_quantum) {
+            if constexpr (Inverse) {
+                const auto rank = (*ranks)[offset];
+                if (rank >= representatives.size() || !representatives[rank])
+                    throw std::runtime_error("conversion benchmark inverse oracle has no representative");
+                for (const auto base : *representatives[rank])
+                    if (writer.append_rank(base) != conversion::rank_pack_status::ok)
+                        throw std::runtime_error("conversion benchmark scalar packing failed");
+            } else {
+                const auto amino = seqan3::translate_triplet(
+                    seq::dna5{}.assign_rank((*ranks)[offset]),
+                    seq::dna5{}.assign_rank((*ranks)[offset + 1u]),
+                    seq::dna5{}.assign_rank((*ranks)[offset + 2u]));
+                const auto rank = seqan3::to_rank(seqan3::assign_char_to(seqan3::to_char(amino), Alphabet{}));
+                if (writer.append_rank(rank) != conversion::rank_pack_status::ok)
+                    throw std::runtime_error("conversion benchmark scalar packing failed");
+            }
+        }
+        begin += count;
+    }
+    constexpr auto letters_per_unit = Writer::traits::letters_per_unit;
+    const auto result = writer.finish(output_symbols,
+        output_symbols / letters_per_unit + (output_symbols % letters_per_unit != 0u));
+    if (!result) throw std::runtime_error("conversion benchmark scalar packing finish failed");
+    return result;
+}
+
+/** Populate the expected native words outside every timed run without expanded whole-input buffers. */
+template<bool Inverse, seqan3::aminoacid_alphabet Alphabet, class SourceRange>
+[[nodiscard]] auto expected_packed(const SourceRange& source) {
+    using destination = std::conditional_t<Inverse, seq::dna5, Alphabet>;
+    using instance = sequence_custom_alphabet<destination, std::uint64_t>;
+    using sink = conversion::growing_rank_pack_unit_sink<std::uint64_t>;
+    std::vector<std::uint64_t> words;
+    conversion::checked_rank_pack_sink<instance, conversion::invalid_rank_policy::reject,
+        conversion::pack_capacity_policy::grow_vector, sink> writer{sink{words}};
+    const auto result = scalar_reference<Inverse, Alphabet>(storage::make_borrowed_rank_source(source), writer);
+    return packed<destination>::from_packed(std::move(words), result.padding_letters);
+}
+
+/** Estimate packed fixture/expected/output ownership, leaving reader scratch bounded. */
+[[nodiscard]] run_constraints estimate(std::string_view, std::string_view, simdjson::dom::element data) {
+    const auto residues = read_int_field(data, "residues", 1048577);
+    if (residues < 1 || residues > 16777216)
+        throw std::invalid_argument("conversion benchmark residue count is outside the bounded fixture range");
+    return {.base_memory = static_cast<std::size_t>(residues) * 16u,
+            .extra_memory = static_cast<std::size_t>(residues) * 16u};
+}
+
+/** Cycle all125 DNA5 codons; ambiguity and AA27 X are present, and every inverse source is representable. */
+[[nodiscard]] input build(std::string_view, std::string_view, simdjson::dom::element data,
+                          const run_constraints&) {
+    const auto count = read_int_field(data, "residues", 1048577);
+    if (count < 1 || count > 16777216) throw std::invalid_argument("invalid conversion fixture size");
+    bool inverse{};
+    if (data["inverse"].get(inverse) != simdjson::SUCCESS)
+        throw std::invalid_argument("conversion fixture requires direction");
+    std::optional<input> result;
+    supported_biological_alphabets::dispatch_alphabet_by_code(native_benchmark_alphabet_code(data),
+        [&result, count, inverse]<class Alphabet>() {
+            if constexpr (seqan3::aminoacid_alphabet<Alphabet>) {
+                input_for<Alphabet> fixture;
+                fixture.inverse = inverse;
+                using instance = sequence_custom_alphabet<seq::dna5, std::uint64_t>;
+                using sink = conversion::growing_rank_pack_unit_sink<std::uint64_t>;
+                conversion::checked_rank_pack_sink<instance, conversion::invalid_rank_policy::reject,
+                    conversion::pack_capacity_policy::grow_vector, sink> writer{sink{fixture.nucleotides.packed_units}};
+                constexpr auto cardinality = seqan3::alphabet_size<seq::dna5>;
+                for (std::size_t ordinal = 0; ordinal < static_cast<std::size_t>(count); ++ordinal) {
+                    const auto codon = ordinal % (cardinality * cardinality * cardinality);
+                    for (const auto rank : {codon / (cardinality * cardinality),
+                                           (codon / cardinality) % cardinality, codon % cardinality})
+                        if (writer.append_rank(static_cast<std::uint8_t>(rank)) != conversion::rank_pack_status::ok)
+                            throw std::runtime_error("conversion fixture packing failed");
+                }
+                const auto finished = writer.finish();
+                if (!finished) throw std::runtime_error("conversion fixture finish failed");
+                fixture.nucleotides.padding_letters = finished.padding_letters;
+                fixture.residues = expected_packed<false, Alphabet>(fixture.nucleotides);
+                fixture.expected_inverse = expected_packed<true, Alphabet>(fixture.residues);
+                result.emplace(std::in_place_type<input_for<Alphabet>>, std::move(fixture));
+            } else throw std::invalid_argument("conversion fixture requires an amino-acid alphabet");
+        });
+    return std::move(*result);
+}
+
+/** Allocate an admitted destination and run the real default production scheduling or scalar oracle. */
+template<bool Inverse, seqan3::aminoacid_alphabet Alphabet>
+[[nodiscard]] output run_typed(std::string_view algorithm, const input_for<Alphabet>& fixture) {
+    using source_alphabet = std::conditional_t<Inverse, Alphabet, seq::dna5>;
+    using destination = std::conditional_t<Inverse, seq::dna5, Alphabet>;
+    using instance = sequence_custom_alphabet<destination, std::uint64_t>;
+    const auto& source = [&fixture]() -> const auto& {
+        if constexpr (Inverse) return fixture.residues;
+        else return fixture.nucleotides;
+    }();
+    const auto& expected = [&fixture]() -> const auto& {
+        if constexpr (Inverse) return fixture.expected_inverse;
+        else return fixture.residues;
+    }();
+    output result;
+    auto& admission = bioseq::parallelism::memory_admission_controller::instance();
+    const auto baseline_admission = admission.reserved_bytes();
+    const auto allocate_begin = bioseq::instrumentation::clock::now_ns();
+    bioseq::parallelism::prepare_admitted_vector_capacity<std::runtime_error>(
+        result.words, result.permit, expected.size());
+    result.words.resize(expected.size());
+    result.allocation_ns = bioseq::instrumentation::clock::now_ns() - allocate_begin;
+    result.retained_output_admission_bytes = result.permit.bytes();
+    observed_source observed{storage::make_borrowed_rank_source(source), baseline_admission};
+    observed_source::observe_max(observed.admission_highwater,
+        admission.reserved_bytes() > baseline_admission ? admission.reserved_bytes() - baseline_admission : 0u);
+    const auto begin = bioseq::instrumentation::clock::now_ns();
+    if (algorithm == "native_packed_conversion") {
+        const auto transform = bioseq::simd_dispatch::highway_test_kernel_table()
+            .common.transform_sequence_rank_chunk;
+        const auto converted = conversion::convert_packed_into<source_alphabet, instance>(
+            observed.view(), 0u, source.bp_size(), conversion::translation_options{},
+            std::span<std::uint64_t>{result.words}, true, transform);
+        if (!converted) throw std::runtime_error("native packed conversion benchmark failed");
+        result.packed_result = *converted;
+    } else if (algorithm == "scalar_packed_conversion_oracle") {
+        using sink = conversion::fixed_rank_pack_unit_sink<std::uint64_t>;
+        conversion::checked_rank_pack_sink<instance, conversion::invalid_rank_policy::reject,
+            conversion::pack_capacity_policy::fixed_span, sink> writer{sink{result.words}};
+        result.packed_result = scalar_reference<Inverse, Alphabet>(observed.view(), writer);
+    } else throw std::invalid_argument("unknown conversion benchmark algorithm");
+    result.conversion_and_pack_ns = bioseq::instrumentation::clock::now_ns() - begin;
+    result.packed_input_bytes = source.size() * sizeof(std::uint64_t);
+    result.packed_output_bytes = result.words.size() * sizeof(std::uint64_t);
+    result.input_symbols = source.bp_size();
+    result.output_symbols = expected.bp_size();
+    result.decoded_read_bytes = observed.bytes.load(std::memory_order_relaxed);
+    result.read_calls = observed.calls.load(std::memory_order_relaxed);
+    result.maximum_read_symbols = observed.maximum_read.load(std::memory_order_relaxed);
+    result.sampled_admission_highwater_bytes = observed.admission_highwater.load(std::memory_order_relaxed);
+    return result;
+}
+
+/** Dispatch just the selected AA family and direction, keeping source and result native. */
+[[nodiscard]] output run(std::string_view algorithm, const parameter_map&, const input& fixture) {
+    return std::visit([algorithm](const auto& typed) -> output {
+        using alphabet = typename std::remove_cvref_t<decltype(typed)>::alphabet_type;
+        if constexpr (seqan3::aminoacid_alphabet<alphabet>) {
+            if (typed.inverse) return run_typed<true>(algorithm, typed);
+            return run_typed<false>(algorithm, typed);
+        } else throw std::logic_error("non-AA conversion fixture alternative");
+    }, fixture);
+}
+
+/** Validate every packed word and padding outside timing; report scoped, observable byte counts. */
+[[nodiscard]] std::map<std::string, double> evaluate(std::string_view algorithm, const parameter_map&,
+                                                   const input& fixture, const output& result) {
+    std::visit([&result](const auto& typed) {
+        const auto& expected = typed.inverse ? typed.expected_inverse.packed_units : typed.residues.packed_units;
+        const auto padding = typed.inverse ? typed.expected_inverse.padding() : typed.residues.padding();
+        if (!result.packed_result || result.words != expected || result.packed_result.padding_letters != padding
+            || result.packed_result.emitted_symbols != result.output_symbols
+            || result.packed_result.written_units != result.words.size()
+            || result.decoded_read_bytes != result.input_symbols)
+            throw std::runtime_error("packed conversion disagrees with independent scalar oracle");
+    }, fixture);
+    const auto nanoseconds = result.allocation_ns + result.conversion_and_pack_ns;
+    return {{"packed_equal", 1.0}, {"input_symbols", static_cast<double>(result.input_symbols)},
+        {"output_symbols", static_cast<double>(result.output_symbols)},
+        {"packed_input_payload_bytes", static_cast<double>(result.packed_input_bytes)},
+        {"packed_output_payload_bytes", static_cast<double>(result.packed_output_bytes)},
+        {"decoded_read_bytes", static_cast<double>(result.decoded_read_bytes)},
+        {"checked_read_calls", static_cast<double>(result.read_calls)},
+        {"maximum_read_symbols", static_cast<double>(result.maximum_read_symbols)},
+        {"allocation_ns", static_cast<double>(result.allocation_ns)},
+        {"conversion_and_packing_ns", static_cast<double>(result.conversion_and_pack_ns)},
+        {"output_symbols_per_second", nanoseconds == 0u ? 0.0
+            : 1.0e9 * static_cast<double>(result.output_symbols) / static_cast<double>(nanoseconds)},
+        {"retained_output_admission_bytes", static_cast<double>(result.retained_output_admission_bytes)},
+        {"sampled_admission_highwater_bytes", static_cast<double>(result.sampled_admission_highwater_bytes)},
+        {"declared_rank_tile_bytes_per_task", static_cast<double>(bioseq::simd::sequence_rank_io_chunk_capacity
+            * (algorithm == "native_packed_conversion" ? 4u
+               : std::visit([](const auto& typed) { return typed.inverse ? 1u : 3u; }, fixture)))}};
+}
+} // namespace conversion_benchmark
+
 
 /// Encode a fixed ACGT fixture outside every timed callback.
 [[nodiscard]] bench_sequence_t compact_dna4_from_acgt(
@@ -870,8 +1259,8 @@ void bind_fixed_benchmark_highway_target(minimap2_parameters& params) {
         .planned_target = binding.target,
     };
     params.highway_executed_target = binding.target;
-    // Frozen scheduler-registry code: DNA4 is alignment alphabet entry zero.
-    params.alphabet_code = 0u;
+    // Existing DNA fixtures retain their registry-owned identity. Native runners bind their actual type.
+    params.alphabet_code = supported_biological_alphabets::index_of<seq::dna4>();
 }
 
 [[nodiscard]] algorithm_dispatch dispatch_algorithm(std::string_view algo,
@@ -1390,11 +1779,12 @@ is_source_direct_gpu_index_materialization_consistent(
                 && stats.seed_anchor_digest_lane1 == 0u
             : stats.seed_anchor_digest_lane0 != 0u
                 && stats.seed_anchor_digest_lane1 != 0u);
-    const bool positive_seed_slab =
+    // Candidate admission bounds verified output; an empty verified result still dispatched.
+    const bool dispatched_seed_slab =
         stats.gpu_index_source_direct_mapped_prefix_lookups != 0u
         && stats.gpu_index_source_direct_seed_slab_requested_bytes != 0u
-        && stats.gpu_index_source_direct_seed_slab_requested_bytes
-            == stats.gpu_index_source_direct_seed_slab_actual_bytes
+        && stats.gpu_index_source_direct_seed_slab_actual_bytes
+            <= stats.gpu_index_source_direct_seed_slab_requested_bytes
         && stats.gpu_index_source_direct_seed_slab_actual_bytes
             == stats.gpu_index_source_direct_seed_slab_retained_bytes
         && stats.gpu_index_source_direct_seed_slab_permit_releases == 1u
@@ -1403,14 +1793,15 @@ is_source_direct_gpu_index_materialization_consistent(
             == stats.gpu_index_source_direct_seed_actual_vulkan_bytes
         && stats.gpu_index_source_direct_seed_planned_vulkan_bytes
             <= max_u64
-                - stats.gpu_index_source_direct_seed_slab_actual_bytes
+                - stats.gpu_index_source_direct_seed_slab_requested_bytes
         && stats.gpu_index_source_direct_seed_reserved_bytes
             >= stats.gpu_index_source_direct_seed_planned_vulkan_bytes
-                + stats.gpu_index_source_direct_seed_slab_actual_bytes
+                + stats.gpu_index_source_direct_seed_slab_requested_bytes
         && stats.gpu_index_source_direct_seed_roundtrips
             == stats.gpu_index_source_direct_required_lookups
         && stats.gpu_index_source_direct_zero_anchor_bypasses == 0u
-        && stats.seed_canonical_anchor_count != 0u
+        && (stats.seed_canonical_anchor_count == 0u)
+            == (stats.gpu_index_source_direct_seed_slab_actual_bytes == 0u)
         && stats.seed_lookup_dispatches
             == stats.gpu_index_source_direct_seed_roundtrips
         && stats.seed_open_addressed_lookup_dispatches == 0u
@@ -1475,7 +1866,7 @@ is_source_direct_gpu_index_materialization_consistent(
         stats.gpu_index_source_direct_pipeline_completions == 1u
         && exact_required_cache_use
         && exact_anchor_stats
-        && (positive_seed_slab || zero_anchor_seed);
+        && (dispatched_seed_slab || zero_anchor_seed);
 
     return exact_direct_allocation
         && exact_sorted_dense_shape
@@ -1484,7 +1875,7 @@ is_source_direct_gpu_index_materialization_consistent(
         && stats.gpu_index_source_direct_source_released_bytes != 0u
         && stats.gpu_index_source_direct_checksum_matches == 1u
         && stats.gpu_index_source_direct_source_traversals == 1u
-        && stats.gpu_index_source_direct_mapped_traversals == 1u
+        && stats.gpu_index_source_direct_mapped_traversals == 2u
         && (reflected_authority != retained_authority)
         && stats.gpu_index_source_direct_cache_preinsertions == 1u
         && (seeded_pipeline || zero_query_seed)
@@ -1534,7 +1925,7 @@ static_assert([] {
         stats.gpu_index_source_direct_source_released_bytes = 512u;
         stats.gpu_index_source_direct_checksum_matches = 1u;
         stats.gpu_index_source_direct_source_traversals = 1u;
-        stats.gpu_index_source_direct_mapped_traversals = 1u;
+        stats.gpu_index_source_direct_mapped_traversals = 2u;
         stats.gpu_index_source_direct_reflected_authorities = 1u;
         stats.gpu_index_source_direct_cache_preinsertions = 1u;
         stats.gpu_index_source_direct_expected_seed_consumers = 1u;
@@ -1582,6 +1973,45 @@ static_assert([] {
     retained.gpu_index_reflected_footprint_bytes = 0u;
     if (!is_source_direct_gpu_index_materialization_consistent(retained)) {
         return false;
+    }
+
+    for (const std::uint64_t verified_bytes : std::array<std::uint64_t, 2u>{512u, 0u}) {
+        auto verified = reflected;
+        verified.gpu_index_source_direct_seed_slab_actual_bytes = verified_bytes;
+        verified.gpu_index_source_direct_seed_slab_retained_bytes = verified_bytes;
+        verified.seed_canonical_anchor_count = verified_bytes == 0u ? 0u : 1u;
+        if (!is_source_direct_gpu_index_materialization_consistent(verified)) {
+            return false;
+        }
+        auto rejected = verified;
+        rejected.gpu_index_source_direct_seed_slab_actual_bytes = 1'025u;
+        rejected.gpu_index_source_direct_seed_slab_retained_bytes = 1'025u;
+        if (is_source_direct_gpu_index_materialization_consistent(rejected)) return false;
+        rejected = verified;
+        ++rejected.gpu_index_source_direct_seed_slab_retained_bytes;
+        if (is_source_direct_gpu_index_materialization_consistent(rejected)) return false;
+        rejected = verified;
+        rejected.gpu_index_source_direct_seed_slab_permit_releases = 0u;
+        if (is_source_direct_gpu_index_materialization_consistent(rejected)) return false;
+        rejected = verified;
+        rejected.gpu_index_source_direct_seed_slab_permit_releases = 2u;
+        if (is_source_direct_gpu_index_materialization_consistent(rejected)) return false;
+        rejected = verified;
+        rejected.gpu_index_source_direct_zero_anchor_bypasses = 1u;
+        if (is_source_direct_gpu_index_materialization_consistent(rejected)) return false;
+        rejected = verified;
+        rejected.seed_lookup_dispatches = 0u;
+        rejected.seed_sorted_dense_lookup_dispatches = 0u;
+        if (is_source_direct_gpu_index_materialization_consistent(rejected)) return false;
+        rejected = verified;
+        rejected.gpu_index_source_direct_seed_fence_completions = 0u;
+        if (is_source_direct_gpu_index_materialization_consistent(rejected)) return false;
+        rejected = verified;
+        rejected.gpu_index_source_direct_seed_reserved_bytes = 3'071u;
+        if (is_source_direct_gpu_index_materialization_consistent(rejected)) return false;
+        rejected = verified;
+        rejected.seed_canonical_anchor_count = verified_bytes == 0u ? 1u : 0u;
+        if (is_source_direct_gpu_index_materialization_consistent(rejected)) return false;
     }
 
     auto zero_anchor = reflected;
@@ -1988,6 +2418,8 @@ static_assert([] {
         && stats.resident_vector_stream_nonempty_work_calls
             == stats.resident_vector_stream_kernel_calls
         && stats.resident_vector_stream_input_bp == stats.bp_consumed
+        // This populated benchmark requires output; generic resident receipts need not.
+        && stats.resident_vector_stream_minimizers_emitted > 0u
         && stats.resident_vector_stream_minimizers_emitted
             == stats.minimizers_emitted
         && stats.generic_u64_kernel_calls == 0
@@ -2678,15 +3110,19 @@ static_assert([] {
 /// Hand the (query, target) pair off to either the C reference or the
 /// bioseq port, then aggregate the per-pair primary-correctness flags
 /// into the aligner_output.
+template<sequence_alphabet Alphabet, std::unsigned_integral Storage = std::uint32_t>
 [[nodiscard]] aligner_output run_aligner_impl(
                                           std::string_view algo,
                                           const parameter_map& params,
-                                          const aligner_input& input,
+                                          const aligner_input_for<Alphabet, Storage>& input,
                                           bool strict_xxl_gate,
                                           bool capture_full_route_stats) {
     const std::uint32_t edit_threshold = read_max_edits_param(params);
-    const algorithm_dispatch dispatch = dispatch_algorithm(
+    algorithm_dispatch dispatch = dispatch_algorithm(
         algo, input.kmer_size_override, edit_threshold);
+    dispatch.params.alphabet_code = supported_biological_alphabets::template index_of<Alphabet>();
+    if (input.require_exact_primary_position && dispatch.is_minimap2_reference)
+        throw std::invalid_argument("native benchmark cannot use a nucleotide reference backend");
 
     aligner_output output;
     output.total_pairs = input.pairs.size();
@@ -2768,11 +3204,11 @@ static_assert([] {
             bioseq_log<logging_level::error>("[bioseq_benchmark] selected Vulkan aligner failed (algo='{}', pair_index={}, "
                  "query_len={}, target_len={}, k={}): {}",
                  algo, pair_index,
-                 input.queries_acgt[pair_index].size(),
-                 input.targets_acgt[pair_index].size(),
+                 pair.query.bp_size(),
+                 pair.target->bp_size(),
                  dispatch.params.kmer_size,
                  exception.what());
-            if (dispatch.enforce_edit_threshold
+            if (input.require_exact_primary_position || dispatch.enforce_edit_threshold
                 || dispatch.explicit_vulkan
                 || dispatch.explicit_prefilter_vulkan
                 || strict_xxl_gate) {
@@ -2784,11 +3220,11 @@ static_assert([] {
             bioseq_log<logging_level::error>("[bioseq_benchmark] aligner threw exception (algo='{}', pair_index={}, "
                  "query_len={}, target_len={}, k={}): {}",
                  algo, pair_index,
-                 input.queries_acgt[pair_index].size(),
-                 input.targets_acgt[pair_index].size(),
+                 pair.query.bp_size(),
+                 pair.target->bp_size(),
                  dispatch.params.kmer_size,
                  exception.what());
-            if (dispatch.enforce_edit_threshold
+            if (input.require_exact_primary_position || dispatch.enforce_edit_threshold
                 || dispatch.explicit_prefilter_vulkan
                 || strict_xxl_gate) throw;
             every_pair_route_validated = false;
@@ -2796,12 +3232,15 @@ static_assert([] {
         } catch (...) {
             bioseq_log<logging_level::error>("[bioseq_benchmark] aligner threw non-std exception (algo='{}', pair_index={})",
                  algo, pair_index);
-            if (dispatch.enforce_edit_threshold
+            if (input.require_exact_primary_position || dispatch.enforce_edit_threshold
                 || dispatch.explicit_prefilter_vulkan
                 || strict_xxl_gate) throw;
             every_pair_route_validated = false;
             continue;
         }
+        if (results.failure)
+            throw std::runtime_error(fmt::format("alignment benchmark returned contract error {}",
+                static_cast<unsigned>(*results.failure)));
         const bool pair_route_validated = require_selected_route_execution(
             algo, dispatch, results, strict_xxl_gate);
         if (!pair_route_validated) {
@@ -2872,6 +3311,17 @@ static_assert([] {
             output.total_results += 1;
             if (!match.is_primary || found_primary) continue;
             found_primary = true;
+            if (input.require_exact_primary_position) {
+                output.native_query_start = match.query_start;
+                output.native_query_end = match.query_end;
+                output.native_target_start = match.target_start;
+                output.native_target_end = match.target_end;
+                output.native_primary_position_exact = match.query_start == 0
+                    && static_cast<std::size_t>(match.query_end) == pair.query.bp_size()
+                    && static_cast<std::size_t>(match.target_start) == pair.truth_target_start
+                    && static_cast<std::size_t>(match.target_end) == pair.truth_target_end
+                    && match.is_reverse == pair.is_reverse;
+            }
             const std::int32_t offset =
                 match.target_start - static_cast<std::int32_t>(pair.truth_target_start);
             const std::int32_t abs_offset = std::abs(offset);
@@ -2969,6 +3419,13 @@ static_assert([] {
             algo, output.total_pairs, output.total_results,
             output.correct_pairs));
     }
+    if (input.require_exact_primary_position
+        && (output.total_pairs != 1u || output.total_results != 1u
+            || !output.native_primary_position_exact || !every_pair_route_validated))
+        throw std::runtime_error(fmt::format(
+            "native alignment failed exact placement: algorithm={} observed query=[{},{}) target=[{},{})",
+            algo, output.native_query_start, output.native_query_end,
+            output.native_target_start, output.native_target_end));
     return output;
 }
 
@@ -3403,20 +3860,20 @@ struct prefilter_pipeline_match_count_parity_stats {
 record_prefilter_pipeline_match_count_parity(
     std::string_view algorithm,
     const parameter_map& params,
-    const aligner_input& input,
+    const std::shared_ptr<prefilter_pipeline_match_count_parity_state>& parity,
     const aligner_output& output)
 {
     const bool is_prefilter_off = algorithm == "bioseq_prefilter_off";
     const bool is_prefilter_vulkan =
         algorithm == "bioseq_prefilter_vulkan";
     if (!is_prefilter_off && !is_prefilter_vulkan) return {};
-    if (!input.prefilter_pipeline_match_count_parity) {
+    if (!parity) {
         throw std::logic_error(
             "prefilter pipeline parity state is unexpectedly absent");
     }
 
     const std::uint32_t threshold = read_max_edits_param(params);
-    auto& shared = *input.prefilter_pipeline_match_count_parity;
+    auto& shared = *parity;
     std::scoped_lock lock{shared.mutex};
     auto& state = shared.by_threshold[threshold];
     const auto record_stable_count =
@@ -3519,12 +3976,12 @@ record_prefilter_pipeline_match_count_parity(
 [[nodiscard]] std::map<std::string, double> evaluate_aligner(
     std::string_view algorithm,
     const parameter_map& params,
-    const aligner_input& input,
+    const std::shared_ptr<prefilter_pipeline_match_count_parity_state>& parity,
     const aligner_output& output)
 {
     const auto prefilter_match_count_parity =
         record_prefilter_pipeline_match_count_parity(
-            algorithm, params, input, output);
+            algorithm, params, parity, output);
     std::map<std::string, double> metrics;
     metrics.emplace("pipeline_backend_available",
         output.vulkan_hardware_unavailable ? 0.0 : 1.0);
@@ -4179,6 +4636,37 @@ record_prefilter_pipeline_match_count_parity(
     return metrics;
 }
 
+/// Run one native alphabet through the existing scalar-ABI production pipeline.
+[[nodiscard]] aligner_output run_native_aligner(
+    std::string_view algorithm, const parameter_map& params, const native_aligner_input& input) {
+    return std::visit([algorithm, &params](const auto& typed) {
+        return run_aligner_impl(algorithm, params, typed, false, true);
+    }, input);
+}
+
+/// Report actual and expected coordinates so every native result has inspectable placement evidence.
+[[nodiscard]] std::map<std::string, double> evaluate_native_aligner(
+    std::string_view algorithm, const parameter_map& params,
+    const native_aligner_input& input, const aligner_output& output) {
+    return std::visit([algorithm, &params, &output](const auto& typed) {
+        using alphabet_type = typename std::remove_cvref_t<decltype(typed)>::alphabet_type;
+        auto metrics = evaluate_aligner(algorithm, params, typed.prefilter_pipeline_match_count_parity, output);
+        const auto& pair = typed.pairs.front();
+        using storage_unit = typename std::remove_cvref_t<decltype(typed)>::storage_unit;
+        metrics.emplace("native_input_storage_bits", std::numeric_limits<storage_unit>::digits);
+        metrics.emplace("native_alphabet_code", supported_biological_alphabets::template index_of<alphabet_type>());
+        metrics.emplace("native_primary_position_exact", output.native_primary_position_exact ? 1.0 : 0.0);
+        metrics.emplace("native_observed_query_start", output.native_query_start);
+        metrics.emplace("native_observed_query_end", output.native_query_end);
+        metrics.emplace("native_observed_target_start", output.native_target_start);
+        metrics.emplace("native_observed_target_end", output.native_target_end);
+        metrics.emplace("native_expected_query_end", static_cast<double>(pair.query.bp_size()));
+        metrics.emplace("native_expected_target_start", static_cast<double>(pair.truth_target_start));
+        metrics.emplace("native_expected_target_end", static_cast<double>(pair.truth_target_end));
+        return metrics;
+    }, input);
+}
+
 /// Evaluate primary correctness against an independent exact-threshold truth
 /// set. This work is outside the timed callback. In particular, a generated
 /// dataset may contain input pairs but no pair whose ground-truth interval has
@@ -4190,7 +4678,7 @@ record_prefilter_pipeline_match_count_parity(
     const aligner_input& input,
     const aligner_output& output)
 {
-    auto metrics = evaluate_aligner(algorithm, params, input, output);
+    auto metrics = evaluate_aligner(algorithm, params, input.prefilter_pipeline_match_count_parity, output);
     if (output.vulkan_hardware_unavailable) {
         return metrics;
     }
@@ -4205,6 +4693,8 @@ record_prefilter_pipeline_match_count_parity(
         throw std::logic_error(
             "prefilter correctness flags are not in lock-step with inputs");
     }
+    bioseq::parallelism::admitted_context oracle_workspace;
+    context::installed_context_scope oracle_installation(oracle_workspace.memory);
     std::vector<std::uint8_t> threshold_truth_flags(
         input.pairs.size(), 0u);
     for (std::size_t index = 0u; index < input.pairs.size(); ++index) {
@@ -4943,6 +5433,8 @@ export namespace bioseq::bench::alignment {
 
 int run(int argc, char** argv) {
     configure_logging(true);
+    // Match the e2e runner: per-minimizer debug traces overwhelm measured work.
+    bioseq_set_fallback_debug_logging_enabled(false);
 
     const std::string config_path{BIOSEQ_BENCH_CONFIG_PATH};
     const std::string report_dir{BIOSEQ_BENCH_REPORT_DIR};
@@ -4972,7 +5464,12 @@ int run(int argc, char** argv) {
             run_aligner_strict_xxl_paired};
     auto eval = std::function<std::map<std::string, double>(
         std::string_view, const parameter_map&,
-        const aligner_input&, const aligner_output&)>{evaluate_aligner};
+        const aligner_input&, const aligner_output&)> {
+            [](std::string_view algorithm, const parameter_map& params,
+               const aligner_input& input, const aligner_output& output) {
+                return evaluate_aligner(algorithm, params,
+                    input.prefilter_pipeline_match_count_parity, output);
+            }};
     auto eval_prefilter_pipeline =
         std::function<std::map<std::string, double>(
             std::string_view, const parameter_map&,
@@ -4982,6 +5479,26 @@ int run(int argc, char** argv) {
         std::string_view, const parameter_map&,
         const aligner_input&, const aligner_output&)>{
             serialize_xxl_paired_sample};
+    auto native_estimate = std::function<run_constraints(
+        std::string_view, std::string_view, simdjson::dom::element)>{estimate_native_aligner_resources};
+    auto native_build = std::function<native_aligner_input(
+        std::string_view, std::string_view, simdjson::dom::element,
+        const run_constraints&)>{build_native_aligner_input};
+    auto native_run = std::function<aligner_output(
+        std::string_view, const parameter_map&, const native_aligner_input&)>{run_native_aligner};
+    auto native_eval = std::function<std::map<std::string, double>(
+        std::string_view, const parameter_map&, const native_aligner_input&,
+        const aligner_output&)>{evaluate_native_aligner};
+    auto conversion_estimate = std::function<run_constraints(
+        std::string_view, std::string_view, simdjson::dom::element)>{conversion_benchmark::estimate};
+    auto conversion_build = std::function<conversion_benchmark::input(
+        std::string_view, std::string_view, simdjson::dom::element,
+        const run_constraints&)>{conversion_benchmark::build};
+    auto conversion_run = std::function<conversion_benchmark::output(
+        std::string_view, const parameter_map&, const conversion_benchmark::input&)>{conversion_benchmark::run};
+    auto conversion_eval = std::function<std::map<std::string, double>(
+        std::string_view, const parameter_map&, const conversion_benchmark::input&,
+        const conversion_benchmark::output&)>{conversion_benchmark::evaluate};
     auto estimate_endpoint = std::function<run_constraints(
         std::string_view, std::string_view, simdjson::dom::element)>{
             estimate_endpoint_qualification_resources};
@@ -5013,6 +5530,13 @@ int run(int argc, char** argv) {
             "SneakySnake full-pipeline regional impact",
             "bench_prefilter_pipeline",
             config_path, estimate, build, run, eval_prefilter_pipeline),
+        create_benchmark<conversion_benchmark::input, conversion_benchmark::output>(
+            "Native packed biological conversion", "bench_native_packed_conversions", config_path,
+            conversion_estimate, conversion_build, conversion_run, conversion_eval),
+        create_benchmark<native_aligner_input, aligner_output>(
+            "Native biological alphabet planted alignments",
+            "bench_aligners_native_alphabets", config_path,
+            native_estimate, native_build, native_run, native_eval),
         create_benchmark<aligner_input, aligner_output>(
             "Aligner full grid (length × error × algorithm)",
             "bench_aligners_grid", config_path, estimate, build, run, eval),

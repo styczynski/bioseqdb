@@ -43,7 +43,7 @@ import bioseq.indexing.minimizer_hashmap;
 import bioseq.pipeline.minimizer_execution_contract;
 import bioseq.postgres.storage.indexing.chunked_storage;
 import bioseq.postgres.storage.indexing.minimizer_fragment_mapping_lease;
-import bioseq.pipeline.pipe;
+import bioseq.pipeline.minimap_parameters_contract;
 import bioseq.parallelism.memory_admission;
 import bioseq.postgres.scheduler.supervisor.vulkan;
 import bioseq.postgres.support;
@@ -65,7 +65,7 @@ namespace {
             algorithm_identity.effective_algorithm);
     const auto producer =
         bioseq::indexing::minimizer_producer_backend_identity_for_backend(backend);
-    return static_cast<std::size_t>(alphabet_code) < pgseq_supported_alphabets::alphabet_count &&
+    return static_cast<std::size_t>(alphabet_code) < pgseq_supported_biological_alphabets::alphabet_count &&
            (storage_unit_byte_width == 4u || storage_unit_byte_width == 8u) &&
            params.kmer_size > 0 &&
            params.kmer_size <= static_cast<int>((std::numeric_limits<std::uint16_t>::max)()) &&
@@ -571,7 +571,8 @@ void batch_processor::prepare_gpu_persisted_mpf_target(
     minimizer_generation_read_stats read_stats =
         session.finish_mapped_minimizer_fragment_payload();
     const auto scheme =
-        bioseq::indexing::minimizer_scheme_identity_for_backend(*selected_backend);
+        bioseq::indexing::minimizer_scheme_identity_for_backend(
+            *selected_backend, source.alphabet_code, runtime_kmer_size);
     const auto producer_backend =
         bioseq::indexing::minimizer_producer_backend_identity_for_backend(*selected_backend);
     const std::uint64_t expected_metadata_rows = 2u + read_stats.directory_chunks_read;

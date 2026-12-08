@@ -55,7 +55,7 @@ run_sync_pipeline(p_source source,
     constexpr std::size_t bits_per_char = sequence_traits_type::bits_per_char;
     constexpr std::size_t letters_per_unit = sequence_traits_type::letters_per_unit;
 
-    buffer_slab slab(options.io.initial_buffer_size);
+    buffer_slab slab(options);
     batch_type batch;
     std::size_t records_emitted = 0;
     bool aborted = false;
@@ -70,6 +70,16 @@ run_sync_pipeline(p_source source,
         }
         aborted = true;
     };
+
+    // No refill, parser or output callback may observe an unallocated slab.
+    if (slab.raw() == nullptr) {
+        if (options.io.max_buffer_size == 0u)
+            emit_failure(failure_capture, "input buffer limit is zero");
+        else
+            emit_failure(failure_capture, "cannot allocate input buffer (initial={}, maximum={})",
+                options.io.initial_buffer_size, options.io.max_buffer_size);
+        return std::unexpected(std::move(captured_error));
+    }
 
     const std::size_t flush_record_threshold = (options.concurrency.batch_target_record_count > 0)
                                                    ? options.concurrency.batch_target_record_count
@@ -86,12 +96,12 @@ run_sync_pipeline(p_source source,
         /*quality_bytes*/ is_fastq_format ? flush_record_threshold * 256 : 0);
     };
 
-    // Deliver a nonempty batch synchronously and prepare its replacement.
+    // Reuse storage still owned after delivery; moved buffers remain with the handler.
     auto flush_batch = [&batch, &handler_fn, &prepare_fresh_batch]() {
         if (batch.empty())
             return;
         handler_fn(std::move(batch));
-        batch = batch_type{};
+        batch.clear();
         prepare_fresh_batch();
     };
 
@@ -154,7 +164,7 @@ run_sync_pipeline(p_source source,
                     slab.fill_size,
                     slab.is_eof,
                     slab.parse_cursor,
-                    global_offset_base + slab.parse_cursor,
+                    global_offset_base,
                     emit_fasta_record,
                     failure_capture);
                 slab.parse_cursor = step.cursor;
@@ -240,7 +250,7 @@ run_sync_pipeline(p_source source,
                     slab.fill_size,
                     slab.is_eof,
                     slab.parse_cursor,
-                    global_offset_base + slab.parse_cursor,
+                    global_offset_base,
                     options.encoder.strict_fastq,
                     emit_fastq_record,
                     failure_capture);
@@ -276,10 +286,9 @@ run_sync_pipeline(p_source source,
     }
 }
 
-/// Parses a mapped qile directly on the calling thread The parser reads
-/// the complete mapping, so input does not need copying into refill buffers.
-/// Parsed headers and packed sequences still go into owned batch storage.
-/// File-size estimates reserve  that storage before parsing.
+/// Parse a mapped file directly on the calling thread without refill copies.
+/// Parsed headers, packed sequences, and qualities use the same initial batch
+/// hints as the buffered path, growing as required by complete records.
 template <sequence_alphabet p_alphabet,
           sequence_file_format p_file_format,
           typename p_handler,
@@ -297,7 +306,6 @@ run_sync_pipeline_mmap_direct(mmap_source source,
     constexpr std::size_t letters_per_unit = sequence_traits_type::letters_per_unit;
     constexpr bool is_fastq_format = p_file_format == sequence_file_format::fastq;
 
-    const std::size_t file_size = source.mapped_size();
     auto [base_ptr, view_size] = source.direct_view();
 
     batch_type batch;
@@ -318,28 +326,22 @@ run_sync_pipeline_mmap_direct(mmap_source source,
                                                    ? options.concurrency.batch_target_record_count
                                                    : 4096;
 
-    // Estimate batch storage from the input size. These are capacity hints,
-    // and the vectors can grow if the encoded records need more room.
-    const std::size_t sequence_words_hint =
-        std::max<std::size_t>(file_size / 16, flush_record_threshold * 8);
-    const std::size_t header_bytes_hint =
-        std::max<std::size_t>(file_size / 256, flush_record_threshold * 32);
+    // Prime offsets and reuse the buffered reader's initial capacity hints.
+    // These hints do not limit record length; batch vectors grow as needed.
+    auto prepare_fresh_batch = [&batch, &flush_record_threshold]() {
+        batch.prepare(flush_record_threshold, is_fastq_format);
+        batch.reserve_storage(
+            /*header_bytes*/ flush_record_threshold * 32,
+            /*seq_words*/ flush_record_threshold * 8,
+            /*quality_bytes*/ is_fastq_format ? flush_record_threshold * 256 : 0);
+    };
 
-    // Prime offsets and reserve file-scaled storage for the next batch.
-    auto prepare_fresh_batch =
-        [&batch, &flush_record_threshold, &header_bytes_hint, &sequence_words_hint]() {
-            batch.prepare(flush_record_threshold, is_fastq_format);
-            batch.reserve_storage(header_bytes_hint,
-                                  sequence_words_hint,
-                                  is_fastq_format ? flush_record_threshold * 256 : 0);
-        };
-
-    // Deliver a nonempty direct-path batch and prepare its replacement.
+    // Reuse storage still owned after delivery; moved buffers remain with the handler.
     auto flush_batch = [&batch, &handler_fn, &prepare_fresh_batch]() {
         if (batch.empty())
             return;
         handler_fn(std::move(batch));
-        batch = batch_type{};
+        batch.clear();
         prepare_fresh_batch();
     };
 
@@ -372,7 +374,7 @@ run_sync_pipeline_mmap_direct(mmap_source source,
                                                                                 view_size,
                                                                                 /*is_eof=*/true,
                                                                                 cursor,
-                                                                                cursor,
+                                                                                /*global_offset=*/0u,
                                                                                 emit_fasta_record,
                                                                                 failure_capture);
             cursor = step.cursor;
@@ -424,7 +426,7 @@ run_sync_pipeline_mmap_direct(mmap_source source,
                                                                   view_size,
                                                                   /*is_eof=*/true,
                                                                   cursor,
-                                                                  cursor,
+                                                                  /*global_offset=*/0u,
                                                                   options.encoder.strict_fastq,
                                                                   emit_fastq_record,
                                                                   failure_capture);
@@ -473,60 +475,54 @@ run_sync_pipeline_mmap_direct(mmap_source source,
     return view_size;
 }
 
-/// Finds a possible FASTQ header following a newline from `target` onward.
-/// It accepts an '@' line followed by one sequence line and a '+' line.
-/// Quality length is not checked, and this boundary test assumes single-line
-/// sequenc bodies. Zero selects the file start. `view_size` means no match.
-[[nodiscard]] inline std::size_t find_fastq_record_boundary(const std::uint8_t* base,
-                                                            std::size_t view_size,
-                                                            std::size_t target) noexcept {
-    if (target == 0)
-        return 0;
-    if (target >= view_size)
-        return view_size;
-    std::size_t cursor = target;
-    while (cursor < view_size) {
-        // Find next '\n' (a candidate record boundary lies just after).
-        const std::size_t remaining = view_size - cursor;
-        const std::size_t newline_offset = simd::scan_first_byte('\n', base + cursor, remaining);
-        if (newline_offset >= remaining)
-            return view_size;
-        const std::size_t at_header = cursor + newline_offset + 1;
-        if (at_header >= view_size)
-            return view_size;
-        if (base[at_header] != '@') {
-            cursor = at_header;
+/// Establish only the requested FASTQ shard starts using the shared structural parser.
+/// Counts include quality marker lines; no packed sequence/header/quality is retained.
+/// Every returned nonterminal offset follows a complete record, and storage is O(shards).
+template <sequence_alphabet Alphabet>
+[[nodiscard]] std::expected<std::vector<std::size_t>, std::string> find_fastq_record_boundaries(
+    const std::uint8_t* base, const std::size_t view_size, const std::size_t shard_count,
+    const bool strict_fastq) {
+    using traits = typename compact_sequence_range<sequence_custom_alphabet<Alphabet, std::uint64_t>>::traits;
+    fastq_parser_state<std::uint64_t, traits::bits_per_char, traits::letters_per_unit> state;
+    std::vector<char> unused_headers;
+    std::vector<std::uint64_t> unused_sequences;
+    std::vector<std::uint8_t> unused_qualities;
+    state.attach_to_batch(unused_headers, unused_sequences, unused_qualities);
+    std::string failure;
+    const auto capture_failure = [&failure](std::string&& message) { failure = std::move(message); };
+    const auto ignore_storage = [](std::size_t, std::size_t, std::size_t, std::size_t,
+                                   std::size_t, std::size_t, std::size_t) {};
+    std::vector<std::size_t> boundaries;
+    boundaries.reserve(shard_count + 1);
+    boundaries.push_back(0);
+    // Incremental quotient/remainder avoids overflowing view_size * shard_index.
+    const auto stride = view_size / shard_count;
+    const auto remainder = view_size % shard_count;
+    std::size_t target = stride, fraction = remainder, cursor{};
+    while (boundaries.size() < shard_count) {
+        if (cursor >= target || cursor == view_size) {
+            boundaries.push_back(cursor);
+            target += stride;
+            if (fraction >= shard_count - remainder) {
+                ++target;
+                fraction -= shard_count - remainder;
+            } else fraction += remainder;
             continue;
         }
-        // Check, for a header line, one sequence line, and then a separator.
-        const std::size_t hdr_remaining = view_size - at_header;
-        const std::size_t hdr_newline =
-            simd::scan_first_byte('\n', base + at_header, hdr_remaining);
-        if (hdr_newline >= hdr_remaining)
-            return view_size;
-        const std::size_t at_seq = at_header + hdr_newline + 1;
-        if (at_seq >= view_size)
-            return view_size;
-        const std::size_t seq_remaining = view_size - at_seq;
-        const std::size_t seq_newline = simd::scan_first_byte('\n', base + at_seq, seq_remaining);
-        if (seq_newline >= seq_remaining)
-            return view_size;
-        const std::size_t at_sep = at_seq + seq_newline + 1;
-        if (at_sep >= view_size)
-            return view_size;
-        if (base[at_sep] == '+') {
-            return at_header;
-        }
-        // This candidate lacks the expected separator. Continue  at its next line
-        cursor = at_header;
+        const auto step = parse_one_fastq_record<Alphabet, std::uint64_t, fastq_parse_mode::frame>(
+            state, base, view_size, true, cursor, 0, strict_fastq, ignore_storage, capture_failure);
+        if (step.outcome == parse_outcome::abort) return std::unexpected(std::move(failure));
+        if (step.outcome != parse_outcome::complete || step.cursor <= cursor)
+            return std::unexpected(std::string{"FASTQ framing did not complete a record"});
+        cursor = step.cursor;
     }
-    return view_size;
+    boundaries.push_back(view_size);
+    return boundaries;
 }
 
 /// Parses separate mapped regions in parallel, each with its own batch buffers.
-/// Region starts are adjusted by the format's boundary finder. FASTQ splitting
-/// uses the single-line sequence pattern documented by that helper. Handler
-/// calls are serialized, with records kept in order within each region.
+/// FASTA starts follow header sigils; FASTQ starts follow complete count-framed records.
+/// Handler calls are serialized, with records kept in order within each region.
 /// The order between regions is unspecified.
 template <sequence_alphabet p_alphabet,
           sequence_file_format p_file_format,
@@ -570,21 +566,31 @@ run_sync_pipeline_mmap_parallel(mmap_source source,
 
     // Determine shard boundaries. shard[i] = [boundary[i], boundary[i+1]).
     std::vector<std::size_t> boundaries;
-    boundaries.reserve(shard_count + 1);
-    boundaries.push_back(0);
-    for (std::size_t shard_index = 1; shard_index < shard_count; ++shard_index) {
-        const std::size_t target = (view_size * shard_index) / shard_count;
-        std::size_t actual = p_file_format == sequence_file_format::fasta
-                                 ? find_fasta_record_boundary(base_ptr, view_size, target)
-                                 : find_fastq_record_boundary(base_ptr, view_size, target);
-        // Keep boundaries ordered. Equal boundaries leave an empty region.
-        if (actual < boundaries.back())
-            actual = boundaries.back();
-        if (actual > view_size)
-            actual = view_size;
-        boundaries.push_back(actual);
+    if constexpr (is_fastq_format) {
+        auto framed = find_fastq_record_boundaries<p_alphabet>(base_ptr, view_size,
+            shard_count, options.encoder.strict_fastq);
+        if (!framed) {
+            failure_fn(std::string{framed.error()});
+            return std::unexpected(std::move(framed.error()));
+        }
+        boundaries = std::move(*framed);
+    } else {
+        boundaries.reserve(shard_count + 1);
+        boundaries.push_back(0);
+        const auto stride = view_size / shard_count;
+        const auto remainder = view_size % shard_count;
+        std::size_t target = stride, fraction = remainder;
+        for (std::size_t shard_index = 1; shard_index < shard_count; ++shard_index) {
+            const auto actual = find_fasta_record_boundary(base_ptr, view_size, target);
+            boundaries.push_back(std::clamp(actual, boundaries.back(), view_size));
+            target += stride;
+            if (fraction >= shard_count - remainder) {
+                ++target;
+                fraction -= shard_count - remainder;
+            } else fraction += remainder;
+        }
+        boundaries.push_back(view_size);
     }
-    boundaries.push_back(view_size);
 
     // Use the configured number of records per batch, or the default count.
     const std::size_t flush_record_threshold = (options.concurrency.batch_target_record_count > 0)
@@ -618,33 +624,22 @@ run_sync_pipeline_mmap_parallel(mmap_source source,
                       &handler_fn,
                       &is_fastq_format,
                       &options,
-                      &total_records](std::size_t shard_index) {
+                      &total_records,
+                      view_size](std::size_t shard_index) {
         const std::size_t shard_start = boundaries[shard_index];
         const std::size_t shard_end = boundaries[shard_index + 1];
         if (shard_start >= shard_end)
             return;
-        const std::size_t shard_size = shard_end - shard_start;
 
-        // Reserve  each region's output buffers using its size, with a minimum
-        // estimate for short records. The buffers can grow beyond these hints.
+        // Use bounded initial hints per batch, independent of mapped shard size.
+        // Longer records grow their buffers without changing batch boundaries.
         batch_type batch;
-        const std::size_t shard_seq_words_hint =
-            std::max<std::size_t>(shard_size / 16, flush_record_threshold * 8);
-        const std::size_t shard_header_bytes_hint =
-            std::max<std::size_t>(shard_size / 256, flush_record_threshold * 32);
-        const std::size_t shard_quality_bytes_hint =
-            is_fastq_format ? std::max<std::size_t>(shard_size / 4, flush_record_threshold * 256)
-                            : 0;
-
-        // Prime offsets and reserve shard-scaled storage for the next batch.
-        auto prepare_fresh_batch = [&batch,
-                                    &flush_record_threshold,
-                                    &shard_header_bytes_hint,
-                                    &shard_quality_bytes_hint,
-                                    &shard_seq_words_hint]() {
+        auto prepare_fresh_batch = [&batch, &flush_record_threshold]() {
             batch.prepare(flush_record_threshold, is_fastq_format);
             batch.reserve_storage(
-                shard_header_bytes_hint, shard_seq_words_hint, shard_quality_bytes_hint);
+                /*header_bytes*/ flush_record_threshold * 32,
+                /*seq_words*/ flush_record_threshold * 8,
+                /*quality_bytes*/ is_fastq_format ? flush_record_threshold * 256 : 0);
         };
         prepare_fresh_batch();
 
@@ -659,7 +654,8 @@ run_sync_pipeline_mmap_parallel(mmap_source source,
                 std::lock_guard guard{emit_mutex};
                 handler_fn(std::move(batch));
             }
-            batch = batch_type{};
+            // Clear only storage still owned here after the handler returns.
+            batch.clear();
             prepare_fresh_batch();
         };
 
@@ -693,7 +689,7 @@ run_sync_pipeline_mmap_parallel(mmap_source source,
                                                                       shard_end,
                                                                       /*is_eof=*/true,
                                                                       cursor,
-                                                                      cursor,
+                                                                      /*global_offset=*/0u,
                                                                       emit_fasta_record,
                                                                       failure_capture);
                 cursor = step.cursor;
@@ -735,13 +731,16 @@ run_sync_pipeline_mmap_parallel(mmap_source source,
             while (cursor < shard_end && !aborted.load(std::memory_order_relaxed)) {
                 parser_state.attach_to_batch(
                     batch.header_storage(), batch.sequence_storage(), batch.quality_storage());
+                // Lenient records without '+' finish by peeking the next '@'.
+                // Verified boundaries stop record starts, while the complete mapping
+                // keeps that non-consuming lookahead available at a shard end.
                 const auto step =
                     parse_one_fastq_record<p_alphabet, std::uint64_t>(parser_state,
                                                                       base_ptr,
-                                                                      shard_end,
+                                                                      view_size,
                                                                       /*is_eof=*/true,
                                                                       cursor,
-                                                                      cursor,
+                                                                      /*global_offset=*/0u,
                                                                       options.encoder.strict_fastq,
                                                                       emit_fastq_record,
                                                                       failure_capture);

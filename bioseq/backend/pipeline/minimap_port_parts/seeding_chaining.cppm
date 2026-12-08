@@ -11,13 +11,19 @@ export module bioseq.pipeline.minimap_port:seeding_chaining;
 import std;
 import :results;
 import bioseq.common.logging;
+import bioseq.common.seqan_adapter;
 import bioseq.common.memory_budget;
+import bioseq.parallelism.memory_admission;
 import bioseq.highway.dispatch_contract;
 import bioseq.chaining.core;
 import bioseq.chaining.scalar;
 import bioseq.chaining.simd;
 import bioseq.chaining.rmq;
 import bioseq.instrumentation;
+import bioseq.sequences;
+import bioseq.storage.lazy_sequence;
+import bioseq.alignment.utils;
+import bioseq.simd.utils;
 import bioseq.indexing.minimizer_hashmap;
 import bioseq.indexing.minimizer_index;
 
@@ -73,24 +79,60 @@ struct canonical_seed_batch {
 
 // Look up query minimizers in the target index to collect seed hits.
 
+/** Check a candidate's orientation and bounded k-span without reading source symbols. */
+template<sequence_alphabet Alphabet>
+[[nodiscard]] inline std::expected<void, alignment_contract_error>
+validate_seed_anchor_geometry(const anchor& candidate,
+                              const sequence_size_t query_len,
+                              const sequence_size_t target_len,
+                              const std::size_t seed_span) {
+    if (candidate.is_reverse > 1u)
+        return std::unexpected(alignment_contract_error::orientation);
+    if constexpr (!bioseq::storage::lazy_sequence_detail::complementable_sequence_alphabet<Alphabet>) {
+        if (candidate.is_reverse != 0u)
+            return std::unexpected(alignment_contract_error::orientation);
+    }
+    if (seed_span == 0u || seed_span > std::numeric_limits<decltype(anchor::query_span)>::max()
+        || candidate.query_span != seed_span
+        || candidate.query_position >= query_len || candidate.ref_position >= target_len
+        || seed_span - 1u > candidate.query_position || seed_span - 1u > candidate.ref_position)
+        return std::unexpected(alignment_contract_error::coordinates);
+    return {};
+}
+
 /**
- * Append anchors for one query minimizer's target hits. Decode each yarget
+ * Append hash candidates for one query minimizer's target hits. Decode each target
  * position and strand, then choose the matching query-strand coordinate.
  * Read 32-bit postings directly and widen each value only while building
  * its anchor, so, no temporary 64-bit position array is needed.
+ * The caller has checked that the nonzero span fits anchor::query_span and
+ * that both query end positions lie within the query and cover that span.
+ * query_strand_bit is the already decoded one-bit query orientation.
  */
-template <std::unsigned_integral p_stored_position>
-inline void
+template <sequence_alphabet Alphabet, std::unsigned_integral p_stored_position>
+[[nodiscard]] inline std::expected<void, alignment_contract_error>
 append_seed_hits_from_position_span(std::span<const p_stored_position> target_hits,
                                     std::uint32_t query_strand_bit,
                                     sequence_size_t forward_query_pos,
                                     sequence_size_t reverse_query_pos,
                                     std::uint32_t query_span_value,
+                                    sequence_size_t target_len,
                                     ::bioseq::chaining::arena_slab<anchor>& anchors_out) {
+    if constexpr (!bioseq::storage::lazy_sequence_detail::complementable_sequence_alphabet<Alphabet>) {
+        if (!target_hits.empty() && query_strand_bit != 0u)
+            return std::unexpected(alignment_contract_error::orientation);
+    }
+    const sequence_size_t first_seed_end = query_span_value - 1u;
     for (const p_stored_position stored_target_hit : target_hits) {
         const std::uint64_t target_hit = static_cast<std::uint64_t>(stored_target_hit);
         const sequence_size_t ref_position = static_cast<sequence_size_t>(target_hit >> 1u);
         const std::uint32_t target_strand_bit = static_cast<std::uint32_t>(target_hit & 1u);
+        if constexpr (!bioseq::storage::lazy_sequence_detail::complementable_sequence_alphabet<Alphabet>) {
+            if (target_strand_bit != 0u)
+                return std::unexpected(alignment_contract_error::orientation);
+        }
+        if (ref_position < first_seed_end || ref_position >= target_len)
+            return std::unexpected(alignment_contract_error::coordinates);
         const std::uint32_t is_reverse_bit = target_strand_bit ^ query_strand_bit;
         const sequence_size_t selected_query_pos =
             is_reverse_bit ? reverse_query_pos : forward_query_pos;
@@ -104,6 +146,7 @@ append_seed_hits_from_position_span(std::span<const p_stored_position> target_hi
         anchor.segment_id = 0;
         anchors_out.push_back(anchor);
     }
+    return {};
 }
 
 /// Sort anchors by the shared strand, reference, and  query ordering.
@@ -115,114 +158,6 @@ inline void sort_seed_hits(::bioseq::chaining::arena_slab<anchor>& anchors_out) 
         return;
     (void)::bioseq::chaining::sort_canonical_anchors(
         std::span<anchor>{anchors_out.data(), anchors_out.size()});
-}
-
-/**
- * @brief Find matching target minimizers and append anchors for chaining.
- *
- * Skip hashes with no hits or a count exceeding max_occ. Remaining hits
- * supply reference positions and strand-adjusted query positions. Sort the
- * output slab before returning.
- *
- * @param query_len Query length in bases.
- * @param max_occ Nonnegative occurrence limit.
- * @param kmer_size Span assigned to each anchor.
- * @param anchors_out Live slab in the caller's chaining arena
- */
-template <class p_minimizer, minimizer_lookup_index p_index>
-void collect_seed_hits(std::span<const p_minimizer> query_minimizers,
-                       const p_index& target_index,
-                       sequence_size_t query_len,
-                       std::int32_t max_occ,
-                       std::int32_t kmer_size,
-                       ::bioseq::chaining::arena_slab<anchor>& anchors_out) {
-    static const auto* _seed_hits_desc =
-        bioseq::instrumentation::register_static_region("collect_seed_hits");
-    auto _seed_hits_scope = bioseq::instrumentation::region(_seed_hits_desc);
-    // Reserve an initial capacity for direct callers. An already-large slab
-    // keeps its allocation, and push_back can grow it if more hits are found.
-    anchors_out.reserve(query_minimizers.size() * 2);
-
-    // Time the whole  lookup loop to keep per-minimizer profiler overhead low.
-    {
-        static const auto* _idx_lookup_desc =
-            bioseq::instrumentation::register_static_region("target_index_lookup");
-        auto _idx_lookup_scope = bioseq::instrumentation::region(_idx_lookup_desc);
-        // Every seed in this call uses the configured k-mer span.
-        const std::uint32_t query_span_value = static_cast<std::uint32_t>(kmer_size);
-        // Precompute the fixed part of the reverse-complement end coordinate.
-        const sequence_size_t reverse_pos_base = query_len - 2 + query_span_value;
-        if (max_occ < 0) [[unlikely]] {
-            throw std::invalid_argument("collect_seed_hits requires a nonnegative max_occ");
-        }
-        for (const auto& query_minimizer : query_minimizers) {
-            const minimizer_lookup_spans target_hits =
-                lookup_minimizer_spans(target_index, query_minimizer.kmer());
-            const std::uint64_t global_occurrence_count = target_hits.global_occurrence_count();
-            if (global_occurrence_count == 0 ||
-                global_occurrence_count > static_cast<std::uint64_t>(max_occ)) {
-                continue;
-            }
-            if (!target_hits.positions_complete() || !target_hits.well_formed()) {
-                throw bioseq::indexing::persisted_minimizer_lookup_error(
-                    "persisted minimizer positions unavailable or inconsistent "
-                    "after global occurrence pruning");
-            }
-
-            // Keep the encoded position and strand in 64 bits. A position at or
-            // above 2^31 needs an extra bit once the stranq is packed with it.
-            const std::uint64_t query_pos_encoded = query_minimizer.pos_strand_encoded();
-            // The query strand is shared by every target hit for this minimizer.
-            const std::uint32_t query_strand_bit = static_cast<std::uint32_t>(query_pos_encoded & 1ULL);
-            const sequence_size_t forward_query_pos =
-                static_cast<sequence_size_t>(query_pos_encoded >> 1);
-            // Compute both  strand coordinates once for all hits of this minimizer.
-            const sequence_size_t reverse_query_pos = reverse_pos_base - forward_query_pos;
-
-            const auto contiguous32 = target_hits.contiguous_positions32();
-            const auto contiguous64 = target_hits.contiguous_positions();
-            if (!contiguous32.empty()) {
-                append_seed_hits_from_position_span(contiguous32,
-                                                    query_strand_bit,
-                                                    forward_query_pos,
-                                                    reverse_query_pos,
-                                                    query_span_value,
-                                                    anchors_out);
-            } else if (!contiguous64.empty()) {
-                append_seed_hits_from_position_span(contiguous64,
-                                                    query_strand_bit,
-                                                    forward_query_pos,
-                                                    reverse_query_pos,
-                                                    query_span_value,
-                                                    anchors_out);
-            } else {
-                for (const minimizer_position_span& target_span :
-                     target_hits.segmented_positions()) {
-                    append_seed_hits_from_position_span(target_span.positions,
-                                                        query_strand_bit,
-                                                        forward_query_pos,
-                                                        reverse_query_pos,
-                                                        query_span_value,
-                                                        anchors_out);
-                }
-            }
-        }
-    } // end target_index_lookup scope
-
-    // Use the shared anchor sorter so every seeder gives chaining the same
-    // order. It groups strand/reference positions first, then resolves ties
-    // by the query key and full query position.
-    sort_seed_hits(anchors_out);
-
-    bioseq_log_lazy<logging_level::debug>([&anchors_out, &query_minimizers] {
-        bioseq_log_progress<logging_level::debug>(
-            "[minimap_port] Collected {} seed anchors from {} query minimizers"
-            " | footprint={}MB avail={}MB",
-            anchors_out.size(),
-            query_minimizers.size(),
-            bioseq::common::memory::process_footprint_bytes() >> 20,
-            bioseq::common::memory::system_available_bytes() >> 20);
-    });
 }
 
 // Scalar and RMQ chaining come from their chaining modules. SIMD
@@ -378,6 +313,76 @@ void generate_regions(std::span<chain> chains,
 
 // Classify primary and secondary regions.
 
+/** Query-coordinate access shared by chain regions and finalized match results. */
+template<class Region>
+concept query_interval_region = requires(const Region& region) {
+    { region.query_start } -> std::convertible_to<sequence_size_t>;
+    { region.query_end } -> std::convertible_to<sequence_size_t>;
+};
+
+/**
+ * Find the first primary whose query overlap masks this region. Reuse caller-owned
+ * scratch for the union of primary coverage; indices keep full-width coordinates
+ * in their original records instead of packing two positions into one word.
+ * Preserve primary priority order and the existing mask-level/uncovered-length rule.
+ */
+template<query_interval_region Region, std::ranges::random_access_range Scratch>
+    requires std::same_as<std::ranges::range_value_t<Scratch>, std::size_t>
+[[nodiscard]] std::optional<std::size_t> find_masking_query_primary(
+    std::span<const Region> regions,
+    std::size_t region_index,
+    std::span<const std::size_t> primary_indices,
+    Scratch& coverage_indices,
+    float mask_level,
+    std::int32_t mask_len) {
+    const auto& current_region = regions[region_index];
+    const sequence_size_t current_start = current_region.query_start;
+    const sequence_size_t current_end = current_region.query_end;
+    coverage_indices.clear();
+    if (current_end <= current_start || mask_len < 0) return std::nullopt;
+    for (const std::size_t primary_index : primary_indices) {
+        const auto& primary = regions[primary_index];
+        if (primary.query_end > primary.query_start
+            && primary.query_end > current_start && primary.query_start < current_end)
+            coverage_indices.push_back(primary_index);
+    }
+    if (coverage_indices.empty()) return std::nullopt;
+    std::sort(coverage_indices.begin(), coverage_indices.end(),
+        [regions](std::size_t left, std::size_t right) {
+            if (regions[left].query_start != regions[right].query_start)
+                return regions[left].query_start < regions[right].query_start;
+            return left < right;
+        });
+    sequence_size_t uncovered_length = 0;
+    sequence_size_t coverage_position = current_start;
+    for (const std::size_t primary_index : coverage_indices) {
+        const auto& primary = regions[primary_index];
+        const sequence_size_t interval_start = std::max(primary.query_start, current_start);
+        const sequence_size_t interval_end = std::min(primary.query_end, current_end);
+        if (interval_start > coverage_position)
+            uncovered_length += interval_start - coverage_position;
+        coverage_position = std::max(coverage_position, interval_end);
+    }
+    if (current_end > coverage_position) uncovered_length += current_end - coverage_position;
+    if (uncovered_length > static_cast<sequence_size_t>(mask_len)) return std::nullopt;
+    for (const std::size_t primary_index : primary_indices) {
+        const auto& primary = regions[primary_index];
+        if (primary.query_end <= primary.query_start || primary.query_end <= current_start
+            || primary.query_start >= current_end) continue;
+        const sequence_size_t minimum_span = std::min(
+            primary.query_end - primary.query_start, current_end - current_start);
+        const sequence_size_t maximum_span = std::max(
+            primary.query_end - primary.query_start, current_end - current_start);
+        const sequence_size_t overlap_length = std::min(current_end, primary.query_end)
+            - std::max(current_start, primary.query_start);
+        if (minimum_span != 0 && maximum_span != 0
+            && (static_cast<float>(overlap_length) / static_cast<float>(minimum_span)
+                - static_cast<float>(uncovered_length) / static_cast<float>(maximum_span)) > mask_level)
+            return primary_index;
+    }
+    return std::nullopt;
+}
+
 /**
  * @brief Assign secondary regions to overlapping primaries.
  *
@@ -420,104 +425,49 @@ void classify_primary_secondary(std::span<alignment_region> regions,
     primary_indices.push_back(0);
     regions[0].parent = 0;
 
-    // Reuse enough interval storage to compare against every primary.
-    alignment_result_vector<std::uint64_t> coverage_intervals;
+    // Reuse enough index storage to compare against every primary.
+    alignment_result_vector<std::size_t> coverage_indices;
 #if defined(BIOSEQ_BENCHMARK_E2E_INTERVALS)
-    coverage_intervals.set_logical_bounds(
+    coverage_indices.set_logical_bounds(
         tail_storage_plan->coverage_interval_capacity,
         tail_storage_plan->coverage_interval_capacity);
-    coverage_intervals.reserve(tail_storage_plan->coverage_interval_capacity);
+    coverage_indices.reserve(tail_storage_plan->coverage_interval_capacity);
 #else
-    coverage_intervals.reserve(region_count);
+    coverage_indices.reserve(region_count);
 #endif
 
     for (std::size_t region_idx = 1; region_idx < region_count; ++region_idx) {
         alignment_region& current_region = regions[region_idx];
-        const std::int32_t current_query_start = current_region.query_start;
-        const std::int32_t current_query_end = current_region.query_end;
-        std::int32_t uncovered_length = 0;
-
-        // Collect the parts of this query range covered by existing primaries.
-        coverage_intervals.clear();
-        for (const std::size_t primary_idx : primary_indices) {
-            const alignment_region& primary_region = regions[primary_idx];
-            std::int32_t primary_query_start = primary_region.query_start;
-            std::int32_t primary_query_end = primary_region.query_end;
-            if (primary_query_end <= current_query_start ||
-                primary_query_start >= current_query_end) {
-                continue;
-            }
-            primary_query_start = std::max(primary_query_start, current_query_start);
-            primary_query_end = std::min(primary_query_end, current_query_end);
-            coverage_intervals.push_back((static_cast<std::uint64_t>(primary_query_start) << 32) |
-                                         static_cast<std::uint32_t>(primary_query_end));
-        }
-
-        if (!coverage_intervals.empty()) {
-            std::sort(coverage_intervals.begin(), coverage_intervals.end());
-            std::int32_t coverage_pos = current_query_start;
-            for (const std::uint64_t interval : coverage_intervals) {
-                const std::int32_t interval_start = static_cast<std::int32_t>(interval >> 32);
-                const std::int32_t interval_end = static_cast<std::int32_t>(interval);
-                if (interval_start > coverage_pos) {
-                    uncovered_length += interval_start - coverage_pos;
-                }
-                coverage_pos = std::max(coverage_pos, interval_end);
-            }
-            if (current_query_end > coverage_pos) {
-                uncovered_length += current_query_end - coverage_pos;
-            }
-        }
-
-        // Find the first primary that meets the overlap  and uncovered-length rules.
-        bool is_secondary = false;
-        for (const std::size_t primary_idx : primary_indices) {
-            alignment_region& primary_region = regions[primary_idx];
-            const std::int32_t primary_query_start = primary_region.query_start;
-            const std::int32_t primary_query_end = primary_region.query_end;
-            if (primary_query_end <= current_query_start ||
-                primary_query_start >= current_query_end) {
-                continue;
-            }
-
-            const std::int32_t min_span = std::min(primary_query_end - primary_query_start,
-                                              current_query_end - current_query_start);
-            const std::int32_t max_span = std::max(primary_query_end - primary_query_start,
-                                              current_query_end - current_query_start);
-            const std::int32_t overlap_length =
-                std::max(0,
-                         std::min(current_query_end, primary_query_end) -
-                             std::max(current_query_start, primary_query_start));
-
-            if (min_span > 0 && max_span > 0 &&
-                (static_cast<float>(overlap_length) / min_span -
-                 static_cast<float>(uncovered_length) / max_span) > mask_level &&
-                uncovered_length <= mask_len) {
-                const std::int32_t resolved_parent =
-                    (primary_region.parent >= 0) ? primary_region.parent : primary_region.region_id;
-                current_region.parent = resolved_parent;
-                primary_region.secondary_score =
-                    std::max(primary_region.secondary_score, current_region.score);
-                // Record the strongest competing alignment for mapping-quality estimation.
-                if (current_region.has_alignment && primary_region.has_alignment &&
-                    (primary_region.reference_id != current_region.reference_id ||
-                     primary_region.ref_start != current_region.ref_start ||
-                     primary_region.ref_end != current_region.ref_end ||
-                     overlap_length != min_span)) {
-                    primary_region.secondary_dp_max =
-                        std::max(primary_region.secondary_dp_max, current_region.dp_max_score);
-                    if (primary_region.dp_max_score - current_region.dp_max_score <= sub_diff) {
-                        ++primary_region.secondary_count;
-                    }
-                } else if (current_region.seed_count >= primary_region.seed_count) {
+        const auto primary_index = find_masking_query_primary(
+            std::span<const alignment_region>{regions.data(), regions.size()}, region_idx,
+            std::span<const std::size_t>{primary_indices.data(), primary_indices.size()},
+            coverage_indices, mask_level, mask_len);
+        if (primary_index) {
+            alignment_region& primary_region = regions[*primary_index];
+            current_region.parent = primary_region.parent >= 0
+                ? primary_region.parent : primary_region.region_id;
+            primary_region.secondary_score =
+                std::max(primary_region.secondary_score, current_region.score);
+            const sequence_size_t minimum_span = std::min(
+                primary_region.query_end - primary_region.query_start,
+                current_region.query_end - current_region.query_start);
+            const sequence_size_t overlap_length =
+                std::min(current_region.query_end, primary_region.query_end)
+                - std::max(current_region.query_start, primary_region.query_start);
+            // Preserve the existing competing-score and MAPQ bookkeeping.
+            if (current_region.has_alignment && primary_region.has_alignment &&
+                (primary_region.reference_id != current_region.reference_id ||
+                 primary_region.ref_start != current_region.ref_start ||
+                 primary_region.ref_end != current_region.ref_end ||
+                 overlap_length != minimum_span)) {
+                primary_region.secondary_dp_max =
+                    std::max(primary_region.secondary_dp_max, current_region.dp_max_score);
+                if (primary_region.dp_max_score - current_region.dp_max_score <= sub_diff)
                     ++primary_region.secondary_count;
-                }
-                is_secondary = true;
-                break;
+            } else if (current_region.seed_count >= primary_region.seed_count) {
+                ++primary_region.secondary_count;
             }
-        }
-
-        if (!is_secondary) {
+        } else {
             primary_indices.push_back(region_idx);
             current_region.parent = static_cast<std::int32_t>(region_idx);
             current_region.secondary_count = 0;
@@ -527,6 +477,86 @@ void classify_primary_secondary(std::span<alignment_region> regions,
     bioseq_log<logging_level::debug>("[minimap_port] Classification: {} primary, {} secondary",
                                      primary_indices.size(),
                                      region_count - primary_indices.size());
+}
+
+/**
+ * Reconcile independently classified target segments for native SAM export.
+ * Existing chain-root and score fields remain unchanged. Full-query alternatives
+ * become secondary; only nonmasked query pieces become supplementary. Scratch
+ * uses the existing result-vector admission and is absent for fewer than two roots.
+ */
+[[nodiscard]] inline std::expected<void, alignment_contract_error>
+reconcile_match_result_classification(std::span<match_result> results,
+    float mask_level, std::int32_t mask_len) {
+    std::size_t root_count = 0;
+    for (auto& result : results) {
+        result.is_sam_secondary = result.has_sam_classification && !result.is_primary;
+        if (result.has_sam_classification && result.is_primary) ++root_count;
+    }
+    if (root_count > 1u) {
+#if defined(BIOSEQ_BENCHMARK_E2E_INTERVALS)
+        // Segment workspaces have already returned; use the same direct admission
+        // owner as merged match-result vectors instead of a retired worker context.
+        admitted_alignment_result_vector<std::size_t, false> primary_indices;
+        admitted_alignment_result_vector<std::size_t, false> coverage_indices;
+        // Each scratch count is bounded by the already materialized match vector.
+        // The checked owner handles byte arithmetic and admission without adding
+        // a narrower signed region-ID constraint to these size_t-only indices.
+        primary_indices.set_logical_bounds(root_count, root_count);
+        coverage_indices.set_logical_bounds(root_count, root_count);
+#else
+        // Release buffers before their retained admission permits on every exit.
+        bioseq::parallelism::memory_permit primary_permit;
+        bioseq::parallelism::memory_permit coverage_permit;
+        std::vector<std::size_t> primary_indices;
+        std::vector<std::size_t> coverage_indices;
+#endif
+        try {
+#if defined(BIOSEQ_BENCHMARK_E2E_INTERVALS)
+            primary_indices.reserve(root_count);
+            coverage_indices.reserve(root_count);
+#else
+            bioseq::parallelism::prepare_admitted_vector_capacity<std::runtime_error,
+                bioseq::parallelism::vector_admission_policy::retain_permit>(
+                    primary_indices, primary_permit, root_count);
+            bioseq::parallelism::prepare_admitted_vector_capacity<std::runtime_error,
+                bioseq::parallelism::vector_admission_policy::retain_permit>(
+                    coverage_indices, coverage_permit, root_count);
+#endif
+        } catch (const std::bad_alloc&) {
+            return std::unexpected(alignment_contract_error::memory_admission);
+        } catch (const std::length_error&) {
+            return std::unexpected(alignment_contract_error::memory_admission);
+        } catch (const std::runtime_error&) {
+            return std::unexpected(alignment_contract_error::memory_admission);
+        }
+        for (std::size_t index = 0; index < results.size(); ++index) {
+            if (results[index].has_sam_classification && results[index].is_primary)
+                primary_indices.push_back(index);
+        }
+        // Segment order is target order, while producer masking uses descending
+        // chain score. Sort indices only, preserving match and ordinal order.
+        std::sort(primary_indices.begin(), primary_indices.end(),
+            [results](std::size_t left, std::size_t right) {
+                if (results[left].chain_score != results[right].chain_score)
+                    return results[left].chain_score > results[right].chain_score;
+                return left < right;
+            });
+        std::size_t accepted_count = 0;
+        for (std::size_t candidate = 0; candidate < root_count; ++candidate) {
+            const std::size_t index = primary_indices[candidate];
+            auto& result = results[index];
+            const auto primary_index = find_masking_query_primary(
+                std::span<const match_result>{results.data(), results.size()}, index,
+                std::span<const std::size_t>{primary_indices.data(), accepted_count},
+                coverage_indices, mask_level, mask_len);
+            result.is_sam_secondary = primary_index.has_value();
+            // The accepted prefix never overwrites an unread candidate index.
+            if (!primary_index) primary_indices[accepted_count++] = index;
+        }
+    }
+    finalize_match_result_classification(results);
+    return {};
 }
 
 // Keep the strongest secondary mappings.
@@ -592,6 +622,24 @@ void classify_primary_secondary(std::span<alignment_region> regions,
         }
     }
 
+    // Classification uses dense region IDs as parent indices. Assign retained
+    // IDs in the original slots, then resolve every parent before compaction can
+    // overwrite a slot another record still references. Missing parents remain
+    // unclassified; negative sentinel values are preserved.
+    std::size_t retained_count = 0;
+    for (std::size_t region_idx = 0; region_idx < region_count; ++region_idx) {
+        if (keep[region_idx])
+            regions[region_idx].region_id = static_cast<std::int32_t>(retained_count++);
+    }
+    for (std::size_t region_idx = 0; region_idx < region_count; ++region_idx) {
+        if (!keep[region_idx]) continue;
+        auto& region = regions[region_idx];
+        if (region.parent < 0) continue;
+        const auto parent_index = static_cast<std::size_t>(region.parent);
+        region.parent = parent_index < region_count && keep[parent_index]
+            ? regions[parent_index].region_id : -1;
+    }
+
     // Move survivors to the front and return the shorter range to the caller.
     // The owning slab still destroys every constructed region, including
     // rejected records and records whose CIGAR was moved to the front.
@@ -603,11 +651,6 @@ void classify_primary_secondary(std::span<alignment_region> regions,
             }
             ++write_pos;
         }
-    }
-
-    // Assign consecutive IDs to surviviug regions.
-    for (std::size_t region_idx = 0; region_idx < write_pos; ++region_idx) {
-        regions[region_idx].region_id = static_cast<std::int32_t>(region_idx);
     }
 
     bioseq_log<logging_level::debug>("[minimap_port] After secondary filtering: {} regions remain",

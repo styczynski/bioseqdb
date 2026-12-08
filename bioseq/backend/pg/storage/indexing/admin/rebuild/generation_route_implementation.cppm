@@ -64,19 +64,7 @@ inline void build_and_verify_hash_major_minimizer_generation(
                                                              request.kernels);
         return;
     }
-    if constexpr (k_alphabet_code != 0u) {
-        build_and_verify_grouped_soa_minimizer_generation_pg(request.user_relation_oid,
-                                                             request.column_attno,
-                                                             request.index_name,
-                                                             request.sequence_rowno,
-                                                             storage,
-                                                             sequence,
-                                                             source_binding,
-                                                             request.algorithm_identity,
-                                                             request.backend,
-                                                             request.kernels);
-        return;
-    } else {
+    {
         const auto profile = bioseq::indexing::hash_major_minimizer_profile_for_backend(
             request.backend,
             request.algorithm_identity,
@@ -130,7 +118,13 @@ inline void build_and_verify_hash_major_minimizer_generation(
 
 void build_and_verify_locator_minimizer_generation(
     const locator_generation_rebuild_request& request) {
-    bioseq::pg_types::seq::dispatch_instance(
+    if (static_cast<std::size_t>(request.alphabet_code) >=
+            pgseq_supported_biological_alphabets::alphabet_count) {
+        ready_minimizer_error_as_cpp(
+            ERRCODE_FEATURE_NOT_SUPPORTED,
+            "minimizer generation requires a biological sequence alphabet");
+    }
+    pgseq_dispatch_biological_instance(
         request.alphabet_code,
         request.storage_width,
         [&request]<class p_sequence_type>() {

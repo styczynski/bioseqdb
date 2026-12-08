@@ -3,6 +3,7 @@ module;
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <map>
@@ -61,6 +62,18 @@ inline void require_rejected(
         position += needle.size();
     }
     return count;
+}
+
+/// Synthetic alphabet metadata isolates generator contracts from production registry contents.
+[[nodiscard]] inline std::vector<structural_analysis::alphabet_manifest_entry> fixture_alphabets() {
+    return {
+        {.qualified_cpp_type = "::seq::dna4", .literal_name = "dna4", .ordinal = 0u,
+         .cardinality = 4u, .rank_bits = 2u, .exact_seed_rank_bits = 2u, .is_amino_acid = false, .is_complementable = true,
+         .source_digest = std::string(64u, '0')},
+        {.qualified_cpp_type = "::seq::dna5", .literal_name = "dna5", .ordinal = 1u,
+         .cardinality = 5u, .rank_bits = 3u, .exact_seed_rank_bits = 2u, .is_amino_acid = false, .is_complementable = true,
+         .source_digest = std::string(64u, '1')},
+    };
 }
 
 [[nodiscard]] inline generation_plan two_target_plan() {
@@ -917,10 +930,13 @@ inline void verify_generated_closure() {
                 break;
             case artifact_kind::unit_probe_implementation:
             case artifact_kind::minimizer_representation_instantiation:
+            case artifact_kind::scalar_codec_primary:
+            case artifact_kind::scalar_codec_partition:
+            case artifact_kind::scalar_codec_implementation:
                 require(
                     false,
                     "the minimal generated-closure fixture has no optional "
-                    "probe or representation owners");
+                    "probe, representation, or scalar codec owners");
                 break;
         }
     }
@@ -1398,7 +1414,7 @@ inline void verify_typed_minimizer_binder() {
     plan.source_inventory.required_slots.clear();
     plan.source_inventory.slots.clear();
     plan.source_inventory.minimizer_registry =
-        make_minimizer_registry(minimizer_registry_profile::baseline);
+        make_minimizer_registry(minimizer_registry_profile::baseline, fixture_alphabets());
     append_fixture_source(plan, "minimizer_minimap2_reference", "minimizers");
     append_fixture_source(plan, "minimizer_two_stack_nthash", "minimizers");
     append_fixture_source(plan, "minimizer_bounded_nthash", "minimizers");
@@ -1790,10 +1806,92 @@ inline void verify_bounded_minimizer_representation_owners() {
     append_fixture_source(plan, "minimizer_minimap2_reference", "minimizers");
     append_fixture_source(plan, "minimizer_bounded_nthash", "minimizers");
     plan.source_inventory.minimizer_registry =
-        make_minimizer_registry(minimizer_registry_profile::baseline);
+        make_minimizer_registry(minimizer_registry_profile::baseline, fixture_alphabets());
     validate_minimizer_registry(*plan.source_inventory.minimizer_registry);
     const minimizer_registry_spec& baseline_registry =
         *plan.source_inventory.minimizer_registry;
+    for (std::uint16_t kmer = 15u; kmer <= 31u; ++kmer) {
+        if (kmer > 15u && kmer < 22u) continue;
+        std::size_t admitted = 0u;
+        for (const auto& binding : baseline_registry.runtime_profiles) {
+            if (binding.alphabet_cpp_type != "::seq::dna5"
+                || binding.requested_algorithm != "simd_minimap2_reference"
+                || binding.packed_storage != "u64"
+                || binding.minimum_position_log2 > 28u || binding.maximum_position_log2 < 28u) continue;
+            const auto limits = minimizer_runtime_profile_capabilities_for(baseline_registry, binding);
+            if (limits.minimum_runtime_kmer_size <= kmer && kmer <= limits.maximum_runtime_kmer_size) {
+                ++admitted;
+                const auto record = std::ranges::find(baseline_registry.records, binding.record_key,
+                    &minimizer_physical_record_spec::key);
+                require(record != baseline_registry.records.end() && record->hash_bits >= kmer * 2u
+                    && (kmer != 15u || record->hash_bits == 32u),
+                    "DNA5 exact seeding uses the compiler-resolved nucleotide scheme width");
+            }
+        }
+        require(admitted == 1u, "DNA5 exact k15 and k22..31 each have one physical runtime profile");
+    }
+    const auto old_short_shape = std::ranges::find_if(baseline_registry.records, [](const auto& record) {
+        return record.hash_bits == 14u && record.position_log2 == 17u && record.storage_bits == 32u;
+    });
+    require(old_short_shape != baseline_registry.records.end(), "exact k7 retains its 32-bit physical record");
+    auto native_alphabets = fixture_alphabets();
+    native_alphabets.push_back({
+        .qualified_cpp_type = "::seq::aa10li", .literal_name = "aa10li", .ordinal = 2u,
+        .cardinality = 10u, .rank_bits = 4u, .exact_seed_rank_bits = 4u,
+        .is_amino_acid = true, .is_complementable = false,
+        .source_digest = std::string(64u, '2')});
+    native_alphabets.push_back({
+        .qualified_cpp_type = "::seq::aa20", .literal_name = "aa20", .ordinal = 3u,
+        .cardinality = 20u, .rank_bits = 5u, .exact_seed_rank_bits = 5u,
+        .is_amino_acid = true, .is_complementable = false,
+        .source_digest = std::string(64u, '3')});
+    const auto native_registry = make_minimizer_registry(
+        minimizer_registry_profile::baseline, native_alphabets);
+    validate_minimizer_registry(native_registry);
+    const auto check_native_profile = [&native_registry](
+        const std::string_view alphabet, const std::string_view algorithm,
+        const std::uint16_t kmer_size, const std::uint8_t expected_hash_bits,
+        const std::uint16_t expected_window_limit) {
+        std::size_t admitted = 0u;
+        for (const auto& binding : native_registry.runtime_profiles) {
+            if (binding.alphabet_cpp_type != alphabet || binding.requested_algorithm != algorithm
+                || binding.packed_storage != "u64" || binding.minimum_position_log2 > 28u
+                || binding.maximum_position_log2 < 28u) continue;
+            const auto limits = minimizer_runtime_profile_capabilities_for(native_registry, binding);
+            if (kmer_size < limits.minimum_runtime_kmer_size
+                || kmer_size > limits.maximum_runtime_kmer_size) continue;
+            ++admitted;
+            const auto record = std::ranges::find(native_registry.records, binding.record_key,
+                &minimizer_physical_record_spec::key);
+            require(record != native_registry.records.end() && record->hash_bits == expected_hash_bits
+                && limits.maximum_runtime_window_size == expected_window_limit,
+                "adaptive scalar/Vulkan profiles preserve complete exact keys or the bounded native scheme");
+        }
+        require(admitted == 1u, "adaptive native shapes select one non-overlapping physical profile");
+    };
+    for (const std::string_view algorithm : {"scalar", "vulkan_minimap_integer"}) {
+        check_native_profile("::seq::dna5", algorithm, 15u, 32u, 256u);
+        check_native_profile("::seq::aa10li", algorithm, 15u, 64u, 256u);
+        check_native_profile("::seq::aa10li", algorithm, 17u, 32u, 64u);
+        check_native_profile("::seq::aa20", algorithm, 12u, 64u, 256u);
+        check_native_profile("::seq::aa20", algorithm, 13u, 32u, 64u);
+    }
+    const std::string owner_source = R"cpp(export module fixture.owner;
+namespace bioseq { namespace simd {
+[[bioseq::template_flatten_when("route", "raw")]]
+[[nodiscard]] match_result_collection native_owned(
+    lazy_sequence_view<owner_alphabet> query,
+    lazy_sequence_view<owner_alphabet> target) { return {}; }
+}}
+)cpp";
+    const auto owner_declarations = render_pipeline_owned_entries_module(
+        baseline_registry, "bioseq/backend/pipeline/pipe_owners_template.cppm", owner_source);
+    require(occurrences(owner_declarations, "native_owned(") == baseline_registry.alphabets.size()
+        && owner_declarations.contains("lazy_sequence_view<::seq::dna5>")
+        && !owner_declarations.contains("template_flatten_when")
+        && !owner_declarations.contains("return {}")
+        && !owner_declarations.contains("owner_alphabet"),
+        "early public overloads reuse exact authored heads and every registry alphabet");
     std::size_t baseline_exports = 0u;
     std::size_t baseline_reference_exports = 0u;
     std::size_t baseline_bounded_exports = 0u;
@@ -1816,18 +1914,23 @@ inline void verify_bounded_minimizer_representation_owners() {
     const std::string visitor = render_minimizer_physical_registry_module(
         baseline_registry, registry_identity);
     require(
-        occurrences(registry_manifest, "\nrecord\t") == 7u
+        occurrences(registry_manifest, "\nrecord\t") == baseline_registry.records.size()
             && occurrences(registry_manifest, "\nhighway-owner\t")
                 == baseline_registry.highway_owners.size()
             && occurrences(
                    registry_manifest,
                    "\tsimd_minimap2_reference\tsimd_minimap2_reference\t"
                    "::seq::dna5\t")
-                == 28u
+                == std::ranges::count_if(baseline_registry.runtime_profiles, [](const auto& binding) {
+                    return binding.requested_algorithm == "simd_minimap2_reference"
+                        && binding.alphabet_cpp_type == "::seq::dna5";
+                })
             && occurrences(
                    registry_manifest,
                    "\tvulkan_minimap_integer\tvulkan_minimap_integer\t")
-                == 56u
+                == std::ranges::count_if(baseline_registry.runtime_profiles, [](const auto& binding) {
+                    return binding.requested_algorithm == "vulkan_minimap_integer";
+                })
             && records.contains(
                 "constexpr ::std::uint16_t minimizer_profile_alphabet_id()")
             && records.contains(
@@ -1859,7 +1962,7 @@ inline void verify_bounded_minimizer_representation_owners() {
             && visitor.contains(
                 "binding->hash_width != selection.hash_width")
             && occurrences(visitor, "case minimizer_physical_record_id::")
-                == 8u,
+                == baseline_registry.records.size() + 1u,
         "early generated records expose the exact alphabet, lookup, identity, "
         "and exhaustive visitor contracts");
 
@@ -1882,8 +1985,7 @@ inline void verify_bounded_minimizer_representation_owners() {
                 && artifact.content.contains(
                     "import bioseq.sequences.kmers.highway_minimizer_contract;")
                 && artifact.content.contains(
-                    "static_assert(minimap2_reference_state_bits_per_rank<"
-                    "::seq::dna5> == 3u);")
+                    "static_assert(::seqan3::alphabet_size<::seq::dna5> == 5u);")
                 && occurrences(artifact.content, ") -> bool")
                     == baseline_exports
                 && !artifact.content.contains("std::uint16_t")
@@ -1900,54 +2002,220 @@ inline void verify_bounded_minimizer_representation_owners() {
         "closure per target");
 
     minimizer_registry_spec extended =
-        make_minimizer_registry(minimizer_registry_profile::extended);
+        make_minimizer_registry(minimizer_registry_profile::extended, fixture_alphabets());
     validate_minimizer_registry(extended);
-    std::size_t extended_exports = 0u;
-    std::size_t extended_dna5_reference_owners = 0u;
-    std::size_t extended_dna5_reference_exports = 0u;
-    std::set<std::uint16_t> legacy_owner_ids;
-    bool legacy_owner_identities_preserved = true;
-    for (const minimizer_highway_owner_spec& owner : extended.highway_owners) {
-        extended_exports += owner.storage_types.size();
-        if (owner.id <= 19u) {
-            legacy_owner_ids.insert(owner.id);
-            const bool dna4_reference =
-                (owner.id <= 4u || owner.id >= 11u)
-                && owner.algorithm == "minimap2_reference"
-                && owner.alphabet_cpp_type == "::seq::dna4";
-            const bool dna4_bounded = owner.id >= 5u && owner.id <= 7u
-                && owner.algorithm == "bounded_nthash"
-                && owner.alphabet_cpp_type == "::seq::dna4";
-            const bool dna5_bounded = owner.id >= 8u && owner.id <= 10u
-                && owner.algorithm == "bounded_nthash"
-                && owner.alphabet_cpp_type == "::seq::dna5";
-            legacy_owner_identities_preserved =
-                legacy_owner_identities_preserved
-                && (dna4_reference || dna4_bounded || dna5_bounded);
+    require(extended.alphabets == baseline_registry.alphabets
+            && extended.records == baseline_registry.records
+            && extended.highway_owners == baseline_registry.highway_owners,
+        "availability profiles share compiler-resolved alphabets and hash-capacity owners");
+
+}
+
+/** Own the tiny source/header files used by the existing generator contract suite. */
+struct scalar_contract_directory {
+    std::filesystem::path path;
+    scalar_contract_directory() {
+        const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
+        for (std::size_t attempt{}; attempt < 32u; ++attempt) {
+            const auto candidate = std::filesystem::temp_directory_path()
+                / ("bioseq-scalar-contract-" + std::to_string(nonce) + '-' + std::to_string(attempt));
+            std::error_code error;
+            if (std::filesystem::create_directory(candidate, error)) { path = candidate; return; }
+            if (error) throw std::runtime_error("cannot create scalar contract directory: " + error.message());
         }
-        if (owner.algorithm == "minimap2_reference"
-            && owner.alphabet_cpp_type == "::seq::dna5") {
-            ++extended_dna5_reference_owners;
-            extended_dna5_reference_exports += owner.storage_types.size();
-        }
+        throw std::runtime_error("cannot acquire scalar contract directory");
     }
-    require(
-        extended.records.size() == 13u
-            && extended.highway_owners.size()
-                > baseline_registry.highway_owners.size()
-            && extended_exports > baseline_exports
-            && extended_dna5_reference_owners == 13u
-            && extended_dna5_reference_exports == 26u
-            && legacy_owner_ids.size() == 19u
-            && legacy_owner_identities_preserved,
-        "extended minimizer registry retains legacy owner IDs and generates "
-        "the complete trait-ranked DNA5 reference closure");
+    ~scalar_contract_directory() {
+        std::error_code ignored;
+        std::filesystem::remove_all(path, ignored);
+    }
+    scalar_contract_directory(const scalar_contract_directory&) = delete;
+    scalar_contract_directory& operator=(const scalar_contract_directory&) = delete;
+};
+
+/** Self-contained heads test real unmarked token/Clang association, not codec arithmetic. */
+[[nodiscard]] inline std::string scalar_contract_source(const bool ranks,
+        const bool outside_call = false, const bool local_macro = false,
+        const bool external_call = false, const bool assertion_call = false) {
+    std::string source{"module;\n#include \"scalar_macro_fixture.h\"\n#define HWY_NAMESPACE N_EMU128\n"};
+    if (local_macro) source += "#define CALL_HELPER() unselected_helper()\n";
+
+    source += "export module " + std::string{ranks ? "bioseq.highway.sources.sequence_ops" : "bioseq.io.simd"} + ";\n";
+    if (ranks) source += "namespace bioseq::simd { enum class sequence_rank_transform { translate_triplets }; }\n";
+    source += ranks ? "namespace bioseq::simd::target {\n" : "namespace bioseq::io::simd::HWY_NAMESPACE {\n";
+    source += "constexpr bool unselected_helper() { return true; }\n";
+    source += "static_assert(true);\n";
+    for (const auto& specification : scalar_codec_declarations(ranks)) {
+        source += specification.head;
+        if (specification.name == "byte_scan_kind") {
+            source += " { needles, json_escape, printable_ascii, fastq_quality, upper_hex, header_unreserved };\n";
+            continue;
+        }
+        source += " { static_assert(true); ";
+        if (specification.name == "valid_upper_hex_byte" && assertion_call)
+            source += "static_assert(unselected_helper()); ";
+        if (specification.name == "scan_for_each") source += "return;";
+        else if (specification.name == "valid_upper_hex_byte" && local_macro) source += "return CALL_HELPER();";
+        else if (specification.name == "valid_upper_hex_byte" && outside_call) source += "return unselected_helper();";
+        else if (specification.name == "valid_upper_hex_byte" && external_call) source += "return foreign_native::helper();";
+        else source += "return {};";
+        source += " }\n";
+    }
+    return source + "}\n";
+}
+
+/** Build one genuine Clang semantic fixture for the unchanged unmarked IO selector. */
+[[nodiscard]] inline extracted_source scalar_contract_extract(const std::filesystem::path& path,
+        const bool ranks, const std::string& source) {
+    // A real external macro spelling location exercises the authorized head rule.
+    const std::string scaffold = std::string{"#define HWY_INLINE inline\n#define HWY_RESTRICT __restrict__\n"}
+        + R"CPP(namespace std {
+using size_t = decltype(sizeof(0)); using uint8_t = unsigned char; using uint32_t = unsigned int;
+template<class A, class B> concept same_as = __is_same(A, B);
+template<class T, size_t Count> struct array {}; template<class T> struct span {};
+}
+namespace hn { template<class D> using TFromD = unsigned char;
+template<class D> struct Vec {}; template<class D> struct Mask {}; }
+namespace foreign_native { constexpr bool helper() { return true; } }
+)CPP";
+    publish_artifact_if_changed(path.parent_path() / "scalar_macro_fixture.h", scaffold);
+    publish_artifact_if_changed(path, source);
+    const source_spec owner{
+        .key = ranks ? "codec_scalar_rank" : "codec_scalar_bytes", .path = path,
+        .module_name = ranks ? "bioseq.highway.sources.sequence_ops" : "bioseq.io.simd",
+        .partition = ranks ? "rank" : "bytes", .family = "codec_scalar",
+    };
+    const auto semantic = structural_analysis::scan_translation_unit_from_code(
+        path, source, {"-std=c++26", "-xc++"}, "scalar_codec_contract");
+    require(ranks || semantic.marked_namespaces.empty(), "IO scalar fixture remains genuinely unmarked");
+    const structural_analysis::module_graph_unit graph{.provided_module = owner.module_name};
+    return extract_scalar_codec_source(owner, ranks, "N_EMU128", semantic, graph);
+}
+
+/** Keep native generation byte-identical while proving role policy, closure and publication rejection. */
+inline void verify_scalar_codec_role() {
+    scalar_contract_directory temporary;
+    generation_plan plan = two_target_plan();
+    const auto before = render_generation(plan);
+    require(before.artifacts.size() == 11u, "scalar-free fixture remains eleven artifacts");
+    const auto sequence_path = temporary.path / "rank.cppm";
+    const auto io_path = temporary.path / "bytes.cppm";
+    plan.scalar_codec_sources.push_back(scalar_contract_extract(sequence_path, true, scalar_contract_source(true)));
+    plan.scalar_codec_sources.push_back(scalar_contract_extract(io_path, false, scalar_contract_source(false)));
+    require(plan.scalar_codec_sources[0].callables.size() == 8u
+        && plan.scalar_codec_sources[1].callables.size() == 14u,
+        "closed rank and unmarked byte owners retain every reviewed callable");
+    require(occurrences(plan.scalar_codec_sources[0].body, "static_assert(true);") == 8u
+        && occurrences(plan.scalar_codec_sources[1].body, "static_assert(true);") == 14u,
+        "selected bodies retain assertions while namespace assertions remain outside the closure");
+    auto changed_enumeration = scalar_contract_source(false);
+    constexpr std::string_view reviewed_predicate{"fastq_quality"};
+    const auto enumeration_position = changed_enumeration.find(reviewed_predicate);
+    require(enumeration_position != std::string::npos,
+        "enumeration mutation finds the reviewed FASTQ predicate");
+    changed_enumeration.insert(enumeration_position + reviewed_predicate.size(), ", unreviewed_predicate");
+    require_rejected([&io_path, &changed_enumeration] {
+        (void)scalar_contract_extract(io_path, false, changed_enumeration);
+    }, "an added predicate outside the reviewed scalar enumeration is rejected before rendering");
+    require_rejected([&io_path] {
+        (void)scalar_contract_extract(io_path, false,
+            scalar_contract_source(false, false, false, false, true));
+    }, "an unselected helper inside a valid constant assertion remains rejected");
+    require_rejected([&io_path] {
+        (void)scalar_contract_extract(io_path, false, scalar_contract_source(false, true));
+    }, "a body-only reference outside the scalar closure is rejected");
+    require_rejected([&io_path] {
+        (void)scalar_contract_extract(io_path, false, scalar_contract_source(false, false, true));
+    }, "a source-local macro alias outside the copied range is rejected");
+    require_rejected([&io_path] {
+        (void)scalar_contract_extract(io_path, false, scalar_contract_source(false, false, false, true));
+    }, "an external native namespace call cannot escape the scalar closure");
+    require_rejected([&io_path] {
+        auto changed = scalar_contract_source(false);
+        const std::string before{"constexpr bool valid_upper_hex_byte"};
+        const auto position = changed.find(before);
+        require(position != std::string::npos, "signature mutation finds the exact reviewed head");
+        changed.replace(position, before.size(), "constexpr unsigned valid_upper_hex_byte");
+        (void)scalar_contract_extract(io_path, false, changed);
+    }, "a same-arity incompatible return type is rejected before rendering");
+    publish_artifact_if_changed(io_path, scalar_contract_source(false));
+
+    scalar_codec_spec scalar{
+        .sequence_source = sequence_path, .io_source = io_path,
+        .policy_digest = bioseq::common::sha256_hex(scalar_codec_policy_fragment(plan.target_inventory)),
+        .header_manifest = temporary.path / "headers.tsv",
+    };
+    std::string digest_material{"bioseq-highway-header-closure\nrevision=1\n"};
+    std::string header_rows;
+    constexpr std::array<std::string_view, 4> headers{
+        "hwy/detect_targets.h", "hwy/highway.h", "hwy/ops/scalar-inl.h", "hwy/targets.h"};
+    for (const auto header : headers) {
+        const auto path = temporary.path / header;
+        std::filesystem::create_directories(path.parent_path());
+        const std::string content = "fixture header " + std::string{header} + '\n';
+        publish_artifact_if_changed(path, content);
+        const auto hash = bioseq::common::sha256_hex(content);
+        const auto identity = "0/" + std::string{header};
+        digest_material += identity + '\t' + hash + '\n';
+        header_rows += "header\t" + identity + '\t' + path.generic_string() + '\t' + hash + '\n';
+    }
+    scalar.highway_digest = bioseq::common::sha256_hex(digest_material);
+    const auto manifest = "bioseq-highway-scalar-headers\nrevision\t1\npolicy\t" + scalar.policy_digest
+        + "\ndigest\t" + scalar.highway_digest + '\n' + header_rows;
+    publish_artifact_if_changed(scalar.header_manifest, manifest);
+    scalar.header_manifest_sha256 = bioseq::common::sha256_hex(manifest);
+    validate_scalar_codec_header_evidence(plan.target_inventory, scalar);
+    auto wrong_policy = scalar;
+    wrong_policy.policy_digest = std::string(64u, '0');
+    require_rejected([&plan, &wrong_policy] {
+        validate_scalar_codec_header_evidence(plan.target_inventory, wrong_policy);
+    }, "scalar effective prelude cannot be self-labelled by a valid-looking digest");
+    const auto scalar_header = temporary.path / "hwy/ops/scalar-inl.h";
+    publish_artifact_if_changed(scalar_header, "changed scalar operations\n");
+    require_rejected([&plan, &scalar] {
+        validate_scalar_codec_header_evidence(plan.target_inventory, scalar);
+    }, "changed actual scalar ops fail even with unchanged metadata digests");
+    publish_artifact_if_changed(scalar_header, "fixture header hwy/ops/scalar-inl.h\n");
+    validate_scalar_codec_header_evidence(plan.target_inventory, scalar);
+    plan.source_inventory.scalar_codec = scalar;
+    const auto generated = render_generation(plan);
+    require(generated.artifacts.size() == 15u, "scalar role adds exactly four isolated artifacts");
+    for (const auto& old : before.artifacts) {
+        const auto current = std::ranges::find_if(generated.artifacts, [&old](const auto& candidate) {
+            return candidate.relative_path == old.relative_path;
+        });
+        require(current != generated.artifacts.end() && current->content == old.content
+            && current->module_name == old.module_name && current->kind == old.kind,
+            "every native artifact remains byte-identical when adding the scalar role");
+    }
+    const auto scalar_artifact = std::ranges::find_if(generated.artifacts, [](const auto& artifact) {
+        return artifact.kind == artifact_kind::scalar_codec_partition;
+    });
+    require(scalar_artifact != generated.artifacts.end()
+        && scalar_artifact->content.contains("#define HWY_COMPILE_ONLY_SCALAR 1")
+        && !scalar_artifact->content.contains("BIOSEQ_TEST_INDEXES"),
+        "actual scalar role is independent of native fixed-target validation flags");
+    auto native_with_scalar = plan.target_inventory;
+    native_with_scalar.targets.push_back({.platform = "x86", .slug = "scalar", .token = "HWY_SCALAR",
+        .target_namespace = "N_SCALAR", .bit = 4u});
+    require_rejected([&native_with_scalar] { validate_complete_table_target_policy(native_with_scalar); },
+        "separate scalar role never relaxes the native complete-table policy");
+    const auto publication = make_publication_artifacts(generated);
+    (void)render_highway_publication_manifest(temporary.path / "output", {}, plan, generated, publication);
+    auto stale = generated;
+    const auto scalar_index = static_cast<std::size_t>(std::distance(generated.artifacts.begin(), scalar_artifact));
+    stale.artifacts[scalar_index].content += "// tampered scalar body\n";
+    const auto tampered = make_publication_artifacts(stale);
+    require_rejected([&temporary, &plan, &stale, &tampered] {
+        (void)render_highway_publication_manifest(temporary.path / "output", {}, plan, stale, tampered);
+    }, "scalar output content remains bound to the shared publication evidence");
 }
 
 }  // namespace contract_detail
 
 void run_highway_contract_self_tests() {
     contract_detail::verify_exact_structural_marker();
+    contract_detail::verify_scalar_codec_role();
     contract_detail::verify_debug_assert_partition_preamble();
     contract_detail::verify_template_flatten_separation();
     contract_detail::verify_slot_callable_ownership();

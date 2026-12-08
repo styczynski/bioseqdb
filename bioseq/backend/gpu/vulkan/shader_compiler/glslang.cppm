@@ -39,7 +39,11 @@ namespace {
     case shader_kind::sketch_emit_flags:
     case shader_kind::sketch_emit_carry:
     case shader_kind::sketch_emit_words:
-        return std::string{k_ordered_sketch_body};
+        return std::string{k_ordered_sketch_common_body} + std::string{k_bounded_sketch_selector}
+            + std::string{k_ordered_sketch_process_body};
+    case shader_kind::ordered_sketch_exact_tile:
+        return std::string{k_ordered_sketch_common_body} + std::string{k_exact_sketch_selector}
+            + std::string{k_ordered_sketch_process_body};
     case shader_kind::prefix_scan_block:
         return std::string{k_prefix_scan_block_body};
     case shader_kind::prefix_scan_add:
@@ -99,9 +103,9 @@ namespace {
     case shader_kind::seq_sort_prefix_check_generic:
         return seq_sort_body(/*dna4=*/false, sequence_sort_stage::prefix_check);
     case shader_kind::align_extend_banded_affine:
-        return std::string{k_alignment_extension_banded_affine_body};
+        return native_alignment_body(k_alignment_extension_banded_affine_body);
     case shader_kind::align_extend_simple_cigar:
-        return std::string{k_alignment_extension_simple_cigar_body};
+        return native_alignment_body(k_alignment_extension_simple_cigar_body);
     case shader_kind::sneaky_snake_rank_batch:
         return rank_prefilter_body(k_sneaky_snake_rank_batch_body);
     case shader_kind::gatekeeper_rank_batch:
@@ -278,6 +282,11 @@ compile_shader_spirv(const shader_compile_request& request) {
                         request.max_span));
     }
 
+    if (request.kind == shader_kind::sneaky_snake_rank_batch &&
+        request.bits_per_char > std::numeric_limits<unsigned char>::digits) {
+        throw shader_compile_error("compile_shader_spirv: SneakySnake rank width exceeds one byte");
+    }
+
     ensure_glslang_initialized();
 
     const std::string source =
@@ -286,10 +295,12 @@ compile_shader_spirv(const shader_compile_request& request) {
                     "#define compile_time_workgroup_size_x {}\n"
                     "#define compile_time_tile_size {}\n"
                     "#define compile_time_maximum_span {}\n"
+                    "#define compile_time_native_rank_bits {}u\n"
                     "{}",
                     request.local_size,
                     request.tile_size,
                     request.max_span,
+                    request.kind == shader_kind::sneaky_snake_rank_batch ? request.bits_per_char : 0u,
                     shader_body_for(request.kind));
 
     const TBuiltInResource resource = make_default_resource();

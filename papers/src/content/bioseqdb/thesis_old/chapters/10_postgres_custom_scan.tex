@@ -1,0 +1,26 @@
+\DeclareCodeRepository{paradedb}{https://github.com/paradedb/paradedb}
+\DeclareCodeRepository{pgvector}{https://github.com/pgvector/pgvector}[v0.8.2]
+\DeclareCodeRepository{postgres17}{https://github.com/postgres/postgres}[REL_17_10]
+\colorlet{scanBlue}{ThesisBlue}
+\colorlet{scanOrange}{ThesisOrange}
+\colorlet{scanGreen}{ThesisGreen}
+\tikzset{
+  scan box/.style={draw=black!60,fill=black!3,align=center,
+    inner sep=5pt,minimum height=.65cm,font=\footnotesize},
+  scan input/.style={scan box,draw=scanBlue,fill=scanBlue!9},
+  scan hit/.style={scan box,draw=scanOrange,fill=scanOrange!12},
+  scan output/.style={scan box,draw=scanGreen,fill=scanGreen!9},
+  scan arrow/.style={-{Latex[length=1.8mm]},thick},
+  scan cell/.style={draw=black!55,minimum width=.6cm,
+    minimum height=.48cm,inner sep=1pt,font=\footnotesize}
+}
+\raggedbottom
+
+\input{chapters/10_postgres_custom_scan/01_engineering_problem}
+\input{chapters/10_postgres_custom_scan/02_planner}
+\input{chapters/10_postgres_custom_scan/03_match_fields}
+\input{chapters/10_postgres_custom_scan/04_execution}
+\input{chapters/10_postgres_custom_scan/05_joins_and_plans}
+\input{chapters/10_postgres_custom_scan/06_result_cache}
+
+\flushbottom

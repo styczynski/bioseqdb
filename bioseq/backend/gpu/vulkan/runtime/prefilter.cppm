@@ -19,15 +19,19 @@ import bioseq.common.checked_arithmetic;
 import bioseq.parallelism.memory_admission;
 import bioseq.instrumentation;
 import std;
+import bioseq.simd.utils;
 
 namespace bioseq::gpu::vulkan {
 
 /// @brief Run SneakySnake on sequences encoded as symbol ranks.
 /// Use teams of GPU threads when a supported job has a large edit limit.
 std::vector<bioseq::prefilter::prefilter_result> runtime::run_sneaky_snake_rank_batch_roundtrip(
-    std::span<const std::uint8_t> query_ranks,
-    std::span<const std::uint8_t> target_ranks,
-    std::span<const bioseq::prefilter::prefilter_job> jobs) {
+    std::span<const gpu_packed_sequence_upload> queries,
+    std::span<const gpu_packed_sequence_upload> targets,
+    const vulkan_rank_lut& rank_lut,
+    std::span<const bioseq::prefilter::prefilter_job> jobs,
+    bioseq::simd::sequence_packed_rank_validation_kernel validate_ranks,
+    std::uint32_t rank_bits) {
     std::lock_guard<std::mutex> guard(mu_);
     constexpr std::uint32_t k_sneaky_snake_parallel_threshold = 16u;
     bool use_parallel_teams = false;
@@ -49,9 +53,10 @@ std::vector<bioseq::prefilter::prefilter_result> runtime::run_sneaky_snake_rank_
         run_rank_prefilter_batch_roundtrip_locked(shader_kind::sneaky_snake_rank_batch,
                                                   push_mode,
                                                   *replay_index,
-                                                  query_ranks,
-                                                  target_ranks,
-                                                  jobs);
+                                                  queries,
+                                                  targets,
+                                                  rank_lut,
+                                                  jobs, validate_ranks, rank_bits);
     if (!jobs.empty()) {
         sneaky_snake_dispatch_count_.fetch_add(1u, std::memory_order_relaxed);
     }
@@ -60,14 +65,16 @@ std::vector<bioseq::prefilter::prefilter_result> runtime::run_sneaky_snake_rank_
 
 /// @brief Runs GateKeeper, choosing a specialized shader when all jobs fit its fixed shape.
 std::vector<bioseq::prefilter::prefilter_result> runtime::run_gatekeeper_rank_batch_roundtrip(
-    std::span<const std::uint8_t> query_ranks,
-    std::span<const std::uint8_t> target_ranks,
-    std::span<const bioseq::prefilter::prefilter_job> jobs) {
+    std::span<const gpu_packed_sequence_upload> queries,
+    std::span<const gpu_packed_sequence_upload> targets,
+    const vulkan_rank_lut& rank_lut,
+    std::span<const bioseq::prefilter::prefilter_job> jobs,
+    bioseq::simd::sequence_packed_rank_validation_kernel validate_ranks) {
     std::lock_guard<std::mutex> guard(mu_);
     const gatekeeper_rank_batch_route route = resolve_gatekeeper_rank_batch_route(jobs);
     std::vector<bioseq::prefilter::prefilter_result> results =
         run_rank_prefilter_batch_roundtrip_locked(
-            route.kind, 0u, route.replay_index, query_ranks, target_ranks, jobs);
+            route.kind, 0u, route.replay_index, queries, targets, rank_lut, jobs, validate_ranks, 0u);
     if (!jobs.empty()) {
         gatekeeper_dispatch_count_.fetch_add(1u, std::memory_order_relaxed);
     }
@@ -81,9 +88,12 @@ std::vector<bioseq::prefilter::prefilter_result> runtime::run_rank_prefilter_bat
     shader_kind kind,
     std::uint32_t push_mode,
     std::size_t replay_index,
-    std::span<const std::uint8_t> query_ranks,
-    std::span<const std::uint8_t> target_ranks,
-    std::span<const bioseq::prefilter::prefilter_job> jobs) {
+    std::span<const gpu_packed_sequence_upload> queries,
+    std::span<const gpu_packed_sequence_upload> targets,
+    const vulkan_rank_lut& rank_lut,
+    std::span<const bioseq::prefilter::prefilter_job> jobs,
+    bioseq::simd::sequence_packed_rank_validation_kernel validate_ranks,
+    std::uint32_t rank_bits) {
     const bool sneaky = kind == shader_kind::sneaky_snake_rank_batch;
     const bool gatekeeper = is_gatekeeper_rank_batch_kind(kind);
     const std::optional<std::size_t> expected_replay_index =
@@ -100,31 +110,47 @@ std::vector<bioseq::prefilter::prefilter_result> runtime::run_rank_prefilter_bat
     if (jobs.empty()) {
         return {};
     }
-    validate_prefilter_inputs(algorithm, query_ranks, target_ranks, jobs);
+    constexpr std::uint32_t k_prefilter_local_size = 64u;
+    const shader_variant_key key = make_shader_key(
+        kind, 384u, k_prefilter_local_size,
+        sneaky ? rank_bits : k_gpu_gatekeeper_max_length);
+    if ((!sneaky && rank_bits != 0u) || !is_shader_variant_key_valid(key)) {
+        throw vulkan_runtime_error("invalid rank-prefilter width selector");
+    }
+    validate_prefilter_inputs(algorithm, queries, targets, rank_lut, jobs, validate_ranks, rank_bits);
     if (features_.max_workgroup_count_x == 0u) {
         throw vulkan_runtime_error(
             fmt::format("{} device reports zero max workgroup count", algorithm));
     }
 
-    constexpr std::uint32_t k_prefilter_local_size = 64u;
     constexpr std::uint64_t k_retained_workspace_bytes = 64u * 1024u * 1024u;
     const compute_pipeline pipe = get_compute_pipeline_locked(
-        kind,
-        k_prefilter_local_size,
-        sneaky ? k_gpu_sneaky_snake_submaze_length : k_gpu_gatekeeper_max_length);
+        kind, key.local_size, key.max_span);
 
-    const std::uint64_t query_bytes = std::max<std::uint64_t>(
-        ((static_cast<std::uint64_t>(query_ranks.size()) + 3u) / 4u) * 4u, sizeof(std::uint32_t));
-    const std::uint64_t target_bytes = std::max<std::uint64_t>(
-        ((static_cast<std::uint64_t>(target_ranks.size()) + 3u) / 4u) * 4u, sizeof(std::uint32_t));
+    std::uint64_t packed_bytes = 0u;
+    const auto count_packed_bytes = [&packed_bytes](auto uploads) {
+        for (const auto& upload : uploads) {
+            packed_bytes = bioseq::common::saturating_add(packed_bytes, upload.sequence.padded_byte_count);
+        }
+    };
+    count_packed_bytes(queries);
+    count_packed_bytes(targets);
+    const std::uint64_t packed_sequence_bytes = std::max<std::uint64_t>(packed_bytes, sizeof(std::uint32_t));
+    const std::uint64_t query_record_bytes = std::max<std::uint64_t>(
+        static_cast<std::uint64_t>(queries.size()) * sizeof(gpu_sequence_view_wire), sizeof(gpu_sequence_view_wire));
+    const std::uint64_t target_record_bytes = std::max<std::uint64_t>(
+        static_cast<std::uint64_t>(targets.size()) * sizeof(gpu_sequence_view_wire), sizeof(gpu_sequence_view_wire));
     const std::uint64_t job_bytes = std::max<std::uint64_t>(
         static_cast<std::uint64_t>(jobs.size()) * sizeof(bioseq::prefilter::prefilter_job),
         sizeof(std::uint32_t));
     const std::uint64_t result_bytes =
         static_cast<std::uint64_t>(jobs.size()) * sizeof(bioseq::prefilter::prefilter_result);
+    constexpr std::uint64_t rank_policy_bytes = sizeof(vulkan_rank_lut);
 
-    for (const auto [label, bytes] : {std::pair{"query ranks", query_bytes},
-                                      std::pair{"target ranks", target_bytes},
+    for (const auto [label, bytes] : {std::pair{"packed sequences", packed_sequence_bytes},
+                                      std::pair{"query descriptors", query_record_bytes},
+                                      std::pair{"target descriptors", target_record_bytes},
+                                      std::pair{"rank policy", rank_policy_bytes},
                                       std::pair{"jobs", job_bytes},
                                       std::pair{"results", result_bytes}}) {
         if (bytes > features_.max_storage_buffer_range) {
@@ -140,14 +166,20 @@ std::vector<bioseq::prefilter::prefilter_result> runtime::run_rank_prefilter_bat
     std::vector<bioseq::prefilter::prefilter_result> results;
     try {
         ensure_prefilter_workspace_buffer_locked(
-            prefilter_query_buffer_, query_bytes, k_compute_buffer_usage);
+            prefilter_query_buffer_, packed_sequence_bytes, k_compute_buffer_usage);
         ensure_prefilter_workspace_buffer_locked(
-            prefilter_target_buffer_, target_bytes, k_compute_buffer_usage);
+            prefilter_target_buffer_, query_record_bytes, k_compute_buffer_usage);
         ensure_prefilter_workspace_buffer_locked(
             prefilter_jobs_buffer_, job_bytes, k_compute_buffer_usage);
         ensure_prefilter_workspace_buffer_locked(
             prefilter_results_buffer_, result_bytes, k_compute_buffer_usage);
-        if (prefilter_query_buffer_.mapped == nullptr ||
+        ensure_prefilter_workspace_buffer_locked(
+            prefilter_target_records_buffer_, target_record_bytes, k_compute_buffer_usage);
+        ensure_prefilter_workspace_buffer_locked(
+            prefilter_rank_lut_buffer_, rank_policy_bytes, k_compute_buffer_usage);
+        if (prefilter_target_records_buffer_.mapped == nullptr ||
+            prefilter_rank_lut_buffer_.mapped == nullptr ||
+            prefilter_query_buffer_.mapped == nullptr ||
             prefilter_target_buffer_.mapped == nullptr ||
             prefilter_jobs_buffer_.mapped == nullptr ||
             prefilter_results_buffer_.mapped == nullptr) {
@@ -156,61 +188,40 @@ std::vector<bioseq::prefilter::prefilter_result> runtime::run_rank_prefilter_bat
                             sneaky ? "sneaky_snake" : "gatekeeper"));
         }
 
-        if constexpr (std::endian::native == std::endian::little) {
-            if (!query_ranks.empty()) {
-                std::memcpy(prefilter_query_buffer_.mapped, query_ranks.data(), query_ranks.size());
+        // Copy each packed window and its returned descriptor directly into admitted storage.
+        std::size_t packed_byte_offset = 0u;
+        const auto upload_records = [this, packed_sequence_bytes, &packed_byte_offset](
+            auto uploads, std::span<std::byte> record_destination) {
+            const std::span<std::byte> destination{
+                static_cast<std::byte*>(prefilter_query_buffer_.mapped),
+                static_cast<std::size_t>(packed_sequence_bytes)};
+            for (std::size_t index = 0u; index < uploads.size(); ++index) {
+                const auto descriptor = place_packed_sequence_upload(uploads[index],
+                    packed_byte_offset, destination, packed_sequence_upload_geometry_is_valid);
+                if (!descriptor)
+                    throw vulkan_runtime_error("prefilter packed arena placement failed");
+                // The destination was sized from this upload count before workspace admission.
+                std::memcpy(record_destination.data() + index * sizeof(gpu_sequence_view_wire),
+                            &*descriptor, sizeof(gpu_sequence_view_wire));
+                packed_byte_offset += static_cast<std::size_t>(descriptor->padded_byte_count);
             }
-            if (!target_ranks.empty()) {
-                std::memcpy(
-                    prefilter_target_buffer_.mapped, target_ranks.data(), target_ranks.size());
-            }
-            const std::size_t query_tail = query_ranks.size() & 3u;
-            if (query_tail != 0u || query_ranks.empty()) {
-                std::memset(static_cast<std::byte*>(prefilter_query_buffer_.mapped) +
-                                query_ranks.size(),
-                            0,
-                            query_ranks.empty() ? sizeof(std::uint32_t) : 4u - query_tail);
-            }
-            const std::size_t target_tail = target_ranks.size() & 3u;
-            if (target_tail != 0u || target_ranks.empty()) {
-                std::memset(static_cast<std::byte*>(prefilter_target_buffer_.mapped) +
-                                target_ranks.size(),
-                            0,
-                            target_ranks.empty() ? sizeof(std::uint32_t) : 4u - target_tail);
-            }
-        } else {
-            std::memset(prefilter_query_buffer_.mapped, 0, static_cast<std::size_t>(query_bytes));
-            for (std::size_t base = 0u; base < query_ranks.size(); base += 4u) {
-                std::uint32_t packed = 0u;
-                const std::size_t count = std::min<std::size_t>(4u, query_ranks.size() - base);
-                for (std::size_t lane = 0u; lane < count; ++lane) {
-                    packed |= static_cast<std::uint32_t>(query_ranks[base + lane]) << (lane * 8u);
-                }
-                std::memcpy(static_cast<std::byte*>(prefilter_query_buffer_.mapped) + base,
-                            &packed,
-                            sizeof(packed));
-            }
-            std::memset(prefilter_target_buffer_.mapped, 0, static_cast<std::size_t>(target_bytes));
-            for (std::size_t base = 0u; base < target_ranks.size(); base += 4u) {
-                std::uint32_t packed = 0u;
-                const std::size_t count = std::min<std::size_t>(4u, target_ranks.size() - base);
-                for (std::size_t lane = 0u; lane < count; ++lane) {
-                    packed |= static_cast<std::uint32_t>(target_ranks[base + lane]) << (lane * 8u);
-                }
-                std::memcpy(static_cast<std::byte*>(prefilter_target_buffer_.mapped) + base,
-                            &packed,
-                            sizeof(packed));
-            }
-        }
+        };
+        upload_records(queries, {static_cast<std::byte*>(prefilter_target_buffer_.mapped),
+                                static_cast<std::size_t>(query_record_bytes)});
+        upload_records(targets, {static_cast<std::byte*>(prefilter_target_records_buffer_.mapped),
+                                static_cast<std::size_t>(target_record_bytes)});
+        std::memcpy(prefilter_rank_lut_buffer_.mapped, &rank_lut, sizeof(rank_lut));
         std::memcpy(prefilter_jobs_buffer_.mapped,
                     jobs.data(),
                     jobs.size() * sizeof(bioseq::prefilter::prefilter_job));
 
-        const std::array<VkBuffer, 4> descriptor_buffers{{
+        const std::array<VkBuffer, 6> descriptor_buffers{{
             prefilter_query_buffer_.buffer_handle,
             prefilter_target_buffer_.buffer_handle,
             prefilter_jobs_buffer_.buffer_handle,
             prefilter_results_buffer_.buffer_handle,
+            prefilter_target_records_buffer_.buffer_handle,
+            prefilter_rank_lut_buffer_.buffer_handle,
         }};
         prefilter_descriptor_binding_cache& descriptor_binding_cache =
             prefilter_descriptor_binding_cache_[gatekeeper ? 1u : 0u];
@@ -229,8 +240,8 @@ std::vector<bioseq::prefilter::prefilter_result> runtime::run_rank_prefilter_bat
         const gpu_prefilter_push push{
             .job_count = static_cast<std::uint32_t>(jobs.size()),
             .mode = push_mode,
-            .query_rank_count = static_cast<std::uint32_t>(query_ranks.size()),
-            .target_rank_count = static_cast<std::uint32_t>(target_ranks.size()),
+            .query_record_count = static_cast<std::uint32_t>(queries.size()),
+            .target_record_count = static_cast<std::uint32_t>(targets.size()),
         };
         const std::uint64_t groups_needed =
             (static_cast<std::uint64_t>(jobs.size()) + jobs_per_workgroup - 1u) /
@@ -248,8 +259,8 @@ std::vector<bioseq::prefilter::prefilter_result> runtime::run_rank_prefilter_bat
             recorded.pipeline_layout == pipe.pipeline_layout &&
             recorded.descriptor_set == pipe.descriptor_set &&
             recorded.push.job_count == push.job_count && recorded.push.mode == push.mode &&
-            recorded.push.query_rank_count == push.query_rank_count &&
-            recorded.push.target_rank_count == push.target_rank_count && recorded.groups == groups;
+            recorded.push.query_record_count == push.query_record_count &&
+            recorded.push.target_record_count == push.target_record_count && recorded.groups == groups;
         if (!command_matches) {
             recorded.recorded = false;
             check_vk(vkResetCommandBuffer(recorded.command_buffer, 0), "reset(prefilter_cached)");
@@ -293,9 +304,9 @@ std::vector<bioseq::prefilter::prefilter_result> runtime::run_rank_prefilter_bat
                     prefilter_results_buffer_.mapped,
                     jobs.size() * sizeof(bioseq::prefilter::prefilter_result));
         if (sneaky) {
-            validate_sneaky_snake_results(jobs, results, query_ranks.size(), target_ranks.size());
+            validate_sneaky_snake_results(jobs, results);
         } else {
-            validate_gatekeeper_results(jobs, results, query_ranks.size(), target_ranks.size());
+            validate_gatekeeper_results(jobs, results);
         }
     } catch (...) {
         if (prefilter_workspace_allocation_bytes_locked() > k_retained_workspace_bytes) {

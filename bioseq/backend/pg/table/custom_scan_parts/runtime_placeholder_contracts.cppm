@@ -3,7 +3,10 @@
  * @brief Holds the writable constants used to project match results and symbol counts.
  */
 module;
-#include <bioseq/pg_compat.h>
+#include <cstdint>
+
+// PostgreSQL owns this global tag; placeholders only retain borrowed pointers.
+struct Const;
 
 export module bioseq.postgres.table:custom_scan_runtime_placeholder_contracts;
 
@@ -19,8 +22,9 @@ export {
     struct symbol_count_call_site {
         Const* placeholder = nullptr;
         int rank = -1;
+        std::uint8_t quality_statistic = 0; // pg_quality_statistic; zero selects symbol_count
         char letter = '\0';
-        int16_t column_attno = 0; // sequence column whose symbols are counted
+        std::int16_t column_attno = 0; // sequence column whose symbols are counted
         std::string column_name;  // column name used in rewrite diagnostics
     };
 
@@ -50,9 +54,22 @@ export {
         Const* secondary_chain_score_node = nullptr;
         Const* is_reverse_node = nullptr;
         Const* is_primary_node = nullptr;
+        Const* export_alignment_status_node = nullptr;
+        Const* alignment_ordinal_node = nullptr;
+        Const* alignment_query_sequence_node = nullptr;
+        Const* alignment_reference_sequence_node = nullptr;
+        bool needs_alignment_query_sequence = false;
+        bool needs_alignment_reference_sequence = false;
         Const* has_cigar_node = nullptr;
         Const* divergence_node = nullptr;
         Const* cigar_node = nullptr;
         std::vector<symbol_count_call_site> symbol_count_sites;
+        std::uint64_t quality_index_hits{};
+        std::uint64_t quality_cache_hits{};
+        std::uint64_t quality_fallbacks{};
+        std::uint64_t quality_validations{};
+        std::uint64_t quality_source_symbols{};
+        std::uint64_t quality_numeric_conversions{};
+        std::uint64_t quality_distinct_sources{};
     };
 }

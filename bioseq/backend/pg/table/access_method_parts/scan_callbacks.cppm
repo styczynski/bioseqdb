@@ -57,7 +57,6 @@ import bioseq.postgres.storage.indexing.chunked_storage.sql_entities;
 import bioseq.postgres.storage.manager;
 import bioseq.postgres.storage.manager.sequence_storage.sql_entities;
 import bioseq.postgres.storage.manager.sql_rows;
-import bioseq.postgres.storage.scanner;
 import bioseq.storage.layout;
 import bioseq.postgres.table.am_cache;
 import bioseq.postgres.types.compact_sequence;
@@ -239,6 +238,13 @@ TableScanDesc bioseq_beginscan_with_options(Relation relation,
                                             parallel_column_scan_handle parallel_column_scan,
                                             bool returns_vectorized_tuples,
                                             bool defer_sequence_hydration) {
+    /* PostgreSQL begins ANALYZE without a snapshot. Keep one registered for
+     * both row visibility and sequence fragments until bioseq_endscan. */
+    if (snapshot == nullptr && (flags & SO_TYPE_ANALYZE) != 0u) {
+        snapshot = RegisterSnapshot(GetTransactionSnapshot());
+        flags |= SO_TEMP_SNAPSHOT;
+    }
+
     previous_cache_enabled_state = bioseq::settings::column_cache::enabled;
     Oid relfilelocator = relation->rd_locator.relNumber;
     /* This context owns the  scan and its reader. The caller's current context

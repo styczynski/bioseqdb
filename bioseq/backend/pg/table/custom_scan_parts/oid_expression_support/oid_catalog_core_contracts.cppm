@@ -34,10 +34,28 @@ export struct bioseq_stub_oids {
     Oid secondary_chain_score_oid;
     Oid is_reverse_oid;
     Oid is_primary_oid;
+    Oid export_alignment_status_oid;
+    Oid alignment_ordinal_oid;
+    Oid alignment_query_sequence_oid;
+    Oid alignment_reference_sequence_oid;
     Oid has_cigar_oid;
     Oid divergence_oid;
     Oid cigar_oid;
     Oid symbol_count_oid;
+    Oid quality_min_oid;
+    Oid quality_max_oid;
+    Oid quality_sum_oid;
+    Oid quality_avg_oid;
+    Oid quality_stats_oid;
+    [[nodiscard]] unsigned quality_statistic_kind(Oid oid) const noexcept {
+        if (!oid) return 0;
+        if (oid == quality_min_oid) return 1;
+        if (oid == quality_max_oid) return 2;
+        if (oid == quality_sum_oid) return 3;
+        if (oid == quality_avg_oid) return 4;
+        if (oid == quality_stats_oid) return 5;
+        return 0;
+    }
     Oid seq_concat_oid;
     Oid seq_concat_text_oid;
     Oid text_concat_seq_oid;
@@ -59,6 +77,8 @@ export struct bioseq_stub_oids {
     Oid seq_from_letter_array_named_oid;
     Oid seq_len_oid;
     Oid seq_cast_oid;
+    Oid seq_translate_oid;
+    Oid seq_back_translate_oid;
 };
 
 /** @brief Returns this backend's Bioseq OIDs, looking up required objects as needed. */
@@ -66,6 +86,12 @@ export [[nodiscard]] const bioseq_stub_oids& get_cached_stub_oids();
 
 /** @brief Returns Bioseq OIDs, or null when required extension objects are unavailable. */
 export [[nodiscard]] const bioseq_stub_oids* try_get_cached_stub_oids();
+
+/** @brief Checks whether the helper requires a base-alignment score. */
+export [[nodiscard]] constexpr bool
+is_bioseq_alignment_score_funcid(const Oid funcid, const bioseq_stub_oids& o) noexcept {
+    return funcid == o.score_oid || funcid == o.dp_score_oid || funcid == o.dp_max_score_oid;
+}
 
 /** @brief Checks whether the function is a  match-result helper such as score or cigar. */
 export [[nodiscard]] constexpr bool
@@ -78,5 +104,7 @@ is_bioseq_projection_funcid(const Oid funcid, const bioseq_stub_oids& o) noexcep
            funcid == o.chain_score_oid || funcid == o.dp_max_score_oid ||
            funcid == o.seed_count_oid || funcid == o.secondary_chain_score_oid ||
            funcid == o.is_reverse_oid || funcid == o.is_primary_oid ||
+           funcid == o.export_alignment_status_oid || funcid == o.alignment_ordinal_oid ||
+           funcid == o.alignment_query_sequence_oid || funcid == o.alignment_reference_sequence_oid ||
            funcid == o.has_cigar_oid || funcid == o.divergence_oid || funcid == o.cigar_oid;
 }

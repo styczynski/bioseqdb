@@ -28,6 +28,7 @@ extern "C" {
 
 module bioseq.postgres.scheduler.supervisor;
 
+import bioseq.indexing.minimizer_hashmap;
 import bioseq.common.logging;
 import bioseq.instrumentation.clock;
 import bioseq.parallelism.concepts;
@@ -150,7 +151,10 @@ try_materialize_async_minimizer_sequence_worker_target(
             });
         auto resident_target = bioseq::storage::materialize_packed_sequence(
             seq, 0u, seq.bp_size(), requested_width, std::move(*permit));
-        const auto& descriptor = resident_target.descriptor();
+        if (!resident_target) bioseq::postgres::support::invoke_pg_as_cpp([] {
+            ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("bioseq index source read failed during materialization")));
+        });
+        const auto& descriptor = resident_target->descriptor();
         const std::uint64_t packed_bytes =
             static_cast<std::uint64_t>(descriptor.unit_count) * descriptor.storage_unit_width;
         bioseq_log<logging_level::debug>(
@@ -160,7 +164,7 @@ try_materialize_async_minimizer_sequence_worker_target(
             index_name,
             static_cast<unsigned long long>(seq.bp_size()),
             static_cast<unsigned long long>(packed_bytes));
-        return async_minimizer_sequence_resident_target<p_alphabet>{std::move(resident_target),
+        return async_minimizer_sequence_resident_target<p_alphabet>{std::move(*resident_target),
                                                                     packed_bytes};
     } catch (...) {
         permit->release();
@@ -190,6 +194,13 @@ void process_minimizer_sequence_build_claim_cpp(const persist_claim& claim,
     if (!meta.has_value()) {
         bioseq_log<logging_level::debug>(
             "[bioseq] index: discarded invalid async minimizer-sequence build metadata row={}",
+            static_cast<unsigned long long>(claim.target.sequence_rowno));
+        return;
+    }
+    if (static_cast<std::size_t>(meta->alphabet_code) >=
+            pgseq_supported_biological_alphabets::alphabet_count) {
+        bioseq_log<logging_level::debug>(
+            "[bioseq] index: discarded async minimizer-sequence build with non-biological alphabet row={}",
             static_cast<unsigned long long>(claim.target.sequence_rowno));
         return;
     }
@@ -284,19 +295,19 @@ void process_minimizer_sequence_build_claim_cpp(const persist_claim& claim,
         bioseq::parallelism::memory_admission_controller::instance().set_index_memory_cap_bytes(
             worker_index_cap_bytes);
 
-        if (worker_backend == bioseq::minimizers::minimizer_sketch_backend::bounded_nthash_simd) {
+        if (!bioseq::indexing::ordinary_minimizer_index_backend_supported(worker_backend)) {
             bioseq::postgres::support::invoke_pg_as_cpp([] {
                 ereport(
                     ERROR,
                     (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                     errmsg("asynchronous bounded_nthash_simd persistence requires the "
+                     errmsg("asynchronous non-exact minimizer persistence requires the "
                             "scheme-tagged READY-generation storage layout"),
                      errdetail(
                          "unsupported minimizer-sequence payloads do not record a minimizer-scheme "
                          "identity; the queued build is rejected without fallback")));
             });
         }
-        bioseq::pg_types::seq::dispatch_instance(
+        pgseq_dispatch_biological_instance(
             meta->alphabet_code,
             meta->storage_unit_byte_width,
             [&caches,

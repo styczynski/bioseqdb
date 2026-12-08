@@ -72,6 +72,10 @@ runtime::run_seed_to_coordinate_roundtrip(const gpu_seed_inputs& inputs,
     const std::uint32_t mc = inputs.minimizer_count;
     if (mc == 0u || max_occ < 0)
         return result;
+    if (kmer_size == 0u || kmer_size > std::numeric_limits<std::uint8_t>::max() ||
+        query_len < kmer_size) {
+        throw vulkan_runtime_error("gpu seed-to-coordinate span exceeds the anchor ABI");
+    }
 
     // Mirrors the range-builder push block for this one-query dispatch.
     struct chain_range_push_constants {

@@ -94,7 +94,7 @@ load_table_policy(Oid user_relid, Oid relfn, std::int16_t attno) {
         table_policy_spi_error_as_cpp("SPI_connect", connect_status);
     }
 
-    const int execute_status = bioseq::postgres::support::invoke_pg_as_cpp(
+    const int execute_status = bioseq::postgres::support::invoke_extension_internal_sql_as_cpp("bioseq",
         [&sql] { return SPI_execute(sql.c_str(), /*read_only=*/true, /*tcount=*/0); });
     if (execute_status != SPI_OK_SELECT || SPI_tuptable == nullptr) {
         table_policy_spi_error_as_cpp("SPI_execute", execute_status);
@@ -157,13 +157,7 @@ selected_minimizer_kernels_for_operation(bioseq::minimizers::minimizer_sketch_ba
     return bind_selected_minimizer_kernels_for_operation(backend, operation);
 }
 
-/// Reject bounded ntHash when the storage format cannot record its  hash scheme.
-/// Otherwise an Exact, reader could accept incompatible hashes uder the same
-/// index name. Locator-based READY builds use a format that records the scheme.
-[[noreturn]] inline void reject_bounded_nthash_for_scheme_untagged_fragment_layout(
-    bioseq::minimizers::minimizer_sketch_backend backend, std::string_view operation) {
-    reject_bounded_nthash_for_scheme_untagged_fragment_storage(backend, operation);
-}
+
 
 // Index maintenance during insertion.
 /// Build the enabled update-on-insert indexes using the sequence payload and its locator.
@@ -205,9 +199,9 @@ constexpr std::size_t k_num_alphabets =
 constexpr std::size_t k_char_domain = 256;
 /// Build a byte-to-rank table for each alphabet, using -1 for invalid letters.
 inline auto build_letter_rank_table() {
-    std::array<std::array<std::int8_t, k_char_domain>, k_num_alphabets> table{};
+    std::array<std::array<std::int16_t, k_char_domain>, k_num_alphabets> table{};
     for (auto& row : table)
-        row.fill(static_cast<std::int8_t>(-1));
+        row.fill(static_cast<std::int16_t>(-1));
     for (std::uint8_t alphabet_code = 0; alphabet_code < k_num_alphabets; ++alphabet_code) {
         // Choose only the alphabet here. Rank conversion is independent of sequence
         // packing, and a made-up storage width can be disabled in this build.
@@ -215,12 +209,12 @@ inline auto build_letter_rank_table() {
             alphabet_code, [&table, alphabet_code]<class p_alphabet>() {
                 for (int char_code = 0; char_code < static_cast<int>(k_char_domain); ++char_code) {
                     const char letter = static_cast<char>(char_code);
-                    if (!seqan3::char_is_valid_for<p_alphabet>(letter))
+                    if (!bioseq::sequences::source_character_is_valid<p_alphabet>(letter))
                         continue;
                     p_alphabet symbol{};
                     symbol.assign_char(letter);
                     table[alphabet_code][static_cast<std::uint8_t>(char_code)] =
-                        static_cast<std::int8_t>(symbol.to_rank());
+                        static_cast<std::int16_t>(symbol.to_rank());
                 }
             });
     }

@@ -51,6 +51,8 @@ export import :packed_sequence_core;
 export import :packed_sequence_packing;
 /** Packed and unpacked sequence range implementations. */
 export import :packed_sequence_range;
+/** Run-encoded ranges and the shared indexed byte codec. */
+export import :packed_sequence_cigar;
 /** Compact headers, inline payloads, and allocation helpers. */
 export import :packed_sequence_wire;
 
@@ -69,7 +71,9 @@ template<
         !std::is_same_v<p_left_configuration, p_right_configuration>, bool>
         p_configurations_are_distinct = true>
 requires (
-    requires (
+    compact_sequence_range<p_left_configuration>::traits::is_bit_packed
+    && compact_sequence_range<p_right_configuration>::traits::is_bit_packed
+    && requires (
         compact_sequence_range<p_left_configuration>& lhs,
         compact_sequence_range<p_right_configuration>& rhs) {
         {
@@ -88,6 +92,49 @@ inline constexpr bool operator==(
         rhs.template iter<alphabet_symbol>(rhs.begin()),
         rhs.template iter<alphabet_symbol>(rhs.end())
     );
+}
+
+/**
+ * @brief Compares CIGAR configurations without expanding a run-encoded operand.
+ *
+ * Canonical RLE streams compare by run records. An explicitly materialized
+ * positional operand is read in place while its counterpart stays run encoded.
+ * @param lhs First logical operation stream.
+ * @param rhs Second logical operation stream in the same alphabet.
+ * @return Whether canonical contents agree, independently of physical storage.
+ */
+template<supports_compact_sequence_range Left, supports_compact_sequence_range Right>
+    requires (!std::same_as<Left, Right>
+        && std::same_as<typename compact_sequence_range<Left>::traits::alphabet_type,
+                        typename compact_sequence_range<Right>::traits::alphabet_type>
+        && bioseq::cigar_operation_alphabet<
+            typename compact_sequence_range<Left>::traits::alphabet_type>
+        && (compact_sequence_range<Left>::traits::is_run_encoded
+            || compact_sequence_range<Right>::traits::is_run_encoded))
+[[nodiscard]] inline bool operator==(
+        const compact_sequence_range<Left>& lhs,
+        const compact_sequence_range<Right>& rhs) {
+    if (lhs.bp_size() != rhs.bp_size()) return false;
+    if constexpr (compact_sequence_range<Left>::traits::is_run_encoded
+                  && compact_sequence_range<Right>::traits::is_run_encoded) {
+        return std::ranges::equal(lhs.runs(), rhs.runs());
+    } else {
+        const auto compare_run_positions = [](const auto& run_view, const auto& positional_view) {
+            const auto symbols = positional_view.template iterable<alphabet_symbol>();
+            auto position = symbols.begin();
+            for (const auto run : run_view.runs()) {
+                for (std::size_t remaining = run.length; remaining != 0u; --remaining) {
+                    if (position == symbols.end() || *position != run.operation) return false;
+                    ++position;
+                }
+            }
+            return position == symbols.end();
+        };
+        if constexpr (compact_sequence_range<Left>::traits::is_run_encoded)
+            return compare_run_positions(lhs, rhs);
+        else
+            return compare_run_positions(rhs, lhs);
+    }
 }
 
 static_assert(std::is_standard_layout_v<compact_sequence_range<seq::dna4>>);
@@ -112,6 +159,7 @@ enum class sequence_strand_mode : std::uint8_t {
 template <typename p_range_configuration, typename p_new_storage_unit_type>
 concept is_sequence_bit_castable_to = (
     supports_compact_sequence_range<p_range_configuration>
+    && compact_sequence_range<p_range_configuration>::traits::is_bit_packed
     &&
     is_sequence_custom_alphabet_bit_castable_to<
         sequence_custom_alphabet<
@@ -141,7 +189,7 @@ static_assert(is_sequence_bit_castable_to<seq::dna4, uint8_t>);
  */
 template <typename p_view_type>
 concept supports_compact_sequence_bitcast_view =
-    requires (
+    p_view_type::traits::is_bit_packed && requires (
         p_view_type view,
         typename p_view_type::iterator& iterator,
         const typename p_view_type::iterator& const_iterator,
@@ -197,7 +245,11 @@ struct formatter<compact_sequence_range<p_configuration>>
     auto format(
         compact_sequence_range<p_configuration> sequence,
         p_format_context_type& context) const {
-        return formatter<std::string>::format(
+        if constexpr (!range_type::traits::is_bit_packed) {
+            return formatter<std::string>::format(
+                fmt::format("sequence<bps={}|runs={}|total={}B>[{}]",
+                    sequence.bp_size(), sequence.size(), sequence.byte_size(), sequence.to_string()), context);
+        } else return formatter<std::string>::format(
             fmt::format(
                 "sequence<bps={}|size={}|total={}B>({}->b{} +{})[{}]",
                 sequence.bp_size(),

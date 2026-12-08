@@ -17,29 +17,6 @@ import bioseq.storage.lazy_sequence;
 
 namespace {
 
-/** Select the packed-sequence alphabet entry used by a test. */
-template <class p_alphabet> struct alphabet_stdc_entry;
-
-/** DNA4 entry for the test sequence type. */
-template <> struct alphabet_stdc_entry<seq::dna4> {
-    using type = alphabet_entry<seq::dna4, "dna4">;
-};
-
-/** DNA5 entry for the test sequence type. */
-template <> struct alphabet_stdc_entry<seq::dna5> {
-    using type = alphabet_entry<seq::dna5, "dna5">;
-};
-
-/** Entry for the 20-letter amino-acid alphabet. */
-template <> struct alphabet_stdc_entry<seq::aa20> {
-    using type = alphabet_entry<seq::aa20, "aa20">;
-};
-
-/** Entry for the 27-letter amino-acid alphabet. */
-template <> struct alphabet_stdc_entry<seq::aa27> {
-    using type = alphabet_entry<seq::aa27, "aa27">;
-};
-
 /**
  * @brief Restrict a test sequence type to one alphabet and packed-word width.
  * @tparam p_alphabet Sequence  alphabt.
@@ -47,7 +24,8 @@ template <> struct alphabet_stdc_entry<seq::aa27> {
  */
 template <class p_alphabet, class p_unit>
 using profile_stdc =
-    compact_sequence_stdc<supported_alphabets<typename alphabet_stdc_entry<p_alphabet>::type>,
+    compact_sequence_stdc<supported_alphabets<
+                              supported_storage_alphabets::entry_for<p_alphabet>>,
                           std::uint32_t,
                           std::int32_t,
                           supported_storage_unit_byte_widths<sizeof(p_unit)>>;
@@ -255,7 +233,7 @@ void require_admitted_oracle(std::span<const std::uint8_t> ranks,
     auto permit = admission.try_reserve(admission_bytes);
     REQUIRE(permit.has_value());
     {
-        auto owner = bioseq::storage::materialize_packed_sequence(
+        auto owner_attempt = bioseq::storage::materialize_packed_sequence(
             source,
             1u,
             1u + ranks.size(),
@@ -263,6 +241,8 @@ void require_admitted_oracle(std::span<const std::uint8_t> ranks,
             std::move(*permit),
             bioseq::storage::packed_materialization_policy::allow_rank_repack,
             /*no footprint reflection=*/nullptr);
+        REQUIRE(owner_attempt.has_value());
+        auto owner = std::move(*owner_attempt);
         const auto& descriptor = owner.descriptor();
         const auto payload_allocation = owner.test_payload_allocation_bytes();
         const auto control_allocation = owner.test_control_allocation_bytes();
@@ -468,10 +448,12 @@ void require_exhaustive_profile(std::string_view profile) {
             expected_text.data(), expected_text.size());
         const auto simd = bioseq::simd::active_target::encode_sequence_simd<instance>(
             expected_text.data(), expected_text.size());
-        require_unit_bytes_equal<p_unit>(scalar.packed_units, expected);
-        require_unit_bytes_equal<p_unit>(simd.packed_units, expected);
-        REQUIRE(scalar.padding() == expected_padding);
-        REQUIRE(simd.padding() == expected_padding);
+        REQUIRE(scalar.has_value());
+        REQUIRE(simd.has_value());
+        require_unit_bytes_equal<p_unit>(scalar->packed_units, expected);
+        require_unit_bytes_equal<p_unit>(simd->packed_units, expected);
+        REQUIRE(scalar->padding() == expected_padding);
+        REQUIRE(simd->padding() == expected_padding);
 
         require_stdc_io_oracle<p_alphabet, p_unit>(
             ranks, expected, expected_padding, expected_text);
@@ -542,28 +524,89 @@ void require_exhaustive_profile(std::string_view profile) {
 
 TEST_CASE("rank packing covers all configured profiles independently of PostgreSQL",
           "[component:bioseq][layer:unit][feature:sequence][resource:highway]") {
-    // Always test DNA4 in 64-bit words. The expanded build also checks the
-    // other alphabets and all four word widths.
-    require_exhaustive_profile<seq::dna4, std::uint64_t>("dna4/u64");
-
 #if defined(BIOSEQ_TEMPLATE_FLATTEN_HAS_ALL_ALPHABETS_UINT64)
-    require_exhaustive_profile<seq::dna4, std::uint8_t>("dna4/u8");
-    require_exhaustive_profile<seq::dna4, std::uint16_t>("dna4/u16");
-    require_exhaustive_profile<seq::dna4, std::uint32_t>("dna4/u32");
-
-    require_exhaustive_profile<seq::dna5, std::uint8_t>("dna5/u8");
-    require_exhaustive_profile<seq::dna5, std::uint16_t>("dna5/u16");
-    require_exhaustive_profile<seq::dna5, std::uint32_t>("dna5/u32");
-    require_exhaustive_profile<seq::dna5, std::uint64_t>("dna5/u64");
-
-    require_exhaustive_profile<seq::aa20, std::uint8_t>("aa20/u8");
-    require_exhaustive_profile<seq::aa20, std::uint16_t>("aa20/u16");
-    require_exhaustive_profile<seq::aa20, std::uint32_t>("aa20/u32");
-    require_exhaustive_profile<seq::aa20, std::uint64_t>("aa20/u64");
-
-    require_exhaustive_profile<seq::aa27, std::uint8_t>("aa27/u8");
-    require_exhaustive_profile<seq::aa27, std::uint16_t>("aa27/u16");
-    require_exhaustive_profile<seq::aa27, std::uint32_t>("aa27/u32");
-    require_exhaustive_profile<seq::aa27, std::uint64_t>("aa27/u64");
+    // Derive both axes from the production registries so newly supported
+    // biological alphabets participate in the existing byte-level oracle.
+    []<class... p_entries>(std::tuple<p_entries...>) {
+        const auto visit_entry = []<class p_entry>() {
+            if constexpr (p_entry::is_rank_packed) []<std::size_t... p_widths>(supported_storage_unit_byte_widths<p_widths...>) {
+                using alphabet = typename p_entry::alphabet_type;
+                using header = compact_sequence_stdc<supported_alphabets<p_entry>>;
+                (require_exhaustive_profile<
+                     alphabet,
+                     typename compact_sequence_stdc_instance<header, alphabet, p_widths>::storage_unit>(
+                     std::string(p_entry::alphabet_name_sv) + "/" + std::to_string(p_widths) + "B"),
+                 ...);
+            }(all_storage_unit_byte_widths{});
+        };
+        (visit_entry.template operator()<p_entries>(), ...);
+    }(supported_storage_alphabets::alphabet_entries_tuple{});
+#else
+    // The reduced build retains its original DNA4/u64 profile.
+    require_exhaustive_profile<seq::dna4, std::uint64_t>("dna4/u64");
 #endif
+}
+
+TEST_CASE("quality character codecs reject every out-of-domain byte and preserve case", "[component:bioseq][layer:unit][feature:quality][resource:highway]") {
+    auto check = []<class Alphabet>() {
+        using config = sequence_custom_alphabet<Alphabet, std::uint64_t>;
+        const auto first = static_cast<unsigned char>(seqan3::to_char(Alphabet{}));
+        const auto size = seqan3::alphabet_size<Alphabet>;
+        for (unsigned byte = 0; byte < 256; ++byte) {
+            for (const auto prefix : {0u, 1u, 15u, 16u, 31u, 32u, 63u, 64u}) {
+                std::string input(prefix, static_cast<char>(first)); input.push_back(static_cast<char>(byte));
+                const auto scalar = bioseq::simd::active_target::encode_sequence_scalar<config>(input.data(), input.size());
+                const auto simd = bioseq::simd::active_target::encode_sequence_simd<config>(input.data(), input.size());
+                const bool valid = byte >= first && byte < first + size;
+                CAPTURE(byte, prefix, first, size);
+                REQUIRE(scalar.has_value() == valid); REQUIRE(simd.has_value() == valid);
+                if (valid) {
+                    REQUIRE(bioseq::simd::active_target::decode_sequence_simd(*simd) == input);
+                    REQUIRE(scalar->packed_units == simd->packed_units);
+                } else {
+                    REQUIRE(scalar.error().consumed_bytes == prefix);
+                    REQUIRE(simd.error().consumed_bytes == prefix);
+                    REQUIRE(simd.error().offending_byte == byte);
+                }
+            }
+        }
+    };
+    check.template operator()<seq::phred42>(); check.template operator()<seq::phred63>();
+    check.template operator()<seq::phred68solexa>(); check.template operator()<seq::phred94>();
+}
+
+TEST_CASE("packed ASCII module boundary preserves every rank and rejects short storage",
+          "[component:bioseq][layer:unit][feature:sequence][feature:io][resource:highway]") {
+    []<class... Entries>(std::tuple<Entries...>) {
+        const auto check = []<class Entry>() {
+            if constexpr (Entry::is_rank_packed) {
+                using alphabet = typename Entry::alphabet_type;
+                constexpr auto code = supported_storage_alphabets::index_of<alphabet>();
+                // All registered ranks, several vector batches, and a partial word.
+                std::vector<std::uint8_t> ranks(131u);
+                for (std::size_t index = 0u; index < ranks.size(); ++index)
+                    ranks[index] = static_cast<std::uint8_t>(index % seqan3::alphabet_size<alphabet>);
+                const auto words = manual_pack<alphabet, std::uint64_t>(ranks);
+                const auto expected = text_from_ranks<alphabet>(ranks);
+                std::vector<std::uint8_t> output(ranks.size() + 2u, 0xCCu);
+                auto destination = std::span{output}.subspan(1u, ranks.size());
+                CAPTURE(Entry::alphabet_name_sv);
+                REQUIRE(bioseq::simd::active_target::decode_words_to_ascii(code, words, destination));
+                REQUIRE(std::string(destination.begin(), destination.end()) == expected);
+                REQUIRE(output.front() == 0xCCu);
+                REQUIRE(output.back() == 0xCCu);
+                std::fill(output.begin(), output.end(), 0xCCu);
+                REQUIRE_FALSE(bioseq::simd::active_target::decode_words_to_ascii(code,
+                    std::span{words}.first(words.size() - 1u), destination));
+                REQUIRE(std::all_of(output.begin(), output.end(),
+                    [](std::uint8_t value) { return value == 0xCCu; }));
+                REQUIRE(bioseq::simd::active_target::decode_words_to_ascii(code, {}, {}));
+            }
+        };
+        (check.template operator()<Entries>(), ...);
+    }(supported_storage_alphabets::alphabet_entries_tuple{});
+    REQUIRE_FALSE(bioseq::simd::active_target::decode_words_to_ascii(
+        supported_storage_alphabets::index_of<bioseq::cigar_symbol>(), {}, {}));
+    REQUIRE_FALSE(bioseq::simd::active_target::decode_words_to_ascii(
+        std::numeric_limits<std::uint8_t>::max(), {}, {}));
 }

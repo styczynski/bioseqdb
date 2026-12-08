@@ -7,6 +7,7 @@ module;
 #include <libassert/assert.hpp>
 
 #include <array>
+#include <bit>
 #include <compare>
 #include <concepts>
 #include <cstddef>
@@ -38,6 +39,7 @@ export module bioseq.sequences:packed_sequence_core;
 
 import bioseq.common.logging;
 import bioseq.common.seqan_adapter;
+export import bioseq.sequences.cigar_alphabet;
 import bioseq.common.templating;
 import bioseq.sequences.rank_pack_core;
 
@@ -62,6 +64,70 @@ concept sequence_alphabet =
         { seqan3::to_rank(symbol) };
         { seqan3::alphabet_size<p_alphabet_type> };
     };
+
+namespace bioseq::sequences {
+
+/** Quality storage uses the dependency's native integer score, including Solexa negatives. */
+template<class Alphabet>
+concept quality_alphabet = std::same_as<Alphabet, seqan3::phred42>
+    || std::same_as<Alphabet, seqan3::phred63>
+    || std::same_as<Alphabet, seqan3::phred68solexa>
+    || std::same_as<Alphabet, seqan3::phred94>;
+
+template<quality_alphabet Alphabet>
+struct quality_alphabet_traits {
+    static constexpr bool legacy = std::same_as<Alphabet, seqan3::phred68solexa>;
+    static constexpr std::int16_t score_offset = seqan3::to_phred(Alphabet{}.assign_rank(0));
+    static constexpr unsigned char ascii_offset = seqan3::to_char(Alphabet{}.assign_rank(0));
+    static constexpr std::size_t cardinality = seqan3::alphabet_size<Alphabet>;
+    static constexpr std::int16_t score_max = score_offset + cardinality - 1;
+    static_assert([] consteval {
+        for (std::size_t rank = 0; rank < cardinality; ++rank) {
+            const auto value = Alphabet{}.assign_rank(rank);
+            if (seqan3::to_rank(value) != rank
+                || seqan3::to_phred(value) != static_cast<int>(rank) + score_offset
+                || static_cast<unsigned char>(seqan3::to_char(value)) != rank + ascii_offset)
+                return false;
+        }
+        return true;
+    }(), "quality codec requires an affine native score and ASCII mapping");
+};
+
+/** Bioseq sequence complement includes positional quality identity; proteins remain unsupported. */
+template<class Alphabet>
+concept sequence_complementable = quality_alphabet<Alphabet>
+    || requires(Alphabet value) { seqan3::complement(value); };
+
+template<sequence_complementable Alphabet>
+[[nodiscard]] constexpr Alphabet sequence_complement(Alphabet value) noexcept {
+    if constexpr (quality_alphabet<Alphabet>) return value;
+    else return seqan3::complement(value);
+}
+
+/** A lexical character awaiting a concrete alphabet binding. */
+struct canonical_sequence_character { bool valid{}; char value{}; };
+
+/** Preserve printable lexical bytes exactly until an alphabet is selected. */
+[[nodiscard]] constexpr canonical_sequence_character
+canonical_unbound_character(unsigned char input) {
+    return input >= 33u && input <= 126u
+        ? canonical_sequence_character{true, static_cast<char>(input)}
+        : canonical_sequence_character{};
+}
+
+/** Validate lexical input before native assignment applies any lossy reduction. */
+template<seqan3::alphabet Alphabet>
+[[nodiscard]] constexpr bool source_character_is_valid(char input) {
+    if constexpr (quality_alphabet<Alphabet>) {
+        using traits = quality_alphabet_traits<Alphabet>;
+        const auto byte = static_cast<unsigned char>(input);
+        return byte >= traits::ascii_offset && byte < traits::ascii_offset + traits::cardinality;
+    } else if constexpr (seqan3::aminoacid_alphabet<Alphabet>)
+        return seqan3::char_is_valid_for<seqan3::aa27>(input);
+    else return seqan3::char_is_valid_for<Alphabet>(input);
+}
+
+} // namespace bioseq::sequences
 
 /**
  * @brief Selects the alphabet, storage  word, and bits per packed symbol.
@@ -115,14 +181,14 @@ concept is_sequence_custom_alphabet_bit_castable_to = (
     && p_destination_type::leftover_bits == 0
 );
 
-/** @brief Random-access sized range whose elements are alphabet symbols. */
+/** @brief Const-readable random-access sized range of alphabet symbols. */
 
 template<typename p_range_type>
 concept sequence_proper_container =
-    sequence_alphabet<std::remove_reference_t<
-        std::ranges::range_reference_t<p_range_type>>>
-    && std::ranges::sized_range<p_range_type>
-    && std::ranges::random_access_range<p_range_type>;
+    std::ranges::sized_range<const p_range_type>
+    && std::ranges::random_access_range<const p_range_type>
+    && sequence_alphabet<std::remove_cvref_t<
+        std::ranges::range_reference_t<const p_range_type>>>;
 
 /** Recognizes the marker on a compact_sequence_stdc_instance type. */
 template<typename p_candidate_type>
@@ -174,8 +240,8 @@ template <
         const auto rank = static_cast<p_storage_unit>(value & rank_mask);
         auto symbol = alphabet.assign_rank(rank);
         if (complement_symbols) {
-            if constexpr (requires { seqan3::complement(symbol); }) {
-                symbol = seqan3::complement(symbol);
+            if constexpr (bioseq::sequences::sequence_complementable<p_alphabet_type>) {
+                symbol = bioseq::sequences::sequence_complement(symbol);
             } else {
                 throw std::invalid_argument(
                     "sequence alphabet does not support complementation");
@@ -237,6 +303,12 @@ struct alphabet_entry {
     static constexpr auto alphabet_name = p_name;
     static constexpr std::size_t name_size = p_name.size();
     static constexpr std::string_view alphabet_name_sv = p_name.view();
+    static constexpr std::size_t cardinality = seqan3::alphabet_size<p_alphabet>;
+    static constexpr std::size_t rank_bits = std::bit_width(cardinality - 1u);
+    static constexpr bool is_amino_acid = seqan3::aminoacid_alphabet<p_alphabet>;
+    static constexpr bool is_quality = bioseq::sequences::quality_alphabet<p_alphabet>;
+    static constexpr bool is_rank_packed = !bioseq::cigar_operation_alphabet<p_alphabet>;
+    static constexpr bool is_complementable = bioseq::sequences::sequence_complementable<p_alphabet>;
     static constexpr bool is_valid_alphabet_entry = true;
 };
 
@@ -381,6 +453,23 @@ struct supported_alphabets {
     using alphabets_tuple = std::tuple<typename p_entries::alphabet_type...>;
 
     static constexpr std::size_t alphabet_count = sizeof...(p_entries);
+
+    /** Return native packed rank width for a registry code, or no value for invalid codes. */
+    [[nodiscard]] static constexpr std::optional<std::size_t> rank_bits_for_code(
+        std::size_t code) noexcept {
+        constexpr std::array widths{p_entries::rank_bits...};
+        if (code >= widths.size()) return std::nullopt;
+        return widths[code];
+    }
+
+    /** Return the exact rank cardinality for checked alphabet-erased IO. */
+    [[nodiscard]] static constexpr std::optional<std::size_t> cardinality_for_code(
+        std::size_t code) noexcept {
+        constexpr std::array cardinalities{p_entries::cardinality...};
+        if (code >= cardinalities.size()) return std::nullopt;
+        return cardinalities[code];
+    }
+
 
     /** @brief Smallest unsigned integer type representing every pack index. */
     using alphabet_code_t = typename boost::uint_t<
@@ -604,6 +693,84 @@ struct supported_alphabets {
     }
 };
 
+/** Stable biological identities shared by storage, generated kernels and SQL. */
+using supported_biological_alphabets = supported_alphabets<
+    alphabet_entry<seq::dna4, "dna4">,
+    alphabet_entry<seq::dna5, "dna5">,
+    alphabet_entry<seq::aa10li, "aa10li">,
+    alphabet_entry<seq::aa10murphy, "aa10murphy">,
+    alphabet_entry<seq::aa20, "aa20">,
+    alphabet_entry<seq::aa27, "aa27">,
+    alphabet_entry<seq::dna15, "dna15">>;
+
+/** One physical registry shared by biological, CIGAR and quality storage. */
+using supported_storage_alphabets = typename decltype(
+    []<class... Entries>(std::tuple<Entries...>) {
+        return std::type_identity<supported_alphabets<Entries...,
+            alphabet_entry<bioseq::cigar_symbol, "cigar">,
+            alphabet_entry<seq::phred42, "phred42">,
+            alphabet_entry<seq::phred63, "phred63">,
+            alphabet_entry<seq::phred68solexa, "phred68-legacy">,
+            alphabet_entry<seq::phred94, "phred94">>>{};
+    }(supported_biological_alphabets::alphabet_entries_tuple{}))::type;
+
+/** Filter dispatch by capability while retaining physical registry codes. */
+template<bool QualityOnly>
+struct storage_alphabet_view {
+    template<class Alphabet>
+    static constexpr bool admits = QualityOnly
+        ? bioseq::sequences::quality_alphabet<Alphabet>
+        : !bioseq::cigar_operation_alphabet<Alphabet>;
+
+    template<class Handler>
+    static constexpr void dispatch_alphabet_by_code(std::uint8_t code, Handler&& handler) {
+        supported_storage_alphabets::dispatch_alphabet_by_code(code,
+            [&handler]<class Alphabet>() {
+                if constexpr (admits<Alphabet>) handler.template operator()<Alphabet>();
+                else throw std::invalid_argument("alphabet is not in the requested storage capability view");
+            });
+    }
+    template<class Alphabet>
+    static consteval auto index_of() {
+        static_assert(admits<Alphabet>);
+        return supported_storage_alphabets::template index_of<Alphabet>();
+    }
+};
+using supported_rank_packed_alphabets = storage_alphabet_view<false>;
+using supported_quality_alphabets = storage_alphabet_view<true>;
+
+[[nodiscard]] constexpr bool is_quality_alphabet_code(std::uint8_t code) noexcept {
+    return code == supported_storage_alphabets::index_of<seq::phred42>()
+        || code == supported_storage_alphabets::index_of<seq::phred63>()
+        || code == supported_storage_alphabets::index_of<seq::phred68solexa>()
+        || code == supported_storage_alphabets::index_of<seq::phred94>();
+}
+
+static_assert(supported_storage_alphabets::index_of<bioseq::cigar_symbol>()
+    == supported_biological_alphabets::alphabet_count);
+static_assert(bioseq::sequences::quality_alphabet_traits<seq::phred94>::score_max == 93);
+
+// Force every capability initializer, including false-valued CIGAR/quality
+// members, before the compiler-backed registry visitor reads their APValues.
+static_assert([]<class... Entries>(std::tuple<Entries...>) consteval {
+    unsigned capabilities = 0;
+    ((capabilities += unsigned(Entries::is_amino_acid) + unsigned(Entries::is_complementable)
+        + unsigned(Entries::is_quality) + unsigned(Entries::is_rank_packed)), ...);
+    return capabilities > 0;
+}(supported_storage_alphabets::alphabet_entries_tuple{}));
+
+static_assert([]<class... Entries>(std::tuple<Entries...>) consteval {
+    return ((Entries::cardinality > 1u && Entries::rank_bits == std::bit_width(Entries::cardinality - 1u)
+        && (!Entries::is_quality || Entries::is_rank_packed)) && ...);
+}(supported_storage_alphabets::alphabet_entries_tuple{}));
+
+// Instantiate all registry metadata so compiler-backed generation sees resolved values.
+static_assert([]<class... Entries>(std::tuple<Entries...>) consteval {
+    return ((Entries::cardinality > 1u
+        && Entries::rank_bits == std::bit_width(Entries::cardinality - 1u)
+        && (Entries::is_amino_acid != Entries::is_complementable)) && ...);
+}(supported_biological_alphabets::alphabet_entries_tuple{}));
+
 /** Recognizes a type that lists supported alphabets and their numeric codes. */
 template<class p_candidate_type>
 concept supported_alphabet_set = requires {
@@ -642,6 +809,21 @@ struct supported_storage_unit_byte_widths {
     template<std::size_t p_byte_width>
     static constexpr bool contains =
         ((p_byte_width == p_byte_widths) || ...);
+
+    /** Select the standard unsigned storage type for one admitted byte width. */
+    template<std::size_t Width>
+    requires contains<Width>
+    [[nodiscard]] static consteval auto storage_type_identity() {
+        if constexpr (Width == sizeof(std::uint64_t)) return std::type_identity<std::uint64_t>{};
+        else if constexpr (Width == sizeof(std::uint32_t)) return std::type_identity<std::uint32_t>{};
+        else if constexpr (Width == sizeof(std::uint16_t)) return std::type_identity<std::uint16_t>{};
+        else return std::type_identity<std::uint8_t>{};
+    }
+
+    /** Standard-width word type used by codecs and target-owned numeric kernels. */
+    template<std::size_t Width>
+    requires contains<Width>
+    using storage_unit = typename decltype(storage_type_identity<Width>())::type;
 
     /** @brief Tests whether a runtime byte width belongs to the set. */
     [[nodiscard]] static constexpr bool contains_runtime(

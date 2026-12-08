@@ -23,18 +23,24 @@ module;
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vector>
 extern "C" {
 #include "postgres.h"
 
 #include "access/relation.h"     // index_open / index_close
+#include "access/sysattr.h"      // Bitmap offsets for index-expression attributes.
 #include "access/table.h"        // table_open / table_close
 #include "access/xact.h"         // CommandCounterIncrement
 #include "catalog/namespace.h"
+#include "catalog/pg_class_d.h"
 #include "catalog/pg_type_d.h"   // TEXTOID, VARCHAROID, BPCHAROID
 #include "commands/sequence.h"   // ResetSequenceCaches
 #include "executor/executor.h"   // ExecConstraints, ExecInitExpr, ExecEvalExpr
 #include "executor/tuptable.h"   // TupleTableSlot, MakeTupleTableSlot, TTSOpsVirtual, Exec*Tuple
+#include "executor/spi.h"
+#include "utils/acl.h"
+#include "miscadmin.h"
 #include "nodes/makefuncs.h"     // makeNode (ResultRelInfo)
 #include "optimizer/optimizer.h" // expression_planner
 #include "utils/array.h"         // deconstruct_array, ARR_ELEMTYPE
@@ -42,6 +48,7 @@ extern "C" {
 #include "utils/lsyscache.h"     // getTypeInputInfo, get_typtype, getBaseType
 #include "utils/rel.h"           // RelationGetDescr
 #include "utils/resowner.h"      // CurrentResourceOwner, TopTransactionResourceOwner
+#include "utils/rls.h"           // Direct loads must not bypass row security.
 #include "utils/snapmgr.h" // Snapshot stack operations.
 #include "utils/typcache.h" // lookup_rowtype_tupdesc
 
@@ -50,6 +57,8 @@ extern "C" {
 }
 
 export module bioseq.postgres.storage.io:load_catalog;
+
+import bioseq.io.sinks;
 
 import bioseq.common.logging; // Load diagnostics.
 import bioseq.codegen.sql.annotation_model;
@@ -69,12 +78,16 @@ import bioseq.postgres.storage.manager; // Sequence locators, fragment writers a
 
 
 import bioseq.postgres.table.io; // Column table row writes and per-row memory contexts.
+import bioseq.postgres.column.table_access;
 import bioseq.postgres.storage.io.index_maintenance;
 import bioseq.io.options;                      // sequence_file_format, reader_options
 import bioseq.io.file_kind;                    // detect_sequence_file_kind, sequence_file_kind
 import bioseq.io.reader;                       // Stream sequence chunks and sample input headers.
 
 import bioseq.io.identifier_parser.formats;
+import bioseq.io.identifier_parser.preservation;
+import bioseq.io.simd;
+import bioseq.parallelism.memory_admission;
 import bioseq.io.identifier_parser; // Map input header fields to destination columns.
 import bioseq.postgres.storage.metadata;
 import bioseq.postgres.storage.physical;
@@ -85,6 +98,65 @@ import bioseq.parallelism.pool;
 import bioseq.postgres.scheduler.supervisor;
 import :typed_row_writer;
 import :stream_dispatch;
+
+/** Reject targets whose INSERT semantics the streamed row writer cannot honor.
+ * Keep the relation lock through the transaction, before any schema preparation
+ * or source writes. PostgreSQL COPY likewise rejects active row security.
+ * Return the locked physical identity for the direct-write cache notification. */
+[[nodiscard]] RelFileLocator validate_load_target(Oid relation_id) {
+    return bioseq::postgres::support::invoke_pg_as_cpp([relation_id] {
+        const auto relation = table_open(relation_id, RowExclusiveLock);
+        const auto acl = pg_class_aclcheck(relation_id, GetUserId(), ACL_INSERT);
+        if (acl != ACLCHECK_OK)
+            aclcheck_error(acl, OBJECT_TABLE, RelationGetRelationName(relation));
+        if (relation->rd_rel->relkind != RELKIND_RELATION
+            || !relation_uses_column_table_access_method(relation))
+            ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE),
+                errmsg("bioseq.load target must be a table using the bioseq access method")));
+        if (check_enable_rls(relation_id, InvalidOid, false) == RLS_ENABLED)
+            ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                errmsg("bioseq.load does not support targets with active row-level security"),
+                errhint("Use INSERT to apply the table's row-security policies.")));
+        const auto* triggers = relation->trigdesc;
+        if (triggers && (triggers->trig_insert_before_row || triggers->trig_insert_instead_row
+            || triggers->trig_insert_after_row || triggers->trig_insert_before_statement
+            || triggers->trig_insert_after_statement || triggers->trig_insert_new_table))
+            ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                errmsg("bioseq.load does not support target INSERT triggers"),
+                errhint("Use INSERT for supported BEFORE or statement triggers. AFTER ROW and constraint triggers are unsupported by the bioseq access method.")));
+        const auto locator = relation->rd_locator;
+        table_close(relation, NoLock);
+        return locator;
+    });
+}
+
+/** Determine whether an opened ordinary index reads a sequence-valued column.
+ * Scalar keys avoid flushing streamed fragments just to populate their index;
+ * expressions, predicates, INCLUDE columns and whole-row references are covered. */
+[[nodiscard]] bool load_indexes_read_sequences(const load_context& ctx) {
+    return bioseq::postgres::support::invoke_pg_as_cpp([&ctx] {
+        Bitmapset* attributes = nullptr;
+        for (int index = 0; index < ctx.result_rel_info->ri_NumIndices; ++index) {
+            const auto* info = ctx.result_rel_info->ri_IndexRelationInfo[index];
+            for (int column = 0; column < info->ii_NumIndexAttrs; ++column)
+                if (info->ii_IndexAttrNumbers[column] != 0)
+                    attributes = bms_add_member(attributes,
+                        info->ii_IndexAttrNumbers[column] - FirstLowInvalidHeapAttributeNumber);
+            pull_varattnos(reinterpret_cast<Node*>(info->ii_Expressions), 1, &attributes);
+            pull_varattnos(reinterpret_cast<Node*>(info->ii_Predicate), 1, &attributes);
+        }
+        const bool whole_row = bms_is_member(-FirstLowInvalidHeapAttributeNumber, attributes);
+        const auto sequence_type = load_seq_type_oid();
+        bool reads_sequences = false;
+        for (int column = 0; column < ctx.parent_td->natts && !reads_sequences; ++column) {
+            const auto* attribute = TupleDescAttr(ctx.parent_td, column);
+            reads_sequences = !attribute->attisdropped && getBaseType(attribute->atttypid) == sequence_type
+                && (whole_row || bms_is_member(attribute->attnum - FirstLowInvalidHeapAttributeNumber, attributes));
+        }
+        bms_free(attributes);
+        return reads_sequences;
+    });
+}
 
 // Build indexes after the streamed insert.
 
@@ -178,6 +250,174 @@ void finish_load_write_states(load_context& ctx) {
     bioseq::postgres::support::invoke_pg_as_cpp([] { CommandCounterIncrement(); });
 }
 
+/** Plain decoded options used only on the PostgreSQL caller thread. */
+struct load_request_options {
+    std::optional<std::string> phred_type;
+    std::optional<Oid> reference_table;
+};
+
+/** Decode generated nullable load options without relying on composite layout. */
+[[nodiscard]] load_request_options parse_load_options(HeapTupleHeader header) {
+    using codec = bioseq::postgres::storage::io::sql_row_codecs::load_options_codec;
+    auto* descriptor = bioseq::postgres::support::invoke_pg_as_cpp([header] {
+        return lookup_rowtype_tupdesc(HeapTupleHeaderGetTypeId(header), HeapTupleHeaderGetTypMod(header));
+    });
+    try {
+        HeapTupleData tuple{};
+        tuple.t_len = HeapTupleHeaderGetDatumLength(header);
+        tuple.t_data = header;
+        const auto options = codec::deform(&tuple, descriptor, CurrentMemoryContext);
+        std::optional<std::string> name;
+        if (options.phred_type) {
+            name = bioseq::postgres::support::invoke_pg_as_cpp([value = *options.phred_type] {
+                return text_to_cstring(value);
+            });
+        }
+        bioseq::postgres::support::invoke_pg_as_cpp([descriptor] { ReleaseTupleDesc(descriptor); });
+        return {std::move(name), options.reference_table};
+    } catch (...) {
+        bioseq::postgres::support::invoke_pg_as_cpp([descriptor] { ReleaseTupleDesc(descriptor); });
+        throw;
+    }
+}
+
+/** Create one nullable IO destination under the existing owner/lock/DDL contract.
+ * The type SQL is produced internally from registry names, never caller text. */
+void prepare_load_destination(Oid relid, const std::string& name, const std::string& type_sql) {
+    if (name.empty() || name.size() >= NAMEDATALEN || name.find('\0') != std::string::npos)
+        raise_load_error_as_cpp(ERRCODE_INVALID_PARAMETER_VALUE, "invalid IO destination name");
+    const bool missing = bioseq::postgres::support::invoke_pg_as_cpp([relid, &name] {
+        Relation relation = table_open(relid, RowExclusiveLock);
+        const bool result = get_attnum(relid, name.c_str()) == InvalidAttrNumber;
+        table_close(relation, result ? RowExclusiveLock : NoLock);
+        return result;
+    });
+    if (!missing) return;
+    // This owner must be above the PG error bridge, including event-trigger
+    // callbacks. It stabilizes the OID's name while preserving normal SPI DDL.
+    const bioseq::postgres::support::scoped_relation_identity identity(relid);
+    const bool still_missing = bioseq::postgres::support::invoke_pg_as_cpp([relid, &name] {
+        if (get_attnum(relid, name.c_str()) != InvalidAttrNumber) return false;
+        if (!object_ownercheck(RelationRelationId, relid, GetUserId()))
+            ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_PRIVILEGE),
+                errmsg("must be owner of table %s", get_rel_name(relid)),
+                errhint("Ask the table owner to predeclare IO destination column \"%s\".", name.c_str())));
+        return true;
+    });
+    if (!still_missing) return;
+    const auto* qualified = identity.qualified_name();
+    bioseq::postgres::support::scoped_spi_connection connection;
+    bioseq::postgres::support::invoke_pg_as_cpp([qualified, &name, &type_sql] {
+        const auto* quoted = quote_identifier(name.c_str());
+        const auto* command = psprintf("ALTER TABLE %s ADD COLUMN %s %s", qualified, quoted, type_sql.c_str());
+        if (SPI_execute(command, false, 0) != SPI_OK_UTILITY)
+            elog(ERROR, "IO destination DDL failed");
+        CommandCounterIncrement();
+    });
+    static_cast<void>(connection.finish());
+}
+
+/** Reuse the unique declared quality column unless the caller explicitly maps it. */
+[[nodiscard]] std::string resolve_quality_destination_name(Oid relid, std::optional<std::string> requested) {
+    if (requested) return *requested;
+    std::string name;
+    bioseq::postgres::support::invoke_pg_as_cpp([relid, &name] {
+        Relation relation = table_open(relid, RowExclusiveLock);
+        const auto descriptor = RelationGetDescr(relation);
+        for (int index = 0; index < descriptor->natts; ++index) {
+            const auto* attribute = TupleDescAttr(descriptor, index);
+            if (attribute->attisdropped || attribute->atttypid != load_seq_type_oid() || attribute->atttypmod < 0
+                || !is_quality_alphabet_code(compact_sequence_stdc_type_params::decode(attribute->atttypmod).alphabet_code)) continue;
+            if (!name.empty()) ereport(ERROR, (errcode(ERRCODE_AMBIGUOUS_COLUMN),
+                errmsg("multiple quality columns; specify column_mapping")));
+            name = NameStr(attribute->attname);
+        }
+        table_close(relation, NoLock);
+    });
+    return name.empty() ? "quality" : name;
+}
+
+/** Inspect the first canonical text envelope before automatic destination DDL.
+ * Prefix windows grow only after existing memory admission succeeds. */
+[[nodiscard]] std::optional<idp::text_record_shape> inspect_text_record_shape(const char* path,
+        bioseq::io::sequence_file_format format) {
+    const auto raw = bioseq::io::read_first_sequence_header(path, format, bioseq::io::default_reader_options);
+    if (!raw) raise_load_error_as_cpp(ERRCODE_DATA_EXCEPTION, raw.error());
+    if (!*raw) return std::nullopt;
+    const auto canonical = idp::parse_canonical_header((**raw).text(), idp::canonical_parse_mode::shape);
+    if (!canonical) raise_load_error_as_cpp(ERRCODE_DATA_EXCEPTION, canonical.error());
+    if (!*canonical) return std::nullopt;
+    // Scalar limits are validation bounds; the decoder owns actual scratch admission.
+    constexpr std::size_t scalar_capacity = 4096u;
+    idp::text_record_shape shape{**canonical};
+    const auto decoded = idp::decode_preservation_record((**canonical).payload, shape, true, scalar_capacity);
+    if (!decoded) raise_load_error_as_cpp(ERRCODE_DATA_EXCEPTION, decoded.error());
+    return shape;
+}
+
+/** Resolve a quality destination, creating its exact declared codec when absent. */
+void prepare_quality_destination(Oid relid, const std::string& name,
+        std::optional<std::string> requested, std::string_view default_alphabet = "phred42") {
+    if (requested && *requested == "phred") *requested = "phred42";
+    const auto code = requested ? pgseq_supported_alphabets::try_index_of_name(requested->c_str())
+                               : std::optional<pgseq_supported_alphabets::alphabet_code_t>{};
+    if (requested && (!code || !is_quality_alphabet_code(*code)
+            || pgseq_supported_alphabets::name_of_alphabet_code(*code) != *requested))
+        raise_load_error_as_cpp(ERRCODE_INVALID_PARAMETER_VALUE,
+            "phred_type must be phred, phred42, phred63, phred94 or phred68-legacy");
+    prepare_load_destination(relid, name, "bioseq.seq('" + requested.value_or(std::string{default_alphabet}) + "')");
+    bioseq::postgres::support::invoke_pg_as_cpp([relid, &name, &code] {
+        Relation relation = table_open(relid, RowExclusiveLock);
+        const auto attno = get_attnum(relid, name.c_str());
+        if (attno <= 0) ereport(ERROR, (errcode(ERRCODE_INVALID_TABLE_DEFINITION), errmsg("quality destination is missing")));
+        auto* attr = TupleDescAttr(RelationGetDescr(relation), attno - 1);
+        const auto type = compact_sequence_stdc_type_params::decode(attr->atttypmod < 0 ? 0 : attr->atttypmod);
+        if (attr->atttypid != load_seq_type_oid() || attr->atttypmod < 0
+            || !is_quality_alphabet_code(type.alphabet_code)
+            || !pgseq_supported_storage_unit_byte_widths::contains_runtime(type.storage_unit_byte_width)
+            || attr->attidentity || attr->attgenerated)
+            ereport(ERROR, (errcode(ERRCODE_INVALID_TABLE_DEFINITION),
+                errmsg("quality destination \"%s\" must be a writable bound quality sequence", name.c_str())));
+        if (code && type.alphabet_code != *code)
+            ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+                errmsg("phred_type disagrees with the declared quality destination")));
+        table_close(relation, NoLock);
+    });
+}
+
+/** Select one full alignment composite, or add its default nullable destination. */
+[[nodiscard]] std::string prepare_alignment_destination(Oid relid, std::optional<std::string> requested) {
+    std::string name = requested.value_or(std::string{});
+    bioseq::postgres::support::invoke_pg_as_cpp([relid, &name, &requested] {
+        Relation relation = table_open(relid, RowExclusiveLock);
+        const auto type_oid = bioseq_type_oid_missing_ok("alignment");
+        const auto descriptor = RelationGetDescr(relation);
+        for (int index = 0; index < descriptor->natts; ++index) {
+            const auto* attribute = TupleDescAttr(descriptor, index);
+            if (attribute->attisdropped || attribute->atttypid != type_oid) continue;
+            if (requested && name != NameStr(attribute->attname)) continue;
+            if (!requested && !name.empty())
+                ereport(ERROR, (errcode(ERRCODE_AMBIGUOUS_COLUMN), errmsg("multiple alignment destinations; specify column_mapping")));
+            name = NameStr(attribute->attname);
+        }
+        table_close(relation, NoLock);
+    });
+    if (name.empty()) name = "alignment";
+    prepare_load_destination(relid, name, "bioseq.alignment");
+    bioseq::postgres::support::invoke_pg_as_cpp([relid, &name] {
+        Relation relation = table_open(relid, RowExclusiveLock);
+        const auto attno = get_attnum(relid, name.c_str());
+        if (attno <= 0)
+            ereport(ERROR, (errcode(ERRCODE_UNDEFINED_COLUMN),
+                errmsg("alignment destination \"%s\" does not exist", name.c_str())));
+        const auto* attribute = TupleDescAttr(RelationGetDescr(relation), attno - 1);
+        if (attribute->atttypid != bioseq_type_oid_missing_ok("alignment") || attribute->attidentity || attribute->attgenerated)
+            ereport(ERROR, (errcode(ERRCODE_DATATYPE_MISMATCH), errmsg("alignment destination must be a writable bioseq.alignment column")));
+        table_close(relation, NoLock);
+    });
+    return name;
+}
+
 // Map header fields to typed columns.
 
 /** @brief Column number and type information needed to convert header values. */
@@ -189,66 +429,6 @@ struct column_attr {
     /// Type modifier passed to the input  function, such, as a text length limit.
     std::int32_t atttypmod;
 };
-
-/// Read header-to-column mappings from a bioseq.column_mapping array.
-/// @param arr Borrowed PostgreSQL array whose element type is checked.
-/// @return A vector of mappings whose strings live in the current PostgreSQL memory context.
-/// @throws PostgreSQL ERROR for an invalid element type, a NULL element or a NULL column name.
-[[nodiscard]] std::vector<idp::user_column_mapping> parse_column_mapping_array(ArrayType* arr) {
-    std::vector<idp::user_column_mapping> maps;
-    const Oid mapping_type_oid = ARR_ELEMTYPE(arr);
-    Datum* elems = nullptr;
-    bool* nulls = nullptr;
-    int nelems = 0;
-    bioseq::postgres::support::invoke_pg_as_cpp([arr, mapping_type_oid, &elems, &nulls, &nelems] {
-        deconstruct_array(arr, mapping_type_oid, -1, false, 'd', &elems, &nulls, &nelems);
-    });
-    TupleDesc cmdesc = bioseq::postgres::support::invoke_pg_as_cpp(
-        [mapping_type_oid] { return lookup_rowtype_tupdesc(mapping_type_oid, -1); });
-    const MemoryContext mapping_result_context = CurrentMemoryContext;
-    std::exception_ptr failure;
-    try {
-        column_mapping_codec::validate_descriptor(cmdesc);
-        for (int i = 0; i < nelems; ++i) {
-            if (nulls[i]) {
-                raise_load_error_as_cpp(ERRCODE_NULL_VALUE_NOT_ALLOWED,
-                                        fmt::format("columns[] element {} is NULL", i + 1));
-            }
-            HeapTupleHeader th = bioseq::postgres::support::pg_datum::to_heap_tuple_header(
-                bioseq::postgres::support::pg_datum::from_raw(elems[i]));
-            HeapTupleData tmp{};
-            tmp.t_len = HeapTupleHeaderGetDatumLength(th);
-            tmp.t_data = th;
-            const column_mapping_row mapping =
-                column_mapping_codec::deform(&tmp, cmdesc, mapping_result_context);
-            if (!mapping.column_name.has_value() || *mapping.column_name == nullptr) {
-                raise_load_error_as_cpp(ERRCODE_NULL_VALUE_NOT_ALLOWED,
-                                        fmt::format("columns[{}].column_name is NULL", i + 1));
-            }
-            const char* col = bioseq::postgres::support::invoke_pg_as_cpp(
-                [value = *mapping.column_name] { return text_to_cstring(value); });
-            const char* ds =
-                !mapping.data_source.has_value() || *mapping.data_source == nullptr
-                    ? ""
-                    : bioseq::postgres::support::invoke_pg_as_cpp(
-                          [value = *mapping.data_source] { return text_to_cstring(value); });
-            maps.push_back(idp::user_column_mapping{std::string_view{col}, std::string_view{ds}});
-        }
-    } catch (...) {
-        failure = std::current_exception();
-    }
-    try {
-        bioseq::postgres::support::invoke_pg_as_cpp([cmdesc] { ReleaseTupleDesc(cmdesc); });
-    } catch (...) {
-        if (failure == nullptr) {
-            failure = std::current_exception();
-        }
-    }
-    if (failure != nullptr) {
-        std::rethrow_exception(failure);
-    }
-    return maps;
-}
 
 /// Prepare header parsing and conversion into the target columns.
 /// Cache type input functions and defaults before reading records, eeping any
@@ -276,12 +456,29 @@ void setup_typed_column_mapping(load_context& ctx,
         if (OidIsValid(pk_oid)) {
             Relation pk_idx = bioseq::postgres::support::invoke_pg_as_cpp(
                 [pk_oid] { return index_open(pk_oid, AccessShareLock); });
-            if (pk_idx->rd_index != nullptr && pk_idx->rd_index->indnatts == 1) {
+            if (pk_idx->rd_index != nullptr && pk_idx->rd_index->indnkeyatts == 1) {
                 pk_attno = static_cast<std::int16_t>(pk_idx->rd_index->indkey.values[0]);
             }
             bioseq::postgres::support::invoke_pg_as_cpp(
                 [pk_idx] { index_close(pk_idx, AccessShareLock); });
         }
+    }
+
+    // Resolve both column and type defaults once, before telling the mapper
+    // which destinations have defaults. Planning remains after mapping validation.
+    std::vector<Expr*> default_expressions(static_cast<std::size_t>(td->natts), nullptr);
+    ctx.domain_columns.clear();
+    for (int index = 0; index < td->natts; ++index) {
+        const auto* attribute = TupleDescAttr(td, index);
+        if (attribute->attisdropped || attribute->attidentity || attribute->attgenerated
+            || attribute->attnum == seq_attno || attribute->attnum == ctx.cols.quality_attno) continue;
+        const auto descriptor = bioseq::postgres::support::invoke_pg_as_cpp([&ctx, attribute] {
+            return std::pair{build_column_default(ctx.parent_rel, attribute->attnum),
+                get_typtype(attribute->atttypid) == TYPTYPE_DOMAIN};
+        });
+        default_expressions[index] = reinterpret_cast<Expr*>(descriptor.first);
+        if (descriptor.second) ctx.domain_columns.push_back(
+            {attribute->attnum, attribute->atttypid, descriptor.first != nullptr});
     }
 
     // Give the header mapper plain column descriptions. Identity and generated
@@ -294,7 +491,7 @@ void setup_typed_column_mapping(load_context& ctx,
             continue;
         }
         const std::int16_t attno = static_cast<std::int16_t>(i + 1);
-        if (attno == seq_attno) {
+        if (attno == seq_attno || attno == ctx.cols.quality_attno || attno == ctx.cols.alignment_attno) {
             continue;
         }
         if (attr->attidentity != '\0' || attr->attgenerated != '\0') {
@@ -304,33 +501,36 @@ void setup_typed_column_mapping(load_context& ctx,
                             "bioseq.load cannot populate identity/generated columns",
                             NameStr(attr->attname)));
         }
-        const bool is_text = (attr->atttypid == TEXTOID || attr->atttypid == VARCHAROID ||
-                              attr->atttypid == BPCHAROID);
+        if (attr->atttypid == load_seq_type_oid() && attr->atttypmod >= 0
+            && is_quality_alphabet_code(compact_sequence_stdc_type_params::decode(attr->atttypmod).alphabet_code)) {
+            if (attr->attnotnull && !attr->atthasdef)
+                raise_load_error_as_cpp(ERRCODE_INVALID_TABLE_DEFINITION, "unmapped FASTA quality column requires NULL or a default");
+            continue;
+        }
+        const bool is_text = load_type_accepts_header(attr->atttypid);
         columns.push_back(idp::column_descriptor{
             .name = std::string_view{NameStr(attr->attname)},
             .is_text = is_text,
             .is_primary_key = (pk_attno != 0 && attno == pk_attno),
             .not_null = attr->attnotnull,
-            .has_default = (attr->atthasdef != false),
+            .has_default = default_expressions[i] != nullptr,
             .is_identity_or_generated = false,
         });
         col_attrs.push_back(column_attr{attno, attr->atttypid, attr->atttypmod});
     }
 
-    // Preserve the whole header when AUTO has one text destination and no
-    // explicit mapping.
-    if (requested_fmt == idp::header_format::automatic && user_maps.empty() &&
-        columns.size() == 1 && columns[0].is_text) {
-        ctx.parser_active = false;
-        ctx.effective_fmt = idp::header_format::plain;
-        ctx.cols.header_attno = col_attrs[0].attno;
-        return;
-    }
+    // Canonical headers must pass through routing even with a sole text
+    // destination. Ordinary headers retain the existing whole-header behavior.
+    const bool preserve_whole_header =
+        requested_fmt == idp::header_format::automatic && user_maps.empty() &&
+        columns.size() == 1 && columns[0].is_text;
     ctx.parser_active = true;
 
     // Sample headers to choose the format for  automatic parsing.
-    idp::header_format effective_fmt = requested_fmt;
-    if (requested_fmt == idp::header_format::automatic) {
+    idp::header_format effective_fmt = preserve_whole_header
+        ? idp::header_format::plain : requested_fmt;
+    if (requested_fmt == idp::header_format::automatic && !preserve_whole_header
+        && kind.format != bioseq::io::sequence_file_format::sam && kind.format != bioseq::io::sequence_file_format::bam) {
         const auto samples = bioseq::io::sample_sequence_headers(
             path, kind.format, bioseq::io::default_reader_options);
         std::vector<std::string_view> views;
@@ -390,8 +590,10 @@ void setup_typed_column_mapping(load_context& ctx,
             typtype = get_typtype(getBaseType(ca.atttypid));
         });
         dest_kind kind;
-        if (columns[ci].is_text)
-            kind = ca.atttypmod < 0 ? dest_kind::text : dest_kind::text_with_typmod;
+        if (ca.atttypid == TEXTOID)
+            kind = dest_kind::text;
+        else if (columns[ci].is_text)
+            kind = dest_kind::text_input;
         else if (typtype == TYPTYPE_RANGE)
             kind = dest_kind::range;
         else if (typtype == TYPTYPE_MULTIRANGE)
@@ -410,27 +612,22 @@ void setup_typed_column_mapping(load_context& ctx,
 
     // Prepare default expressions once, then evaluate them separately for each row.
     ctx.defaults.clear();
-    for (std::size_t i = 0; i < columns.size(); ++i) {
-        if (!columns[i].has_default) {
-            continue;
-        }
-        Node* const raw = bioseq::postgres::support::invoke_pg_as_cpp([&ctx, &col_attrs, i] {
-            return build_column_default(ctx.parent_rel, col_attrs[i].attno);
+    for (int index = 0; index < td->natts; ++index) {
+        const auto* attr = TupleDescAttr(td, index);
+        auto* expression = default_expressions[index];
+        if (!expression) continue;
+        auto* planned = bioseq::postgres::support::invoke_pg_as_cpp([expression] {
+            return expression_planner(expression);
         });
-        if (raw == nullptr) {
-            continue;
-        }
-        Expr* const planned = bioseq::postgres::support::invoke_pg_as_cpp(
-            [raw] { return expression_planner(reinterpret_cast<Expr*>(raw)); });
-        ExprState* const state = bioseq::postgres::support::invoke_pg_as_cpp(
-            [planned] { return ExecInitExpr(planned, nullptr); });
-        ctx.defaults.push_back(default_col{col_attrs[i].attno, state});
+        auto* state = bioseq::postgres::support::invoke_pg_as_cpp([planned] { return ExecInitExpr(planned, nullptr); });
+        ctx.defaults.push_back(default_col{attr->attnum, state});
     }
 
-    // Create an executor only for defaults and table constraints. Loads that only
-    // parse and convert header fields can skip this setup and its trigger frame.
+    // Reuse the relation executor for defaults, constraints and ordinary indexes.
+    // It owns an AFTER-trigger query frame, including deferred index rechecks.
     const bool needs_private_executor =
-        !ctx.defaults.empty() || ctx.parent_rel->rd_att->constr != nullptr;
+        !ctx.defaults.empty() || !ctx.domain_columns.empty() || ctx.parent_rel->rd_att->constr != nullptr
+        || ctx.parent_rel->rd_rel->relhasindex || ctx.parent_rel->trigdesc != nullptr;
     if (!needs_private_executor) {
         return;
     }
@@ -443,6 +640,7 @@ void setup_typed_column_mapping(load_context& ctx,
         bioseq::postgres::support::invoke_pg_as_cpp([] { return makeNode(ResultRelInfo); });
     bioseq::postgres::support::invoke_pg_as_cpp(
         [&ctx] { InitResultRelInfo(ctx.result_rel_info, ctx.parent_rel, 1, nullptr, 0); });
-    // This executor checks NOT NULL and CHECK constraints around direct row writes.
-    // Bioseq index maintenance runs after, the load. PostgreSQL indexes are not opened here.
+    bioseq::postgres::support::invoke_pg_as_cpp(
+        [&ctx] { ExecOpenIndices(ctx.result_rel_info, false); });
+    ctx.indexes_read_sequences = load_indexes_read_sequences(ctx);
 }

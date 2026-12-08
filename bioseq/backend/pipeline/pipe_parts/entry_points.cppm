@@ -10,6 +10,7 @@ export module bioseq.pipeline.pipe:entry_points;
 
 import std;
 import :stage_graph;
+import :owned_entries;
 import :minimizer_execution;
 import :execution;
 import :shape_dispatch;
@@ -21,6 +22,7 @@ import bioseq.common.memory_budget;
 import bioseq.highway.dispatch_contract;
 import bioseq.sequences;
 import bioseq.sequences.kmers;
+import bioseq.sequences.kmers.minimizer_physical_registry;
 import bioseq.sequences.kmers.highway_minimizer_contract;
 import bioseq.sequences.kmers.two_stack_minimizers;
 import bioseq.sequences.cigar;
@@ -85,13 +87,14 @@ export {
     fixed_vulkan_target_host_adoption_route_selected(bool is_gpu_target_index_build,
                                                      const minimap2_parameters& params,
                                                      std::uint32_t alphabet_size,
+                                                     std::uint32_t alphabet_code,
                                                      std::uint64_t target_bp) noexcept {
         return !is_gpu_target_index_build && params.vulkan_enabled &&
                params.vulkan_seed_hits_enabled && !params.vulkan_fused_frontend_enabled &&
                !params.vulkan_gpu_index_build_enabled &&
                params.minimizer_algorithm == minimizer_algorithm::vulkan_minimap_integer &&
                bioseq::indexing::gpu_source_direct_tuple_supported<p_minimizer>(
-                   alphabet_size, params.kmer_size, params.window_size) &&
+                   alphabet_size, alphabet_code, params.kmer_size, params.window_size) &&
                target_bp >= k_vulkan_fixed_host_adoption_target_minimum_bp;
     }
 
@@ -501,135 +504,6 @@ export {
 
     } // namespace pipe_entry_detail
 
-    // Compile scheduler entries once per alphabet in this module's
-    // implementation files. Sequence  word width is already hidden by the lazy
-    // view, so generated scheduler callers can share these compiled functions.
-    [[nodiscard, gnu::noinline]] match_result_collection minimap_port_fragment_index_batch_owned(
-        bioseq::storage::lazy_sequence_view<::seq::dna4> query_seq,
-        bioseq::storage::lazy_sequence_view<::seq::dna4> target_seq,
-        ::bioseq::simd::pipe::minimizer_batch_view<::bioseq::minimizers::minimap_sketch_data>
-            query_minimizers,
-        const ::bioseq::indexing::minimizer_hashmap_fragment_index& prebuilt_target_index,
-        pipe::statement_execution_plan_owner execution_plan,
-        bioseq::indexing::gpu_minimizer_index_cache* gpu_index_cache = nullptr,
-        bioseq::indexing::gpu_index_cache_identity gpu_index_identity = {},
-        bool allow_gpu_target_index_build = false);
-
-    [[nodiscard, gnu::noinline]] match_result_collection minimap_port_fragment_index_vector_owned(
-        bioseq::storage::lazy_sequence_view<::seq::dna4> query_seq,
-        bioseq::storage::lazy_sequence_view<::seq::dna4> target_seq,
-        std::shared_ptr<const std::vector<::bioseq::minimizers::minimap_sketch_data>> query_minimizers,
-        const ::bioseq::indexing::minimizer_hashmap_fragment_index& prebuilt_target_index,
-        pipe::statement_execution_plan_owner execution_plan,
-        bioseq::indexing::gpu_minimizer_index_cache* gpu_index_cache = nullptr,
-        bioseq::indexing::gpu_index_cache_identity gpu_index_identity = {},
-        bool allow_gpu_target_index_build = false);
-
-    [[nodiscard, gnu::noinline]] match_result_collection
-    minimap_port_fragment_index_physical_owned(
-        bioseq::storage::lazy_sequence_view<::seq::dna4> query_seq,
-        bioseq::storage::lazy_sequence_view<::seq::dna4> target_seq,
-        const ::bioseq::minimizers::minimizer_physical_batch_owner& query_minimizers,
-        const ::bioseq::indexing::minimizer_hashmap_fragment_index& prebuilt_target_index,
-        pipe::statement_execution_plan_owner execution_plan,
-        bioseq::indexing::gpu_minimizer_index_cache* gpu_index_cache = nullptr,
-        bioseq::indexing::gpu_index_cache_identity gpu_index_identity = {},
-        bool allow_gpu_target_index_build = false);
-
-    [[nodiscard, gnu::noinline]] match_result_collection minimap_port_hash_major_owned(
-        bioseq::storage::lazy_sequence_view<::seq::dna4> query_seq,
-        bioseq::storage::lazy_sequence_view<::seq::dna4> target_seq,
-        const ::bioseq::minimizers::minimizer_physical_batch_owner& query_minimizers,
-        const ::bioseq::indexing::hash_major_minimizer_selective_reader& prebuilt_target_index,
-        pipe::statement_execution_plan_owner execution_plan,
-        bioseq::indexing::gpu_minimizer_index_cache* gpu_index_cache = nullptr,
-        bioseq::indexing::gpu_index_cache_identity gpu_index_identity = {},
-        bool allow_gpu_target_index_build = false);
-
-    [[nodiscard, gnu::noinline]] match_result_collection minimap_port_grouped_soa_owned(
-        bioseq::storage::lazy_sequence_view<::seq::dna4> query_seq,
-        bioseq::storage::lazy_sequence_view<::seq::dna4> target_seq,
-        const ::bioseq::minimizers::minimizer_physical_batch_owner& query_minimizers,
-        const ::bioseq::indexing::prepared_grouped_soa_query_reader& prebuilt_target_index,
-        pipe::statement_execution_plan_owner execution_plan,
-        bioseq::indexing::gpu_minimizer_index_cache* gpu_index_cache = nullptr,
-        bioseq::indexing::gpu_index_cache_identity gpu_index_identity = {},
-        bool allow_gpu_target_index_build = false);
-
-    [[nodiscard, gnu::noinline]] match_result_collection minimap_port_fragment_query_owned(
-        bioseq::storage::lazy_sequence_view<::seq::dna4> query_seq,
-        bioseq::storage::lazy_sequence_view<::seq::dna4> target_seq,
-        const ::bioseq::minimizers::minimizer_physical_batch_owner& query_minimizers,
-        const ::bioseq::indexing::prepared_fragment_anchor_batch::query_handle&
-            prebuilt_target_index,
-        pipe::statement_execution_plan_owner execution_plan,
-        bioseq::indexing::gpu_minimizer_index_cache* gpu_index_cache = nullptr,
-        bioseq::indexing::gpu_index_cache_identity gpu_index_identity = {},
-        bool allow_gpu_target_index_build = false);
-
-    [[nodiscard, gnu::noinline]] match_result_collection minimap_port_fragment_index_batch_owned(
-        bioseq::storage::lazy_sequence_view<::seq::dna5> query_seq,
-        bioseq::storage::lazy_sequence_view<::seq::dna5> target_seq,
-        ::bioseq::simd::pipe::minimizer_batch_view<::bioseq::minimizers::minimap_sketch_data>
-            query_minimizers,
-        const ::bioseq::indexing::minimizer_hashmap_fragment_index& prebuilt_target_index,
-        pipe::statement_execution_plan_owner execution_plan,
-        bioseq::indexing::gpu_minimizer_index_cache* gpu_index_cache = nullptr,
-        bioseq::indexing::gpu_index_cache_identity gpu_index_identity = {},
-        bool allow_gpu_target_index_build = false);
-
-    [[nodiscard, gnu::noinline]] match_result_collection minimap_port_fragment_index_vector_owned(
-        bioseq::storage::lazy_sequence_view<::seq::dna5> query_seq,
-        bioseq::storage::lazy_sequence_view<::seq::dna5> target_seq,
-        std::shared_ptr<const std::vector<::bioseq::minimizers::minimap_sketch_data>> query_minimizers,
-        const ::bioseq::indexing::minimizer_hashmap_fragment_index& prebuilt_target_index,
-        pipe::statement_execution_plan_owner execution_plan,
-        bioseq::indexing::gpu_minimizer_index_cache* gpu_index_cache = nullptr,
-        bioseq::indexing::gpu_index_cache_identity gpu_index_identity = {},
-        bool allow_gpu_target_index_build = false);
-
-    [[nodiscard, gnu::noinline]] match_result_collection
-    minimap_port_fragment_index_physical_owned(
-        bioseq::storage::lazy_sequence_view<::seq::dna5> query_seq,
-        bioseq::storage::lazy_sequence_view<::seq::dna5> target_seq,
-        const ::bioseq::minimizers::minimizer_physical_batch_owner& query_minimizers,
-        const ::bioseq::indexing::minimizer_hashmap_fragment_index& prebuilt_target_index,
-        pipe::statement_execution_plan_owner execution_plan,
-        bioseq::indexing::gpu_minimizer_index_cache* gpu_index_cache = nullptr,
-        bioseq::indexing::gpu_index_cache_identity gpu_index_identity = {},
-        bool allow_gpu_target_index_build = false);
-
-    [[nodiscard, gnu::noinline]] match_result_collection minimap_port_hash_major_owned(
-        bioseq::storage::lazy_sequence_view<::seq::dna5> query_seq,
-        bioseq::storage::lazy_sequence_view<::seq::dna5> target_seq,
-        const ::bioseq::minimizers::minimizer_physical_batch_owner& query_minimizers,
-        const ::bioseq::indexing::hash_major_minimizer_selective_reader& prebuilt_target_index,
-        pipe::statement_execution_plan_owner execution_plan,
-        bioseq::indexing::gpu_minimizer_index_cache* gpu_index_cache = nullptr,
-        bioseq::indexing::gpu_index_cache_identity gpu_index_identity = {},
-        bool allow_gpu_target_index_build = false);
-
-    [[nodiscard, gnu::noinline]] match_result_collection minimap_port_grouped_soa_owned(
-        bioseq::storage::lazy_sequence_view<::seq::dna5> query_seq,
-        bioseq::storage::lazy_sequence_view<::seq::dna5> target_seq,
-        const ::bioseq::minimizers::minimizer_physical_batch_owner& query_minimizers,
-        const ::bioseq::indexing::prepared_grouped_soa_query_reader& prebuilt_target_index,
-        pipe::statement_execution_plan_owner execution_plan,
-        bioseq::indexing::gpu_minimizer_index_cache* gpu_index_cache = nullptr,
-        bioseq::indexing::gpu_index_cache_identity gpu_index_identity = {},
-        bool allow_gpu_target_index_build = false);
-
-    [[nodiscard, gnu::noinline]] match_result_collection minimap_port_fragment_query_owned(
-        bioseq::storage::lazy_sequence_view<::seq::dna5> query_seq,
-        bioseq::storage::lazy_sequence_view<::seq::dna5> target_seq,
-        const ::bioseq::minimizers::minimizer_physical_batch_owner& query_minimizers,
-        const ::bioseq::indexing::prepared_fragment_anchor_batch::query_handle&
-            prebuilt_target_index,
-        pipe::statement_execution_plan_owner execution_plan,
-        bioseq::indexing::gpu_minimizer_index_cache* gpu_index_cache = nullptr,
-        bioseq::indexing::gpu_index_cache_identity gpu_index_identity = {},
-        bool allow_gpu_target_index_build = false);
-
     /**
      * @brief Prepare a target index from supplied minimizers and run alignment.
      *
@@ -662,6 +536,8 @@ export {
         if (!is_gpu_target_index_build) {
             target_index.build_consuming(std::move(target_minimizers), target_len);
         } else {
+            // The empty host index still supplies the GPU cache key's target extent.
+            target_index.target_len = target_len;
             std::vector<p_minimizer>{}.swap(target_minimizers);
         }
         static const auto* _with_index_desc =
@@ -681,8 +557,7 @@ export {
             nullptr,
             {},
             is_gpu_target_index_build,
-            ::bioseq::simd::pipe::transient_target_index_release_authorization{.index =
-                                                                                   &target_index});
+            pipe::transient_target_index_release_authorization{.index = &target_index});
     }
 
     } // namespace pipe_entry_detail
@@ -783,6 +658,7 @@ export {
                     ledger.minimizer_count,
                     ledger.distinct_count,
                     static_cast<std::uint32_t>(seqan3::alphabet_size<target_alphabet_type>),
+                    supported_biological_alphabets::template index_of<target_alphabet_type>(),
                     static_cast<std::uint32_t>(params.kmer_size),
                     static_cast<std::uint32_t>(params.window_size));
             ledger.is_identity_accepted =
@@ -895,6 +771,9 @@ export {
             static const auto* _with_index_desc =
                 bioseq::instrumentation::register_static_region("minimap2_port_with_index");
             auto _with_index_scope = bioseq::instrumentation::region(_with_index_desc);
+            ::bioseq::simd::pipe::transient_target_index_release_authorization release_authority{};
+            release_authority.operation_owned_gpu_cache = operation_gpu_cache ? &*operation_gpu_cache : nullptr;
+            release_authority.direct_ledger = &ledger;
             auto result = p_pipeline_dispatch::template call<
                 ::bioseq::simd::pipe::pipeline_entry_point::with_prebuilt_minimizers,
                 p_alphabet,
@@ -909,10 +788,7 @@ export {
                 operation_gpu_cache ? &*operation_gpu_cache : nullptr,
                 cache_identity,
                 /*allow_gpu_target_index_build=*/false,
-                ::bioseq::simd::pipe::transient_target_index_release_authorization{
-                    .operation_owned_gpu_cache =
-                        operation_gpu_cache ? &*operation_gpu_cache : nullptr,
-                    .direct_ledger = &ledger});
+                std::move(release_authority));
             if (ledger.terminal_receipts != 1u || !ledger.terminal_success) {
                 throw bioseq::gpu::vulkan::vulkan_runtime_error{
                     "source-direct operation terminal receipt rejected"};
@@ -1089,6 +965,7 @@ export {
         bounded_nthash_execution_stats bounded_nthash{};
         bool bounded_nthash_available = false;
         partial_vulkan_execution_stats partial_vulkan{};
+        bool empty_vulkan_collection = false; ///< Verified successful empty input; no GPU work.
 #if defined(BIOSEQ_BENCHMARK_E2E_INTERVALS)
         minimizer_algorithm observed_algorithm = minimizer_algorithm::scalar;
         bool observed_algorithm_available = false;
@@ -1096,7 +973,7 @@ export {
 
 #if defined(BIOSEQ_BENCHMARK_E2E_INTERVALS)
         [[nodiscard]] bool payload_empty() const noexcept {
-            return !scalar_available && scalar == scalar_minimizer_execution_stats{} &&
+            return !empty_vulkan_collection && !scalar_available && scalar == scalar_minimizer_execution_stats{} &&
                    !exact_simd_available && exact_simd == two_stack_execution_stats{} &&
                    !bounded_nthash_available &&
                    bounded_nthash == bounded_nthash_execution_stats{} &&
@@ -1108,7 +985,7 @@ export {
         }
 #else
         [[nodiscard]] bool empty() const noexcept {
-            return !scalar_available && scalar == scalar_minimizer_execution_stats{} &&
+            return !empty_vulkan_collection && !scalar_available && scalar == scalar_minimizer_execution_stats{} &&
                    !exact_simd_available && exact_simd == two_stack_execution_stats{} &&
                    !bounded_nthash_available &&
                    bounded_nthash == bounded_nthash_execution_stats{} &&
@@ -1230,6 +1107,8 @@ export {
         minimizer_sketch_execution_stats stats{};
         stats.partial_vulkan.sketch_dispatches =
             adopted.adoption.dispatch_token.completed_roundtrips;
+        stats.empty_vulkan_collection = adopted.adoption.dispatch_token.route
+            == bioseq::gpu::vulkan::vulkan_sketch_dispatch_route::empty_collection;
 #if defined(BIOSEQ_BENCHMARK_E2E_INTERVALS)
         stats.observed_algorithm = minimizer_algorithm::vulkan_minimap_integer;
         stats.observed_algorithm_available = true;
@@ -1249,6 +1128,14 @@ export {
             return false;
         }
 #endif
+        if (stats.empty_vulkan_collection) {
+            return selected == ::bioseq::simd::minimizer_algorithm::vulkan_minimap_integer
+                && !stats.scalar_available && stats.scalar == scalar_minimizer_execution_stats{}
+                && !stats.exact_simd_available && stats.exact_simd == two_stack_execution_stats{}
+                && !stats.bounded_nthash_available
+                && stats.bounded_nthash == bounded_nthash_execution_stats{}
+                && stats.partial_vulkan == partial_vulkan_execution_stats{};
+        }
         if (selected == ::bioseq::simd::minimizer_algorithm::scalar) {
             return stats.scalar_available && stats.scalar.is_coherent() &&
                    !stats.exact_simd_available && stats.exact_simd == two_stack_execution_stats{} &&
@@ -1332,19 +1219,6 @@ export {
     }
 
     } // namespace pipe_entry_detail
-
-    // Scheduler calls share these compiled entries after sequence width is
-    // hidden by the lazy view. Each alphabet's dispatch code is instantiated
-    // in this module's implementation files.
-    [[nodiscard, gnu::noinline]] match_result_collection
-    minimap_port_raw_owned(bioseq::storage::lazy_sequence_view<::seq::dna4> query_seq,
-                           bioseq::storage::lazy_sequence_view<::seq::dna4> target_seq,
-                           pipe::statement_execution_plan_owner execution_plan);
-
-    [[nodiscard, gnu::noinline]] match_result_collection
-    minimap_port_raw_owned(bioseq::storage::lazy_sequence_view<::seq::dna5> query_seq,
-                           bioseq::storage::lazy_sequence_view<::seq::dna5> target_seq,
-                           pipe::statement_execution_plan_owner execution_plan);
 
     } // namespace bioseq::simd
 

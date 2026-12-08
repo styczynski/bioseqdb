@@ -13,6 +13,162 @@ import bioseq.tests.integration.join_test_support;
 using namespace bioseq_int_tests;
 using namespace bioseq_int_tests::join_test_support;
 
+TEST_CASE("Vector aggregates hydrate residual sequence predicates",
+          "[component:bioseq][layer:integration][feature:sequence][feature:pipeline][resource:postgres]") {
+    constexpr std::string_view table = "vector_aggregate_sequence_quals";
+    auto ctx = fresh_context({table});
+    exec_sql(ctx,
+        "SET bioseq.index.insert_maintenance.enabled=off; "
+        "SET max_parallel_workers_per_gather=0; "
+        "CREATE TABLE vector_aggregate_sequence_quals (id integer, "
+        "seq bioseq.seq('dna4',64), protein bioseq.seq('aa20',64), "
+        "qual bioseq.seq('phred63',64)) USING bioseq; "
+        "INSERT INTO vector_aggregate_sequence_quals VALUES "
+        "(1,'ACGT','ARNDCQ','!!!!'), "
+        "(2,'A','ARNDCQ','!'), "
+        "(3,'ACGT','AR','!!!!'), "
+        "(4,NULL,'ARNDCQ',NULL), "
+        "(5,'','ARNDCQ',''), "
+        "(-1,'ACGT','ARNDCQ','!!!!');");
+
+    constexpr std::array queries{
+        std::pair<std::string_view, std::int64_t>{
+            "SELECT count(*) FROM vector_aggregate_sequence_quals "
+            "WHERE id>0 AND bioseq.len(seq)>=4 AND bioseq.len(protein)=6 "
+            "AND bioseq.len(qual)=4;", 1},
+        std::pair<std::string_view, std::int64_t>{
+            "SELECT count(*) FROM vector_aggregate_sequence_quals "
+            "WHERE bioseq.len(seq)>0;", 4},
+        std::pair<std::string_view, std::int64_t>{
+            "SELECT count(*) FROM vector_aggregate_sequence_quals "
+            "WHERE id>100 AND bioseq.len(seq)>0;", 0},
+        std::pair<std::string_view, std::int64_t>{
+            "SELECT sum(id) FROM vector_aggregate_sequence_quals "
+            "WHERE bioseq.len(seq)>0;", 5},
+    };
+    constexpr std::array settings{"off", "on"};
+    for (const char* vectorization : settings) {
+        for (const char* column_cache : settings) {
+            exec_sqlf(ctx,
+                "SET bioseq.vectorization.enabled={}; SET bioseq.column_cache.enabled={};",
+                vectorization, column_cache);
+            for (const auto& [sql, expected] : queries) {
+                CAPTURE(vectorization, column_cache, sql);
+                const auto plan = explain_text<false>(ctx, sql);
+                REQUIRE(plan_contains(plan, "Custom Scan (BioseqScan)"));
+                REQUIRE(plan_contains(plan, "Custom Scan (VectorAggNode)")
+                    == (std::string_view{vectorization} == "on"));
+                REQUIRE(query_scalar_int(ctx, sql) == expected);
+            }
+        }
+    }
+}
+
+TEST_CASE("Overlapping pruned cursors retain independent cached chunks through rollback",
+          "[component:bioseq][layer:integration][feature:storage][resource:postgres]") {
+    constexpr std::string_view table = "column_cache_cursor_rows";
+    auto ctx = fresh_context({table});
+    exec_sql(ctx,
+        "SET bioseq.index.insert_maintenance.enabled=off; "
+        "SET bioseq.index.sequence_read.enabled=off; "
+        "SET max_parallel_workers_per_gather=0; "
+        "SET bioseq.column_cache.capacity_mb=20; "
+        "SET bioseq.storage.stripe.row_limit=3000; "
+        "SET bioseq.storage.chunk_group.row_limit=1000; "
+        "SET enable_indexscan=off; SET enable_indexonlyscan=off; SET enable_bitmapscan=off; "
+        "CREATE TABLE column_cache_cursor_rows "
+        " (id integer PRIMARY KEY,label text,seq bioseq.seq('dna4',64)) USING bioseq; "
+        "INSERT INTO column_cache_cursor_rows "
+        " SELECT id,'row-'||lpad(id::text,4,'0')||':'||repeat('x',256+id%7), "
+        " repeat('ACGT',16+id%5)::bioseq.seq('dna4',64) "
+        " FROM generate_series(1,3000) id;");
+
+    // Compute exact row contents independently of the SQL fixture expressions.
+    const auto expected_row = [](const int id) -> row_t {
+        std::string sequence;
+        for (int repetition = 0; repetition < 16 + id % 5; ++repetition) {
+            sequence += "ACGT";
+        }
+        return row_t{
+            std::to_string(id),
+            fmt::format("row-{:04d}:{}", id, std::string(256 + id % 7, 'x')),
+            std::move(sequence),
+        };
+    };
+    // Cursor order is unspecified; exact contents and multiplicity are required.
+    const auto require_complete_chunk = [&expected_row](rowset_t rows, const int first_id) {
+        rowset_t expected;
+        expected.reserve(1000);
+        for (int id = first_id; id < first_id + 1000; ++id) {
+            expected.push_back(expected_row(id));
+        }
+        std::ranges::sort(rows);
+        std::ranges::sort(expected);
+        REQUIRE(rows == expected);
+    };
+
+    constexpr std::array settings{"off", "on"};
+    for (const char* vectorization : settings) {
+        for (const char* column_cache : settings) {
+            exec_sqlf(ctx,
+                "SET bioseq.vectorization.enabled={}; SET bioseq.column_cache.enabled={};",
+                vectorization, column_cache);
+            CAPTURE(vectorization, column_cache);
+            for (const int first_id : {1, 2001}) {
+                const auto plan = explain_text<true>(ctx, fmt::format(
+                    "SELECT id,label,seq::text FROM column_cache_cursor_rows "
+                    "WHERE id BETWEEN {} AND {};", first_id, first_id + 999));
+                REQUIRE(plan_contains(plan, "Custom Scan (BioseqScan)"));
+                REQUIRE(find_explain_property(plan, "Bioseq Chunk Groups Removed by Filter") == "2");
+            }
+            for (const bool abort_inner : {false, true}) {
+                CAPTURE(abort_inner);
+                exec_sql(ctx,
+                    "BEGIN; "
+                    "DECLARE cache_outer_reader NO SCROLL CURSOR FOR "
+                    " SELECT id,label,seq::text FROM column_cache_cursor_rows "
+                    " WHERE id BETWEEN 1 AND 1000;");
+                auto outer_rows = query_rows(ctx, "FETCH FORWARD 1 FROM cache_outer_reader;");
+                REQUIRE(outer_rows.size() == 1);
+                if (abort_inner) {
+                    exec_sql(ctx, "SAVEPOINT cache_reader_subtransaction;");
+                }
+                exec_sql(ctx,
+                    "DECLARE cache_inner_reader NO SCROLL CURSOR FOR "
+                    " SELECT id,label,seq::text FROM column_cache_cursor_rows "
+                    " WHERE id BETWEEN 2001 AND 3000;");
+                auto inner_rows = query_rows(ctx, "FETCH FORWARD 1 FROM cache_inner_reader;");
+                REQUIRE(inner_rows.size() == 1);
+                REQUIRE(inner_rows.front().size() == 3);
+                REQUIRE(inner_rows.front()[0].has_value());
+                const int inner_id = std::stoi(*inner_rows.front()[0]);
+                REQUIRE(inner_id >= 2001);
+                REQUIRE(inner_id <= 3000);
+                REQUIRE(inner_rows.front() == expected_row(inner_id));
+                if (abort_inner) {
+                    const auto error = sql_error(ctx, "SELECT 1/0;");
+                    REQUIRE(error.sqlstate == "22012");
+                    exec_sql(ctx, "ROLLBACK TO SAVEPOINT cache_reader_subtransaction;");
+                    REQUIRE(query_scalar_int(ctx, "SELECT 1;") == 1);
+                } else {
+                    auto remaining_inner = query_rows(ctx, "FETCH FORWARD ALL FROM cache_inner_reader;");
+                    inner_rows.insert(inner_rows.end(),
+                        std::make_move_iterator(remaining_inner.begin()),
+                        std::make_move_iterator(remaining_inner.end()));
+                    require_complete_chunk(std::move(inner_rows), 2001);
+                    exec_sql(ctx, "CLOSE cache_inner_reader;");
+                }
+                auto remaining_outer = query_rows(ctx, "FETCH FORWARD ALL FROM cache_outer_reader;");
+                outer_rows.insert(outer_rows.end(),
+                    std::make_move_iterator(remaining_outer.begin()),
+                    std::make_move_iterator(remaining_outer.end()));
+                require_complete_chunk(std::move(outer_rows), 1);
+                exec_sql(ctx, "ROLLBACK;");
+            }
+        }
+    }
+}
+
 TEST_CASE("Projection-only EPQ evaluates volatile final once",
           "[component:bioseq][layer:integration][feature:pipeline][resource:postgres]") {
     constexpr std::string_view table = "projection_epq";
@@ -26,14 +182,14 @@ TEST_CASE("Projection-only EPQ evaluates volatile final once",
              "id int PRIMARY KEY, source_id int NOT NULL, use_suffix boolean "
              "NOT NULL, touch int, sliced text);"
              "CREATE TABLE projection_epq_source ("
-             "id int PRIMARY KEY, seq bioseq.seq('dna4',32)) "
+             "id int PRIMARY KEY, seq bioseq.seq('dna4',64)) "
              "USING bioseq;"
              "CREATE TABLE projection_epq_log ("
              "ordinal bigserial PRIMARY KEY, label text UNIQUE NOT NULL, "
              "observed text);"
              "INSERT INTO projection_epq VALUES (1,1,false,0,NULL);"
              "INSERT INTO projection_epq_source VALUES "
-             "(1,'AAAACCCC'::bioseq.seq('dna4',32));"
+             "(1,'AAAACCCC'::bioseq.seq('dna4',64));"
              "CREATE FUNCTION public.projection_epq_once("
              "label text, value text) RETURNS text LANGUAGE plpgsql VOLATILE "
              "AS $$BEGIN "
@@ -93,7 +249,7 @@ TEST_CASE("BatchJoin EPQ preserves final effect order exactly once",
     create_seq_table(setup,
                      seq_table_spec{
                          .name = std::string{target},
-                         .typmod = {.alphabet = "dna4", .width = 32},
+                         .typmod = {.alphabet = "dna4", .width = 64},
                          .seq_columns = 1,
                          .using_bioseq = true,
                      },
@@ -105,11 +261,11 @@ TEST_CASE("BatchJoin EPQ preserves final effect order exactly once",
              fmt::format("DROP FUNCTION IF EXISTS public.batchjoin_epq_once("
                          "text,text);"
                          "CREATE TABLE {} (id int PRIMARY KEY, target_pk int NOT NULL, "
-                         "seq bioseq.seq('dna4',32));"
+                         "seq bioseq.seq('dna4',64));"
                          "INSERT INTO {} SELECT id,1,{} "
                          "FROM generate_series(1,16) AS ids(id);"
                          "CREATE TABLE {} (id int PRIMARY KEY, "
-                         "seq bioseq.seq('dna4',32)) USING bioseq;"
+                         "seq bioseq.seq('dna4',64)) USING bioseq;"
                          "INSERT INTO {} VALUES (1,{});"
                          "CREATE TABLE {} (id int PRIMARY KEY, target_pk int NOT NULL, "
                          "query_id int NOT NULL, use_suffix boolean NOT NULL, touch int, "
@@ -271,8 +427,8 @@ TEST_CASE("LEFT JOIN with bioseq.symbol_count projection does not crash",
         guc_scope no_insert(ctx, "bioseq.index.insert_maintenance.enabled", "off");
         exec_sqlf(ctx,
                   "INSERT INTO {} VALUES "
-                  "(6, 'AAAACCCCGGGGTTTTAAAACCCCGGGGTTTT'::bioseq.seq('dna4', 32), "
-                  "'AAAACCCC'::bioseq.seq('dna4', 32));",
+                  "(6, 'AAAACCCCGGGGTTTTAAAACCCCGGGGTTTT'::bioseq.seq('dna4', 64), "
+                  "'AAAACCCC'::bioseq.seq('dna4', 64));",
                   k_hoe_join);
     }
     {
@@ -363,8 +519,8 @@ TEST_CASE("Multiple Const mmsearch quals fail closed",
     constexpr std::string_view second_probe = "TTCATCATCATCATCTACTCCT";
     const auto error = sql_error(ctx,
                                  fmt::format("SELECT pk FROM {} WHERE "
-                                             "mmsearch(seq0, '{}'::bioseq.seq('dna4', 32)) AND "
-                                             "mmsearch(seq0, '{}'::bioseq.seq('dna4', 32));",
+                                             "mmsearch(seq0, '{}'::bioseq.seq('dna4', 64)) AND "
+                                             "mmsearch(seq0, '{}'::bioseq.seq('dna4', 64));",
                                              k_hoe_join,
                                              k_hoe_probe_sequence,
                                              second_probe));
@@ -372,15 +528,15 @@ TEST_CASE("Multiple Const mmsearch quals fail closed",
     REQUIRE(error.contains("stacked mmsearch"));
 }
 
-TEST_CASE("Aggregate over bioseq.cigar projection (MAX) returns the "
-          "lexicographic max CIGAR",
+TEST_CASE("Aggregate over bioseq.cigar projection (seq_max) returns the "
+          "greatest CIGAR by reported matches",
           "[component:bioseq][layer:integration][feature:pipeline][resource:postgres]") {
-    // MAX must receive the CIGAR strings produced by mmsearch.
+    // seq_max must receive the CIGAR sequences produced by mmsearch.
     auto ctx = fresh_context({k_hoe_join});
     seed_hoe_fixture(ctx, k_hoe_join);
 
-    const std::string sql = fmt::format("SELECT MAX(bioseq.cigar(pk)) FROM {} "
-                                        " WHERE mmsearch(seq0, '{}'::bioseq.seq('dna4', 32));",
+    const std::string sql = fmt::format("SELECT seq_max(bioseq.cigar(pk)) FROM {} "
+                                        " WHERE mmsearch(seq0, '{}'::bioseq.seq('dna4', 64));",
                                         k_hoe_join,
                                         k_hoe_probe_sequence);
     const auto row = query_one(ctx, sql);
@@ -401,7 +557,7 @@ TEST_CASE("COUNT(*) over an mmsearch-filtered bioseq table compiles and runs",
     const std::string count_sql =
         fmt::format("SELECT COUNT(*)::int8 AS hits "
                     "  FROM {} "
-                    " WHERE mmsearch(seq0, '{}'::bioseq.seq('dna4', 32));",
+                    " WHERE mmsearch(seq0, '{}'::bioseq.seq('dna4', 64));",
                     k_hoe_join,
                     k_hoe_probe_sequence);
     const auto count_plan = explain_text<false>(ctx, count_sql);
@@ -425,9 +581,9 @@ TEST_CASE("GROUP BY pk with bioseq aggregate returns one row per matching pk",
     auto ctx = fresh_context({k_hoe_join});
     seed_hoe_fixture(ctx, k_hoe_join);
 
-    const std::string sql = fmt::format("SELECT pk, MAX(bioseq.cigar(pk)) AS best_cigar "
+    const std::string sql = fmt::format("SELECT pk, seq_max(bioseq.cigar(pk)) AS best_cigar "
                                         "  FROM {} "
-                                        " WHERE mmsearch(seq0, '{}'::bioseq.seq('dna4', 32)) "
+                                        " WHERE mmsearch(seq0, '{}'::bioseq.seq('dna4', 64)) "
                                         " GROUP BY pk ORDER BY pk;",
                                         k_hoe_join,
                                         k_hoe_probe_sequence);
@@ -451,7 +607,7 @@ TEST_CASE("Param-driven primary plus Const mmsearch fails closed",
         sql_error(ctx,
                   fmt::format("SELECT t1.pk, t2.pk FROM {} t1 INNER JOIN {} t2 "
                               "ON mmsearch(t2.seq0, t1.seq1) "
-                              "WHERE mmsearch(t2.seq0, '{}'::bioseq.seq('dna4', 32));",
+                              "WHERE mmsearch(t2.seq0, '{}'::bioseq.seq('dna4', 64));",
                               k_hoe_join_left,
                               k_hoe_join_right,
                               "TCATCATCATCATCTACTCCTATCTATCATCATCATCATCTACTCCT"));

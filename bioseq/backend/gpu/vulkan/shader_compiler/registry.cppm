@@ -71,6 +71,7 @@ enum class shader_kind : std::uint8_t {
     // Keep new MAPQ shader identifiers at the end to preserve cache keys.
     chain_candidate_reduce = 59,
     mapping_quality_reduce = 60,
+    ordered_sketch_exact_tile = 61, // Exact packed keys and origin ordered selection.
 };
 
 /// @brief Return whether a shader kind belongs to the GateKeeper rank-batch family.
@@ -104,6 +105,7 @@ enum class descriptor_layout_kind : std::uint8_t {
     seq_sort = 11,        // { sequence words, descriptors, keys/indices, values/ranges }
     align_extension = 12, // { QuerySymbols, TargetSymbols, Jobs, Results }
     align_extension_cigar = 13,
+    packed_prefilter = 21,
     // Ten buffers for reading  grouped indexes and emitting anchors.
     grouped_soa_seed = 18,
     // Chain extraction reads chaining buffers and writes candidate records.
@@ -142,9 +144,11 @@ descriptor_binding_count(descriptor_layout_kind kind) noexcept {
     case descriptor_layout_kind::seq_sort:
         return 4;
     case descriptor_layout_kind::align_extension:
-        return 4;
-    case descriptor_layout_kind::align_extension_cigar:
+        return 8;
+    case descriptor_layout_kind::packed_prefilter:
         return 6;
+    case descriptor_layout_kind::align_extension_cigar:
+        return 8;
     case descriptor_layout_kind::grouped_soa_seed:
         return 10;
     case descriptor_layout_kind::chain_candidate_reduce:
@@ -165,6 +169,7 @@ descriptor_binding_count(descriptor_layout_kind kind) noexcept {
     case shader_kind::sort_anchors_bitonic:
         return descriptor_layout_kind::anchor_sort;
     case shader_kind::ordered_sketch_tile:
+    case shader_kind::ordered_sketch_exact_tile:
     case shader_kind::sketch_emit_flags:
     case shader_kind::sketch_emit_carry:
     case shader_kind::sketch_emit_words:
@@ -220,7 +225,7 @@ descriptor_binding_count(descriptor_layout_kind kind) noexcept {
     case shader_kind::gatekeeper_rank_batch_l32_e4:
     case shader_kind::gatekeeper_rank_batch_l64_e2:
     case shader_kind::gatekeeper_rank_batch_l64_e4:
-        return descriptor_layout_kind::align_extension;
+        return descriptor_layout_kind::packed_prefilter;
     }
     return descriptor_layout_kind::chain_tiled_dp;
 }
@@ -237,6 +242,7 @@ descriptor_binding_count(descriptor_layout_kind kind) noexcept {
         return 0;
     // These sizes must match the C++ structures passed by the runtime.
     case shader_kind::ordered_sketch_tile:
+    case shader_kind::ordered_sketch_exact_tile:
     case shader_kind::sketch_emit_flags:
     case shader_kind::sketch_emit_carry:
     case shader_kind::sketch_emit_words:
@@ -309,6 +315,7 @@ struct shader_compile_request {
     std::uint32_t word_kind = 0;
     std::uint32_t alphabet_kind = 0;
     std::uint32_t unit_bits = 0;
+    // SneakySnake's decoded native rank width; zero keeps per-descriptor geometry.
     std::uint32_t bits_per_char = 0;
 };
 

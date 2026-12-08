@@ -54,7 +54,10 @@ struct authorized_readback_receipt {
 
 } // namespace
 
-/// @brief Counts and writes one sequence's minimizers in one GPU submission.
+/// @brief Counts and writes one sequence's minimizers using admitted output storage.
+/// Preallocated capacity normally uses one submission with scanned tile bounds.
+/// Exact allocation or admitted estimate recovery reuses the same count/scan
+/// results and emits after reserving the actual output memory.
 /// Temporary  arena storage is freed before return.
 /// @param[in] packed_sequence Packed bytes copied before submission.
 /// @param[in] rank_lut Packed-rank, translation table
@@ -62,6 +65,10 @@ struct authorized_readback_receipt {
 /// @param[in] max_minimizers Output capacity in minimizers.
 /// @param[in] query_gate_words Optional query-hash bitmap.
 /// @param[in] query_gate_mask Low-bit hash mask, or zero without a bitmap.
+/// @param[in] allocation Whether output is preallocated or allocated from the checked count.
+/// @param[in] peak_permit Existing output reservation; required for exact allocation.
+/// In preallocated mode, supplying it authorizes recovery when actual output exceeds the estimate.
+/// @param[in] retained_host_bytes Host allocations retained through both submissions.
 /// @return Exact count and owned device buffer, or overflow.
 /// @throws vulkan_runtime_error If validation or execution fails.
 runtime_sketch_result runtime::run_sketch_roundtrip(std::span<const std::byte> packed_sequence,
@@ -69,7 +76,10 @@ runtime_sketch_result runtime::run_sketch_roundtrip(std::span<const std::byte> p
                                                     const vulkan_sketch_params& params,
                                                     std::uint64_t max_minimizers,
                                                     std::span<const std::uint32_t> query_gate_words,
-                                                    std::uint32_t query_gate_mask) {
+                                                    std::uint32_t query_gate_mask,
+                                                    vulkan_sketch_output_allocation allocation,
+                                                    bioseq::parallelism::memory_permit* peak_permit,
+                                                    std::uint64_t retained_host_bytes) {
     std::lock_guard<std::mutex> guard(mu_);
     runtime_sketch_result result;
     if (!features_.available) {
@@ -83,6 +93,17 @@ runtime_sketch_result runtime::run_sketch_roundtrip(std::span<const std::byte> p
         throw vulkan_runtime_error("gpu sketch entered with live arena slices");
     }
     gpu_arena_trim_guard arena_trim{arena};
+    if (allocation != vulkan_sketch_output_allocation::preallocated
+        && allocation != vulkan_sketch_output_allocation::exact_count) {
+        throw vulkan_runtime_error("gpu sketch has invalid output allocation policy");
+    }
+    const bool allocate_from_count = allocation == vulkan_sketch_output_allocation::exact_count;
+    if ((allocate_from_count && peak_permit == nullptr)
+        || (peak_permit != nullptr && peak_permit->controller() == nullptr)) {
+        throw vulkan_runtime_error("gpu sketch exact output requires a retained memory permit");
+    }
+    validate_native_sketch_contract(rank_lut, params);
+    validate_native_sketch_window(packed_sequence, rank_lut, params, params.bp_size, params.seq_word_offset);
     const std::uint32_t bp = params.bp_size;
     const std::uint32_t window_size = params.window_size;
     const std::uint32_t kmer_size = params.kmer_size;
@@ -108,7 +129,8 @@ runtime_sketch_result runtime::run_sketch_roundtrip(std::span<const std::byte> p
         static_cast<std::uint64_t>(query_gate_words.size()) * sizeof(std::uint32_t);
     const std::uint64_t out_bytes = std::max<std::uint64_t>(
         minimizer_device_bytes(
-            params.minimizer_word_kind, params.minimizer_words32, max_minimizers),
+            params.minimizer_word_kind, params.minimizer_words32,
+            allocate_from_count ? 0u : max_minimizers),
         4u);
     const gpu_sketch_memory_plan memory_plan =
         make_gpu_sketch_memory_plan(bp,
@@ -128,6 +150,53 @@ runtime_sketch_result runtime::run_sketch_roundtrip(std::span<const std::byte> p
                         max_minimizers,
                         params.letters_per_unit));
     }
+    const std::uint64_t hard_bound = target_minimizer_count_upper_bound(bp, kmer_size, rank_lut.seed_policy_id);
+    // A combined count/emit submission cannot inspect a potentially wrapped
+    // prefix on the host before writing. Its semantic count must fit uint32;
+    // the shader separately checks actual tile ranges against allocated capacity.
+    bool unsupported_capacity = (!allocate_from_count
+            && hard_bound > (std::numeric_limits<std::uint32_t>::max)())
+        || max_minimizers > (std::numeric_limits<std::uint32_t>::max)();
+    for (const std::uint64_t bytes : {
+             memory_plan.sequence_bytes, memory_plan.rank_lut_bytes,
+             memory_plan.tile_bytes, memory_plan.tile_count_bytes,
+             memory_plan.tile_offset_bytes, memory_plan.scan_block_bytes,
+             memory_plan.counter_bytes, memory_plan.arena_pair_value_bytes,
+             out_bytes, query_gate_bytes}) {
+        unsupported_capacity = unsupported_capacity || bytes > features_.max_storage_buffer_range;
+    }
+    // Keep descriptor and prefix-width admission before dispatch. Exact-count
+    // calls additionally check the actual output capacity after their first fence.
+    if (unsupported_capacity) {
+        result.overflow = true;
+        if (!arena_trim.release_now())
+            throw vulkan_runtime_error("gpu sketch capacity rejection left live arena slices");
+        result.arena_trimmed_before_return = true;
+        return result;
+    }
+    const std::uint64_t arena_bytes = bioseq::common::saturating_add(
+        memory_plan.arena_scaffold_bytes,
+        query_gate_bytes == 0u
+            ? 0u
+            : bioseq::common::saturating_add(query_gate_bytes,
+                                             std::uint64_t{k_gpu_buffer_offset_alignment}));
+    if (allocate_from_count) {
+        const std::uint64_t minimum_host_bytes = bioseq::common::saturating_add(
+            memory_plan.count_submit_host_transient_bytes, query_gate_bytes);
+        const std::uint64_t count_peak = bioseq::common::saturating_add(
+            buffer_memory_requirement_locked(arena_bytes, k_gpu_arena_usage),
+            retained_host_bytes);
+        if (retained_host_bytes < minimum_host_bytes
+            || count_peak == (std::numeric_limits<std::uint64_t>::max)()) {
+            throw vulkan_runtime_error("gpu sketch count staging admission is invalid");
+        }
+        if (!peak_permit->grow_to(count_peak, &result.execution_peak_admission_failure)) {
+            if (!arena_trim.release_now())
+                throw vulkan_runtime_error("gpu sketch count admission left live arena slices");
+            result.arena_trimmed_before_return = true;
+            return result;
+        }
+    }
     const std::uint32_t tile_bp = memory_plan.tiles.tile_bp;
     const std::uint32_t num_tiles = memory_plan.tiles.tile_count;
     // Cap workgroups at the device limit. The shader loops over tile indices,
@@ -143,21 +212,21 @@ runtime_sketch_result runtime::run_sketch_roundtrip(std::span<const std::byte> p
         tiles[tile_index] = sketch_tile_type{params.seq_word_offset, bp, rlo, lo, hi, 0u};
     }
     const std::uint32_t num_blocks = memory_plan.tiles.scan_block_count;
-    buffer out_words = create_device_buffer(out_bytes, k_compute_buffer_usage);
-    if (out_words.mapped == nullptr)
-        throw vulkan_runtime_error("gpu sketch non-unified memory");
-
-    const std::uint64_t arena_bytes = bioseq::common::saturating_add(
-        memory_plan.arena_scaffold_bytes,
-        query_gate_bytes == 0u
-            ? 0u
-            : bioseq::common::saturating_add(query_gate_bytes,
-                                             std::uint64_t{k_gpu_buffer_offset_alignment}));
+    buffer out_words;
+    if (!allocate_from_count) {
+        out_words = create_device_buffer(out_bytes, k_compute_buffer_usage);
+        if (out_words.mapped == nullptr)
+            throw vulkan_runtime_error("gpu sketch non-unified memory");
+    }
     if (!arena.ensure_capacity(arena_bytes, 0, 0)) {
         throw vulkan_runtime_error(
             fmt::format("gpu arena grow failed (bp={}, arena_bytes={})", bp, arena_bytes));
     }
     const gpu_arena_mark mark = arena.mark();
+    if (allocate_from_count && bioseq::common::saturating_add(
+            arena.device_buffer().allocation_bytes, retained_host_bytes) > peak_permit->bytes()) {
+        throw vulkan_runtime_error("gpu sketch count allocation exceeded admission");
+    }
 
     const gpu_arena_slice seq_s = arena.allocate_device(memory_plan.sequence_bytes, 16u);
     const gpu_arena_slice lut_s = arena.allocate_device(memory_plan.rank_lut_bytes, 16u);
@@ -192,17 +261,21 @@ runtime_sketch_result runtime::run_sketch_roundtrip(std::span<const std::byte> p
     std::memcpy(base + tiles_s.offset, tiles.data(), tiles.size() * sizeof(sketch_tile_type));
     std::memset(base + counts_s.offset, 0, static_cast<std::size_t>(counts_s.size));
     std::memset(base + counters_s.offset, 0, 8);
+    const std::uint32_t output_capacity = allocate_from_count
+        ? 0u : static_cast<std::uint32_t>(max_minimizers);
+    std::memcpy(base + counters_s.offset + sizeof(std::uint32_t),
+        &output_capacity, sizeof(output_capacity));
     if (query_gate_bytes != 0u) {
         std::memcpy(base + query_gate_s.offset,
                     query_gate_words.data(),
                     static_cast<std::size_t>(query_gate_bytes));
     }
 
-    if (params.minimizer_word_kind == 0u)
+    if (!allocate_from_count && params.minimizer_word_kind == 0u)
         std::memset(out_words.mapped, 0, static_cast<std::size_t>(out_words.bytes));
 
     const compute_pipeline sketch_pipe = get_compute_pipeline_locked(
-        shader_kind::ordered_sketch_tile,
+        ordered_sketch_kind(rank_lut),
         k_sketch_local_size,
         choose_ordered_sketch_window_capacity(window_size));
     const compute_pipeline scan_block_pipe =
@@ -212,12 +285,17 @@ runtime_sketch_result runtime::run_sketch_roundtrip(std::span<const std::byte> p
     reset_dispatch_descriptor_pool_locked();
 
     const gpu_arena_slice& gate_binding_s = query_gate_bytes == 0u ? counters_s : query_gate_s;
+    // Counting never writes output; bind a valid existing descriptor until the
+    // checked count has been admitted, as in the device-only batch route.
+    const VkDescriptorBufferInfo initial_output_info = allocate_from_count
+        ? VkDescriptorBufferInfo{counters_s.buffer->buffer_handle, counters_s.offset, counters_s.size}
+        : VkDescriptorBufferInfo{out_words.buffer_handle, 0, VK_WHOLE_SIZE};
     const std::array<VkDescriptorBufferInfo, 9> sketch_infos{{
         {seq_s.buffer->buffer_handle, seq_s.offset, seq_s.size},
         {lut_s.buffer->buffer_handle, lut_s.offset, lut_s.size},
         {tiles_s.buffer->buffer_handle, tiles_s.offset, tiles_s.size},
         {counts_s.buffer->buffer_handle, counts_s.offset, counts_s.size},
-        {out_words.buffer_handle, 0, VK_WHOLE_SIZE},
+        initial_output_info,
         {counters_s.buffer->buffer_handle, counters_s.offset, counters_s.size},
         {offsets_s.buffer->buffer_handle, offsets_s.offset, offsets_s.size},
         {pairvals_s.buffer->buffer_handle, pairvals_s.offset, pairvals_s.size},
@@ -273,44 +351,111 @@ runtime_sketch_result runtime::run_sketch_roundtrip(std::span<const std::byte> p
                                    &scan1,
                                    sizeof(scan1),
                                    bioseq::common::ceil_div(num_tiles, 128u));
-    record_compute_barrier(command_buffer_);
-    push.emit_mode = 1u;
-    record_compute_dispatch_locked(
-        command_buffer_, sketch_pipe, sketch_infos, &push, sizeof(push), sketch_groups);
+    if (!allocate_from_count) {
+        record_compute_barrier(command_buffer_);
+        push.emit_mode = 1u;
+        record_compute_dispatch_locked(
+            command_buffer_, sketch_pipe, sketch_infos, &push, sizeof(push), sketch_groups);
+    }
     record_shader_to_host(command_buffer_);
     check_vk(vkEndCommandBuffer(command_buffer_), "vkEndCommandBuffer(pc_sketch)");
     VkSubmitInfo submit{};
     submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
     submit.commandBufferCount = 1;
     submit.pCommandBuffers = &command_buffer_;
-    check_vk(vkQueueSubmit(queue_, 1, &submit, fence_), "vkQueueSubmit(pc_sketch)");
+    /// @brief Submits the recorded sketch work and drains it before reuse or unwind.
+    const auto submit_and_drain = [this, &submit, &result] {
+        check_vk(vkQueueSubmit(queue_, 1, &submit, fence_), "vkQueueSubmit(pc_sketch)");
 #ifdef BIOSEQ_TEST_INDEXES
-    const vulkan_submission_test_fault submission_test_fault =
-        delay_vulkan_submission_test_after_submit();
+        const vulkan_submission_test_fault submission_test_fault =
+            delay_vulkan_submission_test_after_submit();
 #endif
-    check_vk(vkWaitForFences(device_,
-                             1,
-                             &fence_,
-                             VK_TRUE,
-                             std::numeric_limits<std::uint64_t>::max()),
-             "vkWaitForFences(pc_sketch)");
-    check_vk(vkResetFences(device_, 1, &fence_), "vkResetFences(pc_sketch)");
-    require_immutable_metal_policy_live("sketch operation completion");
+        check_vk(vkWaitForFences(device_, 1, &fence_, VK_TRUE,
+                                std::numeric_limits<std::uint64_t>::max()),
+                 "vkWaitForFences(pc_sketch)");
+        check_vk(vkResetFences(device_, 1, &fence_), "vkResetFences(pc_sketch)");
+        ++result.completed_roundtrips;
+        require_immutable_metal_policy_live("sketch operation completion");
 #ifdef BIOSEQ_TEST_INDEXES
-    delay_vulkan_submission_test_after_drain(submission_test_fault);
-    deliver_vulkan_submission_test_fault_after_drain(submission_test_fault);
+        delay_vulkan_submission_test_after_drain(submission_test_fault);
+        deliver_vulkan_submission_test_fault_after_drain(submission_test_fault);
 #endif
+    };
+    submit_and_drain();
 
-    std::uint32_t last_off = 0, last_cnt = 0;
+    std::uint32_t last_off = 0u;
     std::memcpy(&last_off, base + offsets_s.offset + std::uint64_t{num_tiles - 1u} * 4u, 4);
-    std::memcpy(&last_cnt, base + counts_s.offset + std::uint64_t{num_tiles - 1u} * 4u, 4);
-    const std::uint64_t total = static_cast<std::uint64_t>(last_off) + last_cnt;
+    const auto checked_total = checked_sketch_output_count(
+        {base + counts_s.offset, std::size_t{num_tiles} * sizeof(std::uint32_t)},
+        last_off, hard_bound);
+    const std::uint64_t total = checked_total.value_or(0u);
 
-    if (total > max_minimizers) {
+    const bool recover_estimate = !allocate_from_count && peak_permit != nullptr
+        && total > max_minimizers;
+    if (!checked_total || (total > max_minimizers && !recover_estimate)) {
         result.overflow = true;
     } else {
-        result.count = total;
-        result.minimizer_words = std::move(out_words);
+        if (allocate_from_count || recover_estimate) {
+            if (recover_estimate && retained_host_bytes < bioseq::common::saturating_add(
+                    memory_plan.count_submit_host_transient_bytes, query_gate_bytes)) {
+                throw vulkan_runtime_error("gpu sketch recovery staging admission is invalid");
+            }
+            // The first fence drained every use. Release a safely truncated
+            // estimate before admitting its replacement, without a second live output.
+            out_words.reset();
+            const std::uint64_t exact_output_bytes = std::max<std::uint64_t>(
+                minimizer_device_bytes(params.minimizer_word_kind,
+                    params.minimizer_words32, total), 4u);
+            if (exact_output_bytes > features_.max_storage_buffer_range) {
+                result.overflow = true;
+            } else {
+                const std::uint64_t output_requirement =
+                    buffer_memory_requirement_locked(exact_output_bytes, k_compute_buffer_usage);
+                const std::uint64_t exact_peak = bioseq::common::saturating_add(
+                    arena.device_buffer().allocation_bytes,
+                    bioseq::common::saturating_add(retained_host_bytes, output_requirement));
+                if (exact_peak == (std::numeric_limits<std::uint64_t>::max)()) {
+                    throw vulkan_runtime_error("gpu sketch exact output admission overflowed");
+                }
+                // Reuse target-index construction's admission seam: the count
+                // is fenced, but no output allocation or emit exists yet.
+                if (peak_permit->grow_to(exact_peak,
+                        &result.execution_peak_admission_failure)) {
+                    out_words = create_device_buffer(exact_output_bytes, k_compute_buffer_usage);
+                    if (out_words.mapped == nullptr
+                        || out_words.allocation_bytes != output_requirement) {
+                        throw vulkan_runtime_error("gpu sketch exact output differs from admission");
+                    }
+                    if (params.minimizer_word_kind == 0u)
+                        std::memset(out_words.mapped, 0, static_cast<std::size_t>(out_words.bytes));
+                    const auto exact_capacity = static_cast<std::uint32_t>(total);
+                    std::memcpy(base + counters_s.offset + sizeof(std::uint32_t),
+                        &exact_capacity, sizeof(exact_capacity));
+                    auto emit_sketch_infos = sketch_infos;
+                    emit_sketch_infos[4] = {out_words.buffer_handle, 0, VK_WHOLE_SIZE};
+                    // Keep the upload, query gate, counts and offsets unchanged
+                    // through the second fence. The first submission is drained.
+                    reset_dispatch_descriptor_pool_locked();
+                    check_vk(vkResetCommandBuffer(command_buffer_, 0),
+                             "vkResetCommandBuffer(pc_sketch_emit)");
+                    check_vk(vkBeginCommandBuffer(command_buffer_, &begin),
+                             "vkBeginCommandBuffer(pc_sketch_emit)");
+                    record_host_to_shader(command_buffer_);
+                    record_compute_barrier(command_buffer_);
+                    push.emit_mode = 1u;
+                    record_compute_dispatch_locked(command_buffer_, sketch_pipe,
+                        emit_sketch_infos, &push, sizeof(push), sketch_groups);
+                    record_shader_to_host(command_buffer_);
+                    check_vk(vkEndCommandBuffer(command_buffer_),
+                             "vkEndCommandBuffer(pc_sketch_emit)");
+                    submit_and_drain();
+                }
+            }
+        }
+        if (!result.overflow && !result.execution_peak_admission_failure.has_failure()) {
+            result.count = total;
+            result.minimizer_words = std::move(out_words);
+        }
     }
     arena.rewind(mark);
     if (!arena_trim.release_now()) {
@@ -349,6 +494,36 @@ runtime_sketch_batch_result runtime::run_sketch_tile_batch_roundtrip(
         materialization != vulkan_sketch_host_materialization::device_only) {
         throw vulkan_runtime_error("gpu sketch tile batch has invalid host materialization mode");
     }
+    validate_native_sketch_contract(rank_lut, params);
+    std::uint32_t previous_word_offset = std::numeric_limits<std::uint32_t>::max();
+    std::uint32_t previous_symbol_count = 0u;
+    std::uint64_t hard_bound = 0u;
+    for (std::size_t tile_index = 0u; tile_index < tiles.size(); ++tile_index) {
+        const auto& tile = tiles[tile_index];
+        if (tile.replay_lo > tile.tile_lo || tile.tile_lo > tile.tile_hi
+            || tile.tile_hi > tile.bp_count)
+            throw vulkan_runtime_error("gpu sketch tile ranges are invalid");
+        // The shader's final global tile owns the remaining source suffix.
+        const std::uint32_t owned_hi = tile_index + 1u == tiles.size()
+            ? tile.bp_count : tile.tile_hi;
+        const std::uint64_t owned_span = std::uint64_t{owned_hi} - tile.tile_lo;
+        // An exact tile can emit preceding-window ties at one owned trigger,
+        // including the expiring minimum and final flush. Bound the burst in
+        // this existing pass; arbitrary input tile ranges need not be dense.
+        const std::uint64_t tile_bound = rank_lut.seed_policy_id == 0u
+            ? std::min(target_minimizer_count_upper_bound(tile.bp_count, params.kmer_size, 0u),
+                       bioseq::common::saturating_add(owned_span, params.window_size))
+            : target_minimizer_count_upper_bound(owned_span, 1u, rank_lut.seed_policy_id);
+        if (tile_bound >= (std::uint64_t{1u}
+                << (std::numeric_limits<std::uint32_t>::digits - 1u)))
+            throw vulkan_runtime_error("gpu sketch tile count exceeds unflagged count ABI");
+        hard_bound = bioseq::common::saturating_add(hard_bound, tile_bound);
+        if (tile.seq_word_offset != previous_word_offset || tile.bp_count != previous_symbol_count) {
+            validate_native_sketch_window(packed_sequence, rank_lut, params, tile.bp_count, tile.seq_word_offset);
+            previous_word_offset = tile.seq_word_offset;
+            previous_symbol_count = tile.bp_count;
+        }
+    }
     result.dispatch_stats.materialization_ = materialization;
     const std::uint32_t window_size = params.window_size;
     const std::uint32_t kmer_size = params.kmer_size;
@@ -373,6 +548,11 @@ runtime_sketch_batch_result runtime::run_sketch_tile_batch_roundtrip(
     if (layout_tile_cursor != tiles.size()) {
         throw vulkan_runtime_error("gpu sketch query layout does not cover all tiles");
     }
+    if (materialization == vulkan_sketch_host_materialization::host_and_device
+        && hard_bound > (std::numeric_limits<std::uint32_t>::max)()) {
+        result.overflow = true;
+        return result;
+    }
 
     const std::uint32_t tile_count = static_cast<std::uint32_t>(tiles.size());
     const gpu_sketch_batch_arena_request arena_request =
@@ -381,6 +561,18 @@ runtime_sketch_batch_result runtime::run_sketch_tile_batch_roundtrip(
         throw vulkan_runtime_error("gpu sketch tile batch arena request is invalid");
     }
     const std::uint32_t num_blocks = arena_request.num_blocks;
+    const std::array<std::uint64_t, 8> descriptor_bytes{
+        std::max<std::uint64_t>(packed_sequence.size(), 4u), sizeof(vulkan_rank_lut),
+        std::uint64_t{tile_count} * sizeof(gpu_sketch_tile_wire),
+        std::uint64_t{tile_count} * sizeof(std::uint32_t),
+        std::uint64_t{tile_count} * sizeof(std::uint32_t),
+        std::uint64_t{num_blocks} * sizeof(std::uint32_t), 8u, 16u};
+    for (const std::uint64_t bytes : descriptor_bytes) {
+        if (bytes > features_.max_storage_buffer_range) {
+            result.overflow = true;
+            return result;
+        }
+    }
     const std::uint32_t sketch_groups = std::min(
         bioseq::common::ceil_div(tile_count, k_sketch_local_size), features_.max_workgroup_count_x);
     if (sketch_groups == 0u) {
@@ -395,6 +587,10 @@ runtime_sketch_batch_result runtime::run_sketch_tile_batch_roundtrip(
             minimizer_device_bytes(
                 params.minimizer_word_kind, params.minimizer_words32, max_minimizers),
             4u);
+        if (pessimistic_output_bytes > features_.max_storage_buffer_range) {
+            result.overflow = true;
+            return result;
+        }
         host_materialized_out_words =
             create_device_buffer(pessimistic_output_bytes, k_compute_buffer_usage);
         if (host_materialized_out_words.mapped == nullptr) {
@@ -456,6 +652,11 @@ runtime_sketch_batch_result runtime::run_sketch_tile_batch_roundtrip(
     std::memset(base + offsets_s.offset, 0, static_cast<std::size_t>(offsets_s.size));
     std::memset(base + blocks_s.offset, 0, static_cast<std::size_t>(blocks_s.size));
     std::memset(base + counters_s.offset, 0, static_cast<std::size_t>(counters_s.size));
+    const std::uint32_t output_capacity =
+        materialization == vulkan_sketch_host_materialization::host_and_device
+            ? static_cast<std::uint32_t>(max_minimizers) : 0u;
+    std::memcpy(base + counters_s.offset + sizeof(std::uint32_t),
+        &output_capacity, sizeof(output_capacity));
     if (materialization == vulkan_sketch_host_materialization::host_and_device &&
         params.minimizer_word_kind == 0u) {
         std::memset(host_materialized_out_words.mapped,
@@ -472,7 +673,7 @@ runtime_sketch_batch_result runtime::run_sketch_tile_batch_roundtrip(
             runtime_pipeline_operation_kind::query_sketch, 1u, next_operation_identity_locked());
     }
     const compute_pipeline sketch_pipe = get_compute_pipeline_locked(
-        shader_kind::ordered_sketch_tile,
+        ordered_sketch_kind(rank_lut),
         k_sketch_local_size,
         choose_ordered_sketch_window_capacity(window_size));
     const compute_pipeline scan_block_pipe =
@@ -630,10 +831,16 @@ runtime_sketch_batch_result runtime::run_sketch_tile_batch_roundtrip(
     std::memcpy(result.tile_offsets.data(),
                 base + offsets_s.offset,
                 result.tile_offsets.size() * sizeof(std::uint32_t));
-    const std::uint64_t total = static_cast<std::uint64_t>(result.tile_offsets.back()) +
-                                static_cast<std::uint64_t>(result.tile_counts.back());
+    const auto checked_total = checked_sketch_output_count(
+        std::as_bytes(std::span<const std::uint32_t>{result.tile_counts}),
+        result.tile_offsets.back(), hard_bound);
+    const std::uint64_t total = checked_total.value_or(0u);
+    const std::uint64_t exact_device_bytes = std::max<std::uint64_t>(
+        minimizer_device_bytes(params.minimizer_word_kind, params.minimizer_words32, total),
+        4u);
 
-    if (total > max_minimizers) {
+    if (!checked_total || total > max_minimizers
+        || exact_device_bytes > features_.max_storage_buffer_range) {
         result.overflow = true;
     } else if (materialization == vulkan_sketch_host_materialization::host_and_device) {
         result.count = total;
@@ -649,9 +856,6 @@ runtime_sketch_batch_result runtime::run_sketch_tile_batch_roundtrip(
         // Allocate from the completed count, keeping a 4-byte buffer for an empty
         // result because Vulkan requires a nonzero size. Reuse the uploaded
         // sequence and tile counts for the submission that writes minimizers.
-        const std::uint64_t exact_device_bytes = std::max<std::uint64_t>(
-            minimizer_device_bytes(params.minimizer_word_kind, params.minimizer_words32, total),
-            4u);
         buffer out_words = create_device_buffer(exact_device_bytes, k_compute_buffer_usage);
         if (out_words.mapped == nullptr) {
             throw vulkan_runtime_error("gpu sketch tile batch non-unified exact output memory");
@@ -660,6 +864,9 @@ runtime_sketch_batch_result runtime::run_sketch_tile_batch_roundtrip(
             std::memset(out_words.mapped, 0, static_cast<std::size_t>(out_words.bytes));
         }
 
+        const auto exact_capacity = static_cast<std::uint32_t>(total);
+        std::memcpy(base + counters_s.offset + sizeof(std::uint32_t),
+            &exact_capacity, sizeof(exact_capacity));
         const std::array<VkDescriptorBufferInfo, 9> emit_sketch_infos{{
             {seq_s.buffer->buffer_handle, seq_s.offset, seq_s.size},
             {lut_s.buffer->buffer_handle, lut_s.offset, lut_s.size},
@@ -792,12 +999,17 @@ std::uint64_t runtime::validate_query_sketch_authorization_locked(
     std::uint32_t expected_pos_bits,
     std::span<const gpu_seed_query_record_wire> expected_query_records) const {
     const bool typed_word_shape =
+        (expected_word_kind == 0u && expected_words32_per_record == 0u) ||
         (expected_word_kind == 1u && expected_words32_per_record == 1u) ||
         (expected_word_kind == 2u && expected_words32_per_record == 2u) ||
         (expected_word_kind == 3u && expected_words32_per_record == 4u);
-    const auto exact_bytes = bioseq::common::checked_mul(
-        expected_minimizer_count,
-        static_cast<std::uint64_t>(expected_words32_per_record) * sizeof(std::uint32_t));
+    const auto exact_bytes = expected_word_kind == 0u
+        ? bioseq::common::checked_mul(
+              bioseq::common::ceil_div(expected_minimizer_count, std::uint64_t{2u}),
+              sizeof(std::uint32_t))
+        : bioseq::common::checked_mul(
+              expected_minimizer_count,
+              static_cast<std::uint64_t>(expected_words32_per_record) * sizeof(std::uint32_t));
     if (!typed_word_shape || !exact_bytes.has_value() ||
         *exact_bytes > (std::numeric_limits<std::size_t>::max)() ||
         !authorization.is_valid() || authorization.runtime_ != this ||

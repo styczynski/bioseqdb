@@ -38,7 +38,6 @@ import bioseq.postgres.storage.indexing.chunked_storage.sql_entities;
 import bioseq.postgres.storage.manager;
 import bioseq.postgres.storage.manager.sequence_storage.sql_entities;
 import bioseq.postgres.storage.manager.sql_rows;
-import bioseq.postgres.storage.scanner;
 import bioseq.storage.layout;
 import bioseq.postgres.table.am_cache;
 import bioseq.postgres.types.compact_sequence;
@@ -362,7 +361,7 @@ inline void run_insert_with_page_cache_restore(
                     static_cast<std::uint8_t>(sequence_header->storage_unit_byte_width),
                     sequence_header->padding_letters,
                     /*total_bp_size=*/sequence_locator.logical_length,
-                    sequence_locator);
+                    sequence_locator, sequence_header->encoding, sequence_header->space);
             });
         values_for_write[attribute_index] = PointerGetDatum(locator_stub);
     }

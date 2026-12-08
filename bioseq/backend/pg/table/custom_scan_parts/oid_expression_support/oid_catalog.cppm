@@ -15,7 +15,9 @@ extern "C" {
 #include "optimizer/planmain.h"
 #include "storage/dsm.h"
 #include "storage/shmem.h"
+#include "utils/builtins.h"
 #include "utils/inval.h"
+#include "utils/lsyscache.h"
 #include "utils/syscache.h"
 
 #include "rewrite/rewriteManip.h"
@@ -65,7 +67,10 @@ export {
         return result;
     }
 
-    /** @brief Resolves a function by schema, name, and exact argument OIDs. */
+    /** @brief Resolves trusted extension identities by exact catalog signature.
+     * Internal helper lookup must not require the caller's schema USAGE. This
+     * only identifies an object; ordinary SQL name and execution ACLs remain
+     * PostgreSQL's responsibility at the public API and executor boundaries. */
     [[nodiscard]] Oid exact_function_oid(const char* schema_name,
                                          const char* function_name,
                                          std::initializer_list<Oid> argument_types,
@@ -74,13 +79,24 @@ export {
             if (!OidIsValid(argument_type))
                 return InvalidOid;
         }
-        List* qualified_name =
-            list_make2(makeString(pstrdup(schema_name)), makeString(pstrdup(function_name)));
-        const Oid function_oid = LookupFuncName(qualified_name,
-                                                static_cast<int>(argument_types.size()),
-                                                argument_types.begin(),
-                                                missing_ok);
-        list_free_deep(qualified_name);
+        const Oid namespace_oid = get_namespace_oid(schema_name, missing_ok);
+        if (!OidIsValid(namespace_oid)) return InvalidOid;
+        auto* const arguments = buildoidvector(argument_types.begin(),
+            static_cast<int>(argument_types.size()));
+        const HeapTuple tuple = SearchSysCache3(PROCNAMEARGSNSP,
+            CStringGetDatum(function_name), PointerGetDatum(arguments), ObjectIdGetDatum(namespace_oid));
+        pfree(arguments);
+        Oid function_oid = InvalidOid;
+        if (HeapTupleIsValid(tuple)) {
+            const auto* procedure = reinterpret_cast<Form_pg_proc>(GETSTRUCT(tuple));
+            // Match LookupFuncName: aggregates/windows are functions; procedures are not.
+            if (procedure->prokind != PROKIND_PROCEDURE) function_oid = procedure->oid;
+            ReleaseSysCache(tuple);
+        }
+        if (!OidIsValid(function_oid) && !missing_ok)
+            ereport(ERROR, (errcode(ERRCODE_UNDEFINED_FUNCTION),
+                errmsg("required extension function %s.%s with the exact argument types does not exist",
+                    schema_name, function_name)));
         return function_oid;
     }
 
@@ -130,6 +146,20 @@ export {
                 return false;
             }
         }
+        constexpr std::array<const char*, 4> private_projection_functions{
+            "export_alignment_status", "alignment_ordinal",
+            "alignment_query_sequence", "alignment_reference_sequence"};
+        for (const char* function_name : private_projection_functions) {
+            if (!exact_function_exists_missing_ok("bioseq_internal", function_name, {ANYELEMENTOID}))
+                return false;
+        }
+        // A CIGAR projection carries a sequence Datum, including its alphabet;
+        // accepting the former text result would corrupt rewritten placeholders.
+        const Oid cigar_oid = exact_function_oid(
+            "bioseq", "cigar", {ANYELEMENTOID}, /*missing_ok=*/true);
+        if (!OidIsValid(cigar_oid) || get_func_rettype(cigar_oid) != seq_oid) {
+            return false;
+        }
 
         return exact_function_exists_missing_ok("bioseq", "seq_concat", {seq_oid, seq_oid}) &&
                exact_function_exists_missing_ok("bioseq", "seq_concat_text", {seq_oid, TEXTOID}) &&
@@ -159,7 +189,11 @@ export {
                exact_function_exists_missing_ok(
                    "bioseq", "from_array", {letter_array_oid, TEXTOID, INT4OID}) &&
                exact_function_exists_missing_ok("bioseq", "len", {seq_oid}) &&
-               exact_function_exists_missing_ok("bioseq", "seq_cast", {seq_oid, INT4OID, BOOLOID});
+               exact_function_exists_missing_ok("bioseq", "seq_cast", {seq_oid, INT4OID, BOOLOID}) &&
+               exact_function_exists_missing_ok(
+                   "bioseq", "translate", {seq_oid, TEXTOID, INT4OID, INT4OID, TEXTOID}) &&
+               exact_function_exists_missing_ok(
+                   "bioseq", "back_translate", {seq_oid, TEXTOID, INT4OID});
     }
 
     /**
@@ -224,10 +258,23 @@ export {
         result.secondary_chain_score_oid = resolve("bioseq.secondary_chain_score(anyelement)");
         result.is_reverse_oid = resolve("bioseq.is_reverse(anyelement)");
         result.is_primary_oid = resolve("bioseq.is_primary(anyelement)");
+        result.export_alignment_status_oid = exact_function_oid(
+            "bioseq_internal", "export_alignment_status", {ANYELEMENTOID}, /*missing_ok=*/false);
+        result.alignment_ordinal_oid = exact_function_oid(
+            "bioseq_internal", "alignment_ordinal", {ANYELEMENTOID}, /*missing_ok=*/false);
+        result.alignment_query_sequence_oid = exact_function_oid(
+            "bioseq_internal", "alignment_query_sequence", {ANYELEMENTOID}, /*missing_ok=*/false);
+        result.alignment_reference_sequence_oid = exact_function_oid(
+            "bioseq_internal", "alignment_reference_sequence", {ANYELEMENTOID}, /*missing_ok=*/false);
         result.has_cigar_oid = resolve("bioseq.has_cigar(anyelement)");
         result.divergence_oid = resolve("bioseq.divergence(anyelement)");
         result.cigar_oid = resolve("bioseq.cigar(anyelement)");
         result.symbol_count_oid = resolve("bioseq.symbol_count(bioseq.seq, text)");
+        result.quality_min_oid = resolve("bioseq.min(bioseq.seq)");
+        result.quality_max_oid = resolve("bioseq.max(bioseq.seq)");
+        result.quality_sum_oid = resolve("bioseq.sum(bioseq.seq)");
+        result.quality_avg_oid = resolve("bioseq.avg(bioseq.seq)");
+        result.quality_stats_oid = resolve("bioseq.quality_stats(bioseq.seq)");
         result.seq_concat_oid = resolve("bioseq.seq_concat(bioseq.seq,bioseq.seq)");
         result.seq_concat_text_oid = resolve("bioseq.seq_concat_text(bioseq.seq,text)");
         result.text_concat_seq_oid = resolve("bioseq.text_concat_seq(text,bioseq.seq)");
@@ -257,6 +304,10 @@ export {
             resolve("bioseq.from_array(bioseq.letter[],text,integer)");
         result.seq_len_oid = resolve("bioseq.len(bioseq.seq)");
         result.seq_cast_oid = resolve("bioseq.seq_cast(bioseq.seq,integer,boolean)");
+        result.seq_translate_oid =
+            resolve("bioseq.translate(bioseq.seq,text,integer,integer,text)");
+        result.seq_back_translate_oid =
+            resolve("bioseq.back_translate(bioseq.seq,text,integer)");
         return result;
     }
 
@@ -322,10 +373,16 @@ export {
             o.secondary_chain_score_oid,
             o.is_reverse_oid,
             o.is_primary_oid,
+            o.export_alignment_status_oid,
+            o.alignment_ordinal_oid,
+            o.alignment_query_sequence_oid,
+            o.alignment_reference_sequence_oid,
             o.has_cigar_oid,
             o.divergence_oid,
             o.cigar_oid,
             o.symbol_count_oid,
+            o.quality_min_oid, o.quality_max_oid, o.quality_sum_oid,
+            o.quality_avg_oid, o.quality_stats_oid,
             o.seq_concat_oid,
             o.seq_concat_text_oid,
             o.text_concat_seq_oid,
@@ -347,6 +404,8 @@ export {
             o.seq_from_letter_array_named_oid,
             o.seq_len_oid,
             o.seq_cast_oid,
+            o.seq_translate_oid,
+            o.seq_back_translate_oid,
         });
         for (const Oid oid : func_oids) {
             if (!oid_exists_in_syscache(PROCOID, oid)) {

@@ -6,9 +6,13 @@ module;
 // Include Highway and PostgreSQL headers before the named module declaration.
 // Imported sequence modules also depend on these declarations.
 #include <bioseq/pg_compat.h>
+#include <algorithm>
+#include <map>
+#include <array>
 #include <boost/container/small_vector.hpp>
 #include <boost/integer.hpp>
 #include <condition_variable>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -23,6 +27,7 @@ module;
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vector>
 extern "C" {
 #include "postgres.h"
@@ -33,8 +38,10 @@ extern "C" {
 #include "catalog/namespace.h"
 #include "catalog/pg_type_d.h"   // TEXTOID, VARCHAROID, BPCHAROID
 #include "commands/sequence.h"   // ResetSequenceCaches
+#include "commands/trigger.h"    // Index constraint and AFTER INSERT trigger events.
 #include "executor/executor.h"   // ExecConstraints, ExecInitExpr, ExecEvalExpr
 #include "executor/tuptable.h"   // TupleTableSlot, MakeTupleTableSlot, TTSOpsVirtual, Exec*Tuple
+#include "mb/pg_wchar.h"         // Imported bytes must match the database encoding.
 #include "nodes/makefuncs.h"     // makeNode (ResultRelInfo)
 #include "optimizer/optimizer.h" // expression_planner
 #include "utils/array.h"         // deconstruct_array, ARR_ELEMTYPE
@@ -57,6 +64,7 @@ import bioseq.postgres.support;
 import bioseq.postgres.support.datums;
 import bioseq.postgres.storage.io.sql_rows;
 import bioseq.postgres.storage.io.sql_row_codecs;
+import bioseq.postgres.storage.io.scalar_codec;
 import bioseq.postgres.configuration.core;
 import bioseq.storage.size; // sequence_size_t
 import bioseq.storage.layout;
@@ -65,10 +73,12 @@ import bioseq.common.templating.value_sequence;
 import bioseq.sequences;                       // Sequence alphabets and packed storage types.
 
 import bioseq.postgres.types.compact_sequence; // PostgreSQL sequence values and supported alphabets.
+import bioseq.postgres.storage.scanner;
 import bioseq.postgres.storage.manager; // Sequence locators, fragment writers and relation caches.
 
 
 import bioseq.postgres.table.io; // Column table row writes and per-row memory contexts.
+import bioseq.postgres.column.table_access; // Logical row number to PostgreSQL TID.
 import bioseq.io.options;                      // sequence_file_format, reader_options
 import bioseq.io.file_kind;                    // detect_sequence_file_kind, sequence_file_kind
 import bioseq.io.reader;                       // Stream sequence chunks and sample input headers.
@@ -99,6 +109,34 @@ using column_mapping_codec = bioseq::postgres::storage::io::sql_row_codecs::colu
     pg_unreachable();
 }
 
+// Backend-local, one-shot test state. Workers never access PostgreSQL test controls.
+#if defined(BIOSEQ_TEST_INDEXES)
+int load_failure_stage_for_test = 0;
+#endif
+
+void arm_load_failure_for_test(int stage) {
+#if defined(BIOSEQ_TEST_INDEXES)
+    if (stage < 0 || stage > 7)
+        raise_load_error_as_cpp(ERRCODE_INVALID_PARAMETER_VALUE, "load failure stage must be between zero and seven");
+    load_failure_stage_for_test = stage;
+#else
+    (void)stage;
+    raise_load_error_as_cpp(ERRCODE_FEATURE_NOT_SUPPORTED, "load failure injection requires a test build");
+#endif
+}
+
+/** Exercise rollback at ownership transitions without PostgreSQL calls on parser workers. */
+void inject_load_failure(int stage) {
+#if defined(BIOSEQ_TEST_INDEXES)
+    if (load_failure_stage_for_test == stage) {
+        load_failure_stage_for_test = 0;
+        raise_load_error_as_cpp(ERRCODE_INTERNAL_ERROR, fmt::format("injected load failure at stage {}", stage));
+    }
+#else
+    (void)stage;
+#endif
+}
+
 // Find the destination sequence  column.
 
 /// Find the installed `bioseq.seq` type.
@@ -112,6 +150,14 @@ using column_mapping_codec = bioseq::postgres::storage::io::sql_row_codecs::colu
     });
 }
 
+/** Classify header destinations by their base type while retaining declared IO.
+ * Domains and PostgreSQL name values participate in the same header inference
+ * as text; their original input functions still enforce constraints and layout. */
+[[nodiscard]] bool load_type_accepts_header(Oid type) {
+    const auto base = bioseq::postgres::support::invoke_pg_as_cpp([type] { return getBaseType(type); });
+    return base == TEXTOID || base == VARCHAROID || base == BPCHAROID || base == NAMEOID;
+}
+
 /** @brief Sequence and header columns, with the sequence alphabet and packing width. */
 struct load_columns {
     /// Header column nmber, starting at one, or zero to discard the header.
@@ -122,6 +168,10 @@ struct load_columns {
     std::uint8_t alphabet_code;
     /// Packed storage-unit width in bytes, read from the column type modifier.
     std::uint8_t byte_width;
+    std::int16_t alignment_attno{};
+    std::int16_t quality_attno{};
+    std::uint8_t quality_alphabet_code{};
+    std::uint8_t quality_byte_width{};
 };
 
 /**
@@ -130,7 +180,8 @@ struct load_columns {
  * @return Sequence column, first text column for headers, and sequence encoding.
  * @throws postgres_error If the table has zero or multiple sequence columns, or no sequence type modifier
  */
-[[nodiscard]] load_columns resolve_load_columns(Relation rel) {
+[[nodiscard]] load_columns resolve_load_columns(Relation rel, std::string_view quality_name = {},
+        bool fastq = false, std::string_view alignment_name = {}) {
     const TupleDesc td = RelationGetDescr(rel);
     const Oid seq_type_oid = load_seq_type_oid();
     if (!OidIsValid(seq_type_oid)) {
@@ -141,17 +192,32 @@ struct load_columns {
     std::int16_t header_attno = 0;
     std::int16_t seq_attno = 0;
     int seq_count = 0;
+    load_columns result{};
     for (int i = 0; i < td->natts; ++i) {
         const Form_pg_attribute attr = bioseq::postgres::support::tuple_descriptor_attribute(td, i);
         if (attr->attisdropped || attr->attnum <= 0) {
             continue;
         }
+        if (!alignment_name.empty() && alignment_name == NameStr(attr->attname)) {
+            result.alignment_attno = static_cast<std::int16_t>(i + 1);
+            continue;
+        }
         if (attr->atttypid == seq_type_oid) {
+            if (attr->atttypmod >= 0 && pgseq_is_cigar_alphabet(
+                    compact_sequence_stdc_type_params::decode(attr->atttypmod).alphabet_code)) continue;
+            if (attr->atttypmod >= 0 && is_quality_alphabet_code(
+                    compact_sequence_stdc_type_params::decode(attr->atttypmod).alphabet_code)) {
+                if (fastq && quality_name == NameStr(attr->attname)) {
+                    const auto type = compact_sequence_stdc_type_params::decode(attr->atttypmod);
+                    result.quality_attno = i + 1;
+                    result.quality_alphabet_code = type.alphabet_code;
+                    result.quality_byte_width = type.storage_unit_byte_width;
+                }
+                continue;
+            }
             ++seq_count;
             seq_attno = static_cast<std::int16_t>(i + 1);
-        } else if ((attr->atttypid == TEXTOID || attr->atttypid == VARCHAROID ||
-                    attr->atttypid == BPCHAROID) &&
-                   header_attno == 0) {
+        } else if (load_type_accepts_header(attr->atttypid) && header_attno == 0) {
             header_attno = static_cast<std::int16_t>(i + 1); // first text column
         }
     }
@@ -173,7 +239,18 @@ struct load_columns {
                                 "bioseq.seq('<alphabet>', <width>))");
     }
     const auto tp = compact_sequence_stdc_type_params::decode(seq_attr->atttypmod);
-    return load_columns{header_attno, seq_attno, tp.alphabet_code, tp.storage_unit_byte_width};
+    if (tp.alphabet_code >= pgseq_supported_biological_alphabets::alphabet_count
+        || !pgseq_supported_storage_unit_byte_widths::contains_runtime(tp.storage_unit_byte_width))
+        raise_load_error_as_cpp(ERRCODE_INVALID_TABLE_DEFINITION, "sequence destination requires an admitted biological alphabet and width");
+    if (seq_attr->attidentity || seq_attr->attgenerated)
+        raise_load_error_as_cpp(ERRCODE_INVALID_TABLE_DEFINITION, "sequence destination must be writable");
+    if (fastq && !result.quality_attno)
+        raise_load_error_as_cpp(ERRCODE_INVALID_TABLE_DEFINITION, "FASTQ quality destination is missing");
+    result.header_attno = header_attno;
+    result.seq_attno = seq_attno;
+    result.alphabet_code = tp.alphabet_code;
+    result.byte_width = tp.storage_unit_byte_width;
+    return result;
 }
 
 // Convert header values and write PostgreSQL rows.
@@ -185,8 +262,8 @@ namespace idp = bioseq::io::identifier_parser;
 enum class dest_kind : std::uint8_t {
     /// Text with no length limit, copied directly into a PostgreSQL text value.
     text,
-    /// Text whose input function checks the declared length limit.
-    text_with_typmod,
+    /// Text-like values requiring declared input for typmods, domains or name layout.
+    text_input,
     /// Scalar value parsed by its PostgreSQL input function.
     scalar,
     /// Range iput that also accepts inclusive `lo..hi` notation.
@@ -217,6 +294,16 @@ struct default_col {
     std::int16_t attno;
     /// Default expression evaluated by the PostgreSQL executor.
     ExprState* state;
+};
+
+/** Domain NULL checks cached per column for the lifetime of the load executor.
+ * Non-NULL inputs and evaluated defaults already pass through declared type
+ * coercion. This state covers explicit NULLs and absent values without defaults. */
+struct load_domain_column {
+    AttrNumber attribute;
+    Oid type;
+    bool has_default;
+    void* constraint_cache = nullptr;
 };
 
 /// Find a substring in a byte range that need not end with a NUL byte.
@@ -350,10 +437,14 @@ struct load_context {
     idp::identifier_parse_state parse_state;
     idp::identifier_writer_reference writer_ref;
     std::vector<dest_coercion> dest; // One entry per parser destination slot.
+    std::map<std::pair<std::uint8_t, std::uint8_t>, std::array<std::uint32_t, 256>> rank_mappings;
+    std::vector<bool> assigned_columns; // Explicit NULL values must not invoke column defaults.
     std::vector<default_col> defaults;
+    std::vector<load_domain_column> domain_columns;
     EState* estate = nullptr;
     ExprContext* econtext = nullptr;
     ResultRelInfo* result_rel_info = nullptr;
+    bool indexes_read_sequences = false;
 
     // Details included when PostgreSQL reports an error for the current record
     std::uint64_t record_no = 0;
@@ -408,6 +499,139 @@ struct load_error_context_scope {
     }
 };
 
+/** Run executor checks over bounded staged sources without publishing them.
+ * Temporary views are released before their provider and snapshot; DEFAULT
+ * values keep their original context. Scalar-only indexes avoid source reads. */
+template<std::invocable Action>
+void with_load_pending_sequences(load_context& ctx,
+        const bioseq::storage::pending_sequence_source* primary,
+        const bioseq::storage::pending_sequence_source* quality,
+        bool needs_sequences, Action action) {
+    if (!needs_sequences || (primary == nullptr && quality == nullptr)) {
+        action();
+        return;
+    }
+    Snapshot snapshot = nullptr;
+    bioseq::storage::pg_sequence_source_provider* provider = nullptr;
+    ExprContext* check_context = nullptr;
+    auto* const saved_context = ctx.estate->es_per_tuple_exprcontext;
+    const auto saved_memory = CurrentMemoryContext;
+    const std::array<AttrNumber, 2> attributes{primary ? ctx.cols.seq_attno : AttrNumber{0},
+        quality ? ctx.cols.quality_attno : AttrNumber{0}};
+    const std::array<const bioseq::storage::pending_sequence_source*, 2> sources{primary, quality};
+    std::array<Datum, 2> locators{};
+    for (std::size_t i = 0; i < attributes.size(); ++i)
+        if (attributes[i] > 0) locators[i] = ctx.slot->tts_values[attributes[i] - 1];
+    std::exception_ptr failure;
+    try {
+        bioseq::postgres::support::invoke_pg_as_cpp([&ctx, &snapshot, &check_context] {
+            bioseq::storage::flush_seq_cache_write_states(ctx.caches, GetCurrentSubTransactionId());
+            CommandCounterIncrement();
+            snapshot = RegisterSnapshot(GetTransactionSnapshot());
+            check_context = CreateExprContext(ctx.estate);
+            ctx.estate->es_per_tuple_exprcontext = check_context;
+        });
+        provider = bioseq::storage::create_scan_pg_sequence_source_provider(ctx.parent_rel, snapshot);
+        for (std::size_t i = 0; i < attributes.size(); ++i) {
+            if (attributes[i] <= 0) continue;
+            ctx.slot->tts_values[attributes[i] - 1] = bioseq::storage::promote_pending_pg_sequence_source(
+                provider, attributes[i], locators[i], *sources[i], check_context->ecxt_per_tuple_memory);
+        }
+        action();
+    } catch (...) { failure = std::current_exception(); }
+    ctx.estate->es_per_tuple_exprcontext = saved_context;
+    MemoryContextSwitchTo(saved_memory);
+    for (std::size_t i = 0; i < attributes.size(); ++i)
+        if (attributes[i] > 0) ctx.slot->tts_values[attributes[i] - 1] = locators[i];
+    const auto cleanup = [&failure](auto&& action) {
+        try { action(); } catch (...) { if (!failure) failure = std::current_exception(); }
+    };
+    if (check_context) cleanup([check_context, &failure] {
+        bioseq::postgres::support::invoke_pg_as_cpp([check_context, succeeded = !failure] { FreeExprContext(check_context, succeeded); });
+    });
+    if (provider) cleanup([provider, &failure] {
+        bioseq::postgres::support::invoke_pg_as_cpp([provider, succeeded = !failure] {
+            bioseq::storage::close_pg_sequence_source_provider(provider, succeeded);
+        });
+    });
+    if (snapshot) cleanup([snapshot] {
+        bioseq::postgres::support::invoke_pg_as_cpp([snapshot] { UnregisterSnapshot(snapshot); });
+    });
+    if (failure) std::rethrow_exception(failure);
+}
+
+/** Check NULL domain values which bypassed type input or a default coercion.
+ * Skip evaluated defaults: checking them twice could repeat a domain CHECK
+ * expression. PostgreSQL owns the cached constraint state in es_query_cxt. */
+void check_load_domain_nulls(load_context& ctx) {
+    for (auto& column : ctx.domain_columns) {
+        const auto index = static_cast<std::size_t>(column.attribute - 1);
+        if (!ctx.slot->tts_isnull[index]
+            || (!ctx.assigned_columns[index] && column.has_default)) continue;
+        ctx.current_column_name = NameStr(TupleDescAttr(ctx.parent_td, index)->attname);
+        bioseq::postgres::support::invoke_pg_as_cpp([&ctx, &column] {
+            // The output-pointer cache is the PostgreSQL domain_check API;
+            // ownership remains with the load executor's query context.
+            domain_check(Datum{0}, true, column.type, &column.constraint_cache, ctx.estate->es_query_cxt);
+        });
+        ctx.current_column_name = nullptr;
+    }
+}
+
+/** Check NOT NULL and CHECK constraints against original values before writing. */
+void check_load_constraints(load_context& ctx,
+        const bioseq::storage::pending_sequence_source* primary,
+        const bioseq::storage::pending_sequence_source* quality) {
+    if (!ctx.result_rel_info || !ctx.parent_rel->rd_att->constr) return;
+    const auto descriptor = ctx.parent_rel->rd_att;
+    bool needs_sequences = descriptor->constr->num_check != 0;
+    if (!needs_sequences && descriptor->constr->has_not_null) {
+        // A NOT NULL failure formats the complete row before raising 23502.
+        // Promote staged locators for that diagnostic, but leave successful
+        // NOT NULL-only rows on the existing path without source reads.
+        for (std::size_t index = 0; index < static_cast<std::size_t>(descriptor->natts); ++index) {
+            if (TupleDescAttr(descriptor, index)->attnotnull && ctx.slot->tts_isnull[index]) {
+                needs_sequences = true;
+                break;
+            }
+        }
+    }
+    with_load_pending_sequences(ctx, primary, quality, needs_sequences,
+        [&ctx] {
+            bioseq::postgres::support::invoke_pg_as_cpp([&ctx] {
+                ExecConstraints(ctx.result_rel_info, ctx.slot, ctx.estate);
+            });
+        });
+}
+
+/** Insert ordinary index entries and queue AFTER/constraint-trigger rechecks.
+ * The slot already carries the parent row's real TID. PostgreSQL evaluates
+ * expression/partial indexes and handles immediate or deferred uniqueness. */
+void index_load_row(load_context& ctx,
+        const bioseq::storage::pending_sequence_source* primary,
+        const bioseq::storage::pending_sequence_source* quality) {
+    if (!ctx.result_rel_info) return;
+    // AFTER-trigger WHEN expressions are evaluated while events are queued.
+    const bool needs_sequences = ctx.indexes_read_sequences
+        || (ctx.parent_rel->trigdesc && ctx.parent_rel->trigdesc->trig_insert_after_row);
+    with_load_pending_sequences(ctx, primary, quality, needs_sequences, [&ctx] {
+        bioseq::postgres::support::invoke_pg_as_cpp([&ctx] {
+            List* recheck_indexes = NIL;
+            if (ctx.result_rel_info->ri_NumIndices != 0) {
+#if PG_VERSION_NUM >= 190000
+                recheck_indexes = ExecInsertIndexTuples(
+                    ctx.result_rel_info, ctx.estate, 0, ctx.slot, NIL, nullptr);
+#else
+                recheck_indexes = ExecInsertIndexTuples(
+                    ctx.result_rel_info, ctx.slot, ctx.estate, false, false, nullptr, NIL, false);
+#endif
+            }
+            ExecARInsertTriggers(ctx.estate, ctx.result_rel_info, ctx.slot, recheck_indexes, nullptr);
+            list_free(recheck_indexes);
+        });
+    });
+}
+
 /// Convert parsed header fields into PostgreSQL values and write completed rows.
 struct pg_identifier_writer {
     /// Active load context that outlives this writer.
@@ -416,17 +640,32 @@ struct pg_identifier_writer {
     std::span<const dest_coercion> dest;
     /// Defaults applied to destination columns still set to NULL.
     std::span<const default_col> defaults;
+    /// Canonical fields use deterministic typed scalar spelling, including raw hex bytea.
+    bool canonical_fields{};
 
     /// Clear the row slot and set every column to SQL NULL.
     void begin_tuple() {
+        ctx.assigned_columns.assign(static_cast<std::size_t>(ctx.parent_td->natts), false);
         bioseq::postgres::support::invoke_pg_as_cpp([this] {
             bioseq::postgres::support::pg_slot_datums_view{ctx.slot}.clear_all_to_null();
         });
     }
 
+    /** Reject canonical keys which collapse onto one already populated destination. */
+    void check_canonical_assignment(idp::destination_slot slot) const {
+        if (canonical_fields && ctx.assigned_columns[dest[slot].attno - 1]
+            && std::find(ctx.routing.identifier_slots.begin(), ctx.routing.identifier_slots.end(), slot)
+                == ctx.routing.identifier_slots.end())
+            raise_load_error_as_cpp(ERRCODE_INVALID_COLUMN_REFERENCE,
+                "canonical metadata assigns destination column \"" + dest[slot].column_name
+                    + "\" more than once; use exact column names or explicit mappings");
+    }
+
     /// Set one mapped column to SQL NULL.
     /// @param slot Parser destination number, starting at zero.
     void set_null(idp::destination_slot slot) {
+        check_canonical_assignment(slot);
+        ctx.assigned_columns[dest[slot].attno - 1] = true;
         bioseq::postgres::support::pg_slot_datums_view{ctx.slot}.set_null(dest[slot].attno);
     }
     /// Convert one parsed field to its PostgreSQL column type.
@@ -435,7 +674,15 @@ struct pg_identifier_writer {
     /// @param len Field length  in bytes.
     /// @throws postgres_error If conversion or allocation fails.
     void set_field(idp::destination_slot slot, const char* data, std::int32_t len) {
+        if (len < 0 || (len != 0 && (data == nullptr || std::memchr(data, '\0', static_cast<std::size_t>(len)) != nullptr)))
+            raise_load_error_as_cpp(ERRCODE_INVALID_TEXT_REPRESENTATION,
+                "header/metadata field contains NUL or an invalid byte length");
+        if (len != 0) bioseq::postgres::support::invoke_pg_as_cpp([data, len] {
+            static_cast<void>(pg_verify_mbstr(GetDatabaseEncoding(), data, len, false));
+        });
         const dest_coercion& dc = dest[slot];
+        check_canonical_assignment(slot);
+        ctx.assigned_columns[dc.attno - 1] = true;
         ctx.current_column_name = dc.column_name.c_str(); // Name the column if conversion fails.
         const MemoryContext per_tuple = get_column_write_per_tuple_context(ctx.write_state);
         Datum v;
@@ -446,6 +693,13 @@ struct pg_identifier_writer {
                 MemoryContextSwitchTo(old);
                 return result;
             });
+        } else if (canonical_fields || dc.kind == dest_kind::text_input) {
+            // Headers retain their exact whitespace through domain/name/varchar
+            // input; only the existing non-text external-field adapter trims.
+            const bioseq::postgres::support::memory_context_scope scope{per_tuple};
+            const auto type = TupleDescAttr(ctx.parent_td, dc.attno - 1)->atttypid;
+            v = bioseq::postgres::storage::io::parse_io_scalar(
+                {data, static_cast<std::size_t>(len)}, type, dc.input_fn, dc.io_param, dc.typmod);
         } else { // Values that need PostgreSQL type conversion.
             char* cstr = make_cstr(data, len, dc, per_tuple);
             v = bioseq::postgres::support::invoke_pg_as_cpp([per_tuple, &dc, cstr] {
@@ -464,11 +718,13 @@ struct pg_identifier_writer {
     /// @throws postgres_error If a efault, constraint or write fails.
     ///
     /// Keep temporary values alive until write_column_row has copied their bytes.
-    void end_tuple() {
+    void end_tuple() { end_tuple(nullptr, nullptr); }
+    void end_tuple(const bioseq::storage::pending_sequence_source* primary,
+                   const bioseq::storage::pending_sequence_source* quality) {
         // Apply defaults to columns still set to NULL. Keep values allocated by default
         // expressions alive until write_column_row has copied them
         for (const default_col& d : defaults) {
-            if (!ctx.slot->tts_isnull[d.attno - 1]) {
+            if (ctx.assigned_columns[d.attno - 1] || !ctx.slot->tts_isnull[d.attno - 1]) {
                 continue;
             }
             bool isnull = false;
@@ -483,11 +739,52 @@ struct pg_identifier_writer {
         }
         bioseq::postgres::support::invoke_pg_as_cpp(
             [this] { bioseq::postgres::support::pg_slot_datums_view{ctx.slot}.store_virtual(); });
-        if (ctx.result_rel_info && ctx.parent_rel->rd_att->constr) {
-            bioseq::postgres::support::invoke_pg_as_cpp(
-                [this] { ExecConstraints(ctx.result_rel_info, ctx.slot, ctx.estate); });
+        check_load_domain_nulls(ctx);
+        check_load_constraints(ctx, primary, quality);
+        // FASTA can supply a declared quality DEFAULT. Persist that ordinary
+        // SQL value through the same fragment manager as INSERT, so it has a
+        // source epoch and participates in normal symbol_counts maintenance.
+        std::vector<bioseq::storage::pending_sequence_source> default_sources;
+        std::vector<std::pair<AttrNumber, Datum>> default_sequence_values;
+        for (const default_col& d : defaults) {
+            const auto* attribute = TupleDescAttr(ctx.parent_td, d.attno - 1);
+            if (ctx.slot->tts_isnull[d.attno - 1] || attribute->atttypid != load_seq_type_oid()
+                || attribute->atttypmod < 0 || !is_quality_alphabet_code(
+                    compact_sequence_stdc_type_params::decode(attribute->atttypmod).alphabet_code)) continue;
+            auto* flat = bioseq::postgres::support::invoke_pg_as_cpp([this, &d] {
+                const auto previous = MemoryContextSwitchTo(get_column_write_per_tuple_context(ctx.write_state));
+                auto* value = reinterpret_cast<bioseq::pg_types::seq*>(
+                    PG_DETOAST_DATUM_COPY(ctx.slot->tts_values[d.attno - 1]));
+                MemoryContextSwitchTo(previous);
+                return value;
+            });
+            if (bioseq::storage::is_locator_stub(flat)) continue; // Actual FASTQ field is already staged.
+            auto pending = bioseq::postgres::support::invoke_pg_as_cpp([this, &d, flat] {
+                return bioseq::storage::bioseq_default_storage_manager::insert_payload_as_fragments(
+                    ctx.main_relid, ctx.main_storage_id, ctx.db_oid, ctx.spc_oid, ctx.main_relfilenode,
+                    d.attno, ctx.parent_td, flat, ctx.cap_bytes, ctx.caches);
+            });
+            const auto locator = pending.locator();
+            auto* stub = bioseq::postgres::support::invoke_pg_as_cpp([this, flat, locator] {
+                return bioseq::storage::alloc_locator_stub_in(get_column_write_per_tuple_context(ctx.write_state),
+                    flat->alphabet_code, flat->storage_unit_byte_width, flat->padding_letters,
+                    locator.logical_length, locator, flat->encoding, flat->space);
+            });
+            ctx.slot->tts_values[d.attno - 1] = PointerGetDatum(stub);
+            default_sources.push_back(std::move(pending));
+            default_sequence_values.emplace_back(d.attno, PointerGetDatum(flat));
         }
-        (void)write_column_row(ctx.write_state, ctx.slot->tts_values, ctx.slot->tts_isnull);
+        const auto row_number = write_column_row(ctx.write_state, ctx.slot->tts_values, ctx.slot->tts_isnull);
+        bioseq::postgres::support::invoke_pg_as_cpp([this, row_number] {
+            ctx.slot->tts_tableOid = ctx.main_relid;
+            ctx.slot->tts_tid = row_number_to_tid(row_number);
+        });
+        // Parent storage keeps locators; index expressions see complete DEFAULT
+        // values and bounded staged views for the streamed input columns.
+        for (const auto& [attribute, value] : default_sequence_values)
+            ctx.slot->tts_values[attribute - 1] = value;
+        index_load_row(ctx, primary, quality);
+        for (auto& pending : default_sources) pending.publish_after_parent_row();
         // The row  writer has copied referenced values, so temporary memory can now be reused.
         if (ctx.econtext) {
             bioseq::postgres::support::invoke_pg_as_cpp([this] { ResetExprContext(ctx.econtext); });
@@ -523,9 +820,16 @@ void write_parent_row(load_context& ctx,
                       std::uint8_t byte_width,
                       std::uint16_t last_pad,
                       sequence_size_t total_bp,
-                      bioseq::storage::pending_sequence_source&& pending_source) {
-    const bioseq::storage::sequence_locator locator = pending_source.locator();
-    bioseq::pg_types::seq* stub = bioseq::postgres::support::invoke_pg_as_cpp(
+                      bioseq::storage::pending_sequence_source* pending_source,
+                      bioseq::storage::pending_sequence_source* quality_source = nullptr,
+                      std::uint16_t quality_padding = 0,
+                      bool header_is_null = false,
+                      bool canonical = false,
+                      const idp::canonical_header* parsed_canonical = nullptr) {
+    bioseq::pg_types::seq* stub = nullptr;
+    if (pending_source) {
+    const auto locator = pending_source->locator();
+    stub = bioseq::postgres::support::invoke_pg_as_cpp(
         [write_state = ctx.write_state, alphabet_code, byte_width, last_pad, total_bp, locator] {
             return bioseq::storage::alloc_locator_stub_in(
                 get_column_write_per_tuple_context(write_state),
@@ -535,26 +839,45 @@ void write_parent_row(load_context& ctx,
                 total_bp,
                 locator);
         });
+    }
 
     ++ctx.record_no;
     load_error_context_scope error_context{ctx, header};
 
     tuple_writer.begin_tuple(); // Begin with all columns set to NULL.
-    bioseq::postgres::support::pg_slot_datums_view{ctx.slot}.set_raw(
+    ctx.assigned_columns[ctx.cols.seq_attno - 1] = true;
+    if (pending_source) bioseq::postgres::support::pg_slot_datums_view{ctx.slot}.set_raw(
         ctx.cols.seq_attno, bioseq::postgres::support::pg_datum::from_pointer(stub));
+    if (ctx.cols.quality_attno && (canonical || quality_source))
+        ctx.assigned_columns[ctx.cols.quality_attno - 1] = true;
+    if (quality_source) {
+        auto* quality_stub = bioseq::postgres::support::invoke_pg_as_cpp([&ctx, quality_source, quality_padding] {
+            return bioseq::storage::alloc_locator_stub_in(get_column_write_per_tuple_context(ctx.write_state),
+                ctx.cols.quality_alphabet_code, ctx.cols.quality_byte_width, quality_padding,
+                quality_source->locator().logical_length, quality_source->locator());
+        });
+        bioseq::postgres::support::pg_slot_datums_view{ctx.slot}.set_raw(
+            ctx.cols.quality_attno, bioseq::postgres::support::pg_datum::from_pointer(quality_stub));
+    }
 
+    tuple_writer.canonical_fields = canonical;
     if (ctx.parser_active) {
-        auto routed = idp::parse_and_route_header(
-            ctx.effective_fmt, header, ctx.routing, ctx.parse_state, ctx.writer_ref);
+        auto routed = parsed_canonical
+            ? idp::route_canonical_header(*parsed_canonical, ctx.routing, ctx.writer_ref, header_is_null)
+            : idp::parse_and_route_header(ctx.effective_fmt, header, ctx.routing, ctx.parse_state, ctx.writer_ref);
         if (!routed) {
             raise_load_error_as_cpp(ERRCODE_DATA_EXCEPTION, routed.error());
         }
+    } else if (ctx.cols.header_attno != 0 && header_is_null) {
+        ctx.assigned_columns[ctx.cols.header_attno - 1] = true;
     } else if (ctx.cols.header_attno != 0) {
         if (header.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
             raise_load_error_as_cpp(ERRCODE_PROGRAM_LIMIT_EXCEEDED,
                                     "FASTA/FASTQ header exceeds INT_MAX");
         }
         text* htext = bioseq::postgres::support::invoke_pg_as_cpp([&ctx, header] {
+            static_cast<void>(pg_verify_mbstr(GetDatabaseEncoding(), header.data(),
+                static_cast<int>(header.size()), false));
             const MemoryContext old =
                 MemoryContextSwitchTo(get_column_write_per_tuple_context(ctx.write_state));
             text* result = cstring_to_text_with_len(header.data(), static_cast<int>(header.size()));
@@ -564,6 +887,9 @@ void write_parent_row(load_context& ctx,
         bioseq::postgres::support::pg_slot_datums_view{ctx.slot}.set_raw(
             ctx.cols.header_attno, bioseq::postgres::support::pg_datum::from_pointer(htext));
     }
-    tuple_writer.end_tuple(); // Fill defaults, check constraints and write the row.
-    pending_source.publish_after_parent_row();
+    tuple_writer.end_tuple(pending_source, quality_source); // Check both staged values before publication.
+    if (quality_source) inject_load_failure(2);
+    if (pending_source) pending_source->publish_after_parent_row();
+    if (quality_source) inject_load_failure(3);
+    if (quality_source) quality_source->publish_after_parent_row();
 }

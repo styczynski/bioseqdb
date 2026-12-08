@@ -22,7 +22,7 @@ TEST_CASE("exact Python slicing examples and sequence algebra",
     const auto elements = query_one(
         ctx,
         "WITH v(s) AS (VALUES "
-        " ('ACGTA'::bioseq.seq('dna4',32))) "
+        " ('ACGTA'::bioseq.seq('dna4',64))) "
         "SELECT s[0]::text, s[4]::text, s[-1]::text, s[-5]::text, "
         "       s[5] IS NULL, s[-6] IS NULL FROM v;");
     REQUIRE(elements[0] == "A");
@@ -35,7 +35,7 @@ TEST_CASE("exact Python slicing examples and sequence algebra",
     const auto slices = query_one(
         ctx,
         "WITH v(s) AS (VALUES "
-        " ('ACGTA'::bioseq.seq('dna4',32))) "
+        " ('ACGTA'::bioseq.seq('dna4',64))) "
         "SELECT s[:2]::text, s[2:]::text, s[1:4]::text, "
         "       s[1:-1]::text, s[-4:-1]::text, "
         "       s[-100:100]::text, bioseq.len(s[4:2]), "
@@ -52,7 +52,7 @@ TEST_CASE("exact Python slicing examples and sequence algebra",
     const auto null_bounds = query_one(
         ctx,
         "WITH v(s) AS (VALUES "
-        " ('ACGTA'::bioseq.seq('dna4',32))) "
+        " ('ACGTA'::bioseq.seq('dna4',64))) "
         "SELECT s[NULL::bigint:2] IS NULL, "
         "       s[:NULL::bigint] IS NULL FROM v;");
     REQUIRE(null_bounds[0] == "t");
@@ -61,13 +61,13 @@ TEST_CASE("exact Python slicing examples and sequence algebra",
     REQUIRE(query_scalar(
         ctx,
         "SELECT (('CTAGTCACTGTAGCCTGATCGTAGCTAGT' "
-        "         ::bioseq.seq('dna4',32))[4:9])::text;") == "TCACT");
+        "         ::bioseq.seq('dna4',64))[4:9])::text;") == "TCACT");
 
     const auto algebra = query_one(
         ctx,
         "WITH v(a,b) AS (VALUES "
-        " ('ACGTACGTACGT'::bioseq.seq('dna4',32), "
-        "  'TTGCAAGCTTAA'::bioseq.seq('dna4',32))) "
+        " ('ACGTACGTACGT'::bioseq.seq('dna4',64), "
+        "  'TTGCAAGCTTAA'::bioseq.seq('dna4',64))) "
         "SELECT (((a[:10])[5:] OPERATOR(bioseq.||) b[5:10])"
         "          [1:-1])::text, "
         "       (a[6:10] OPERATOR(bioseq.||) b[5:9])::text, "
@@ -86,14 +86,16 @@ TEST_CASE("sliced mmsearch helpers bind one stable owner",
         "sequence_acceptance_match_binding_target";
     constexpr std::string_view secondary_table =
         "sequence_acceptance_match_binding_secondary";
-    auto ctx = fresh_context({target_table, secondary_table});
+    constexpr std::string_view cartesian_table =
+        "sequence_acceptance_match_binding_cartesian";
+    auto ctx = fresh_context({target_table, secondary_table, cartesian_table});
     const std::string motif = sequence_acceptance_match_binding_motif();
     const std::string short_motif = motif.substr(0u, 96u);
     create_seq_table(
         ctx,
         seq_table_spec{
             .name = std::string{target_table},
-            .typmod = {.alphabet = "dna4", .width = 32},
+            .typmod = {.alphabet = "dna4", .width = 64},
             .seq_columns = 1,
             .using_bioseq = true,
         },
@@ -102,18 +104,18 @@ TEST_CASE("sliced mmsearch helpers bind one stable owner",
         ctx,
         seq_table_spec{
             .name = std::string{secondary_table},
-            .typmod = {.alphabet = "dna4", .width = 32},
+            .typmod = {.alphabet = "dna4", .width = 64},
             .seq_columns = 1,
             .using_bioseq = true,
         },
         {seq_row{.pk = 1, .sequences = {short_motif}}});
     exec_sql(ctx, fmt::format(
         "CREATE TEMP TABLE sequence_acceptance_match_binding_queries ("
-        " id integer PRIMARY KEY, seq bioseq.seq('dna4',32)); "
+        " id integer PRIMARY KEY, seq bioseq.seq('dna4',64)); "
         "INSERT INTO sequence_acceptance_match_binding_queries VALUES "
-        " (1, '{}'::bioseq.seq('dna4',32)),"
-        " (2, '{}'::bioseq.seq('dna4',32)),"
-        " (3, '{}'::bioseq.seq('dna4',32));",
+        " (1, '{}'::bioseq.seq('dna4',64)),"
+        " (2, '{}'::bioseq.seq('dna4',64)),"
+        " (3, '{}'::bioseq.seq('dna4',64));",
         motif, short_motif, motif));
     exec_sql(ctx,
         "SET max_parallel_workers_per_gather = 0; "
@@ -129,6 +131,7 @@ TEST_CASE("sliced mmsearch helpers bind one stable owner",
 
     /* Check that match-result bindings survive each supported plan wrapper.
      * The SQL cases below also check that helpers return alignment results. */
+    guc_scope custom_scans_enabled(ctx, "bioseq.planner.custom_scan.enabled", "on");
     const auto wrapper_receipt = query_one(
         ctx,
         "SELECT exact_owner_found::text, clone_applied::text, "
@@ -141,13 +144,33 @@ TEST_CASE("sliced mmsearch helpers bind one stable owner",
         "originals_unchanged::text, sibling_unchanged::text, "
         "duplicate_owner_rejected::text, "
         "unknown_wrapper_rejected::text, "
-        "group_result_qual_rejected::text "
+        "group_result_qual_rejected::text, "
+        "foreign_hash_preserved::text, foreign_merge_preserved::text, "
+        "foreign_root_mmsearch_rejected::text, "
+        "foreign_algorithm_mmsearch_rejected::text, "
+        "foreign_unowned_rejected::text, non_nest_current_pair_rejected::text, "
+        "bare_result_preserved::text, group_result_preserved::text, "
+        "unique_gather_rejected::text, project_set_gather_rejected::text, "
+        "descendant_result_leaves_safe::text, descendant_wrapped_owner_found::text, "
+        "descendant_restriction_identity_preserved::text "
         "FROM bioseq_internal."
         "match_helper_wrapper_propagation_probe();");
-    REQUIRE(wrapper_receipt.size() == 19u);
+    REQUIRE(wrapper_receipt.size() == 32u);
     for (const auto& field : wrapper_receipt) {
         REQUIRE(field.has_value());
         REQUIRE(*field == "true");
+    }
+    {
+        guc_scope custom_scans_disabled(ctx, "bioseq.planner.custom_scan.enabled", "off");
+        const auto disabled_receipt = query_one(ctx,
+            "SELECT (NOT foreign_hash_preserved)::text, "
+            "(NOT foreign_merge_preserved)::text "
+            "FROM bioseq_internal.match_helper_wrapper_propagation_probe();");
+        REQUIRE(disabled_receipt.size() == 2u);
+        for (const auto& field : disabled_receipt) {
+            REQUIRE(field.has_value());
+            REQUIRE(*field == "true");
+        }
     }
     const auto executor_translation_receipt = query_one(
         ctx,
@@ -175,7 +198,7 @@ TEST_CASE("sliced mmsearch helpers bind one stable owner",
         "SELECT bioseq.query_len(t.seq0), bioseq.target_len(t.seq0), "
         "       bioseq.cigar(t.seq0) "
         "FROM {} AS t "
-        "WHERE mmsearch(t.seq0, '{}'::bioseq.seq('dna4',32))",
+        "WHERE mmsearch(t.seq0, '{}'::bioseq.seq('dna4',64))",
         target_table, motif));
     REQUIRE(base_owner_rows.size() == 1u);
     REQUIRE(base_owner_rows.front()[0]
@@ -198,7 +221,7 @@ TEST_CASE("sliced mmsearch helpers bind one stable owner",
         "         bioseq.query_end(t.pk) AS query_end, "
         "         bioseq.cigar(t.pk) AS lineage_cigar "
         "  FROM {} AS t "
-        "  WHERE mmsearch(t.seq0, '{}'::bioseq.seq('dna4',32))"
+        "  WHERE mmsearch(t.seq0, '{}'::bioseq.seq('dna4',64))"
         ") "
         "SELECT owned.query_len, owned.target_len, owned.exact_cigar, "
         "       owned.query_start, owned.query_end, owned.lineage_cigar "
@@ -257,7 +280,7 @@ TEST_CASE("sliced mmsearch helpers bind one stable owner",
         "FROM {} AS t "
         "INNER JOIN sequence_acceptance_match_binding_queries AS q "
         "ON q.id=2 AND mmsearch(t.seq0[128:224],q.seq) "
-        "WHERE mmsearch(t.seq0, '{}'::bioseq.seq('dna4',32))",
+        "WHERE mmsearch(t.seq0, '{}'::bioseq.seq('dna4',64))",
         target_table, motif));
     REQUIRE(base_outer_ambiguous.sqlstate == "42702");
     REQUIRE(base_outer_ambiguous.contains(
@@ -420,7 +443,7 @@ TEST_CASE("sliced mmsearch helpers bind one stable owner",
     const std::string base_param_execution = fmt::format(
         "EXECUTE sequence_acceptance_base_param_sliced_join({});",
         format_literal(
-            motif, seq_typmod{.alphabet = "dna4", .width = 32}));
+            motif, seq_typmod{.alphabet = "dna4", .width = 64}));
     const auto base_param_plan = explain_text<false>(
         ctx, base_param_execution);
     REQUIRE(std::count_if(
@@ -448,6 +471,19 @@ TEST_CASE("sliced mmsearch helpers bind one stable owner",
         "DEALLOCATE sequence_acceptance_base_param_sliced_join; "
         "RESET plan_cache_mode;");
 
+    /* Use two complete occurrences for the Cartesian-product check. The
+     * shared fixture's truncated second occurrence can fail the ordinary
+     * secondary-score threshold and must remain unchanged for sliced helpers. */
+    create_seq_table(
+        ctx,
+        seq_table_spec{
+            .name = std::string{cartesian_table},
+            .typmod = {.alphabet = "dna4", .width = 64},
+            .seq_columns = 1,
+            .using_bioseq = true,
+        },
+        {seq_row{.pk = 1, .sequences = {motif + motif}}});
+
     /* The base filter and join search the same target with different query
      * expressions. Each needs its own scan, and mmsearch must be removed from
      * the ordinary SQL filters. */
@@ -458,9 +494,9 @@ TEST_CASE("sliced mmsearch helpers bind one stable owner",
         "ON q.id=1 AND mmsearch(t.seq0, q.seq[0:]) "
         "WHERE mmsearch(t.seq0, {}) "
         "ORDER BY t.pk, q.id",
-        target_table,
+        cartesian_table,
         format_literal(
-            motif, seq_typmod{.alphabet = "dna4", .width = 32}));
+            motif, seq_typmod{.alphabet = "dna4", .width = 64}));
     const auto base_const_same_target_plan = explain_text<false>(
         ctx, base_const_same_target_sql);
     REQUIRE(std::count_if(
@@ -481,20 +517,20 @@ TEST_CASE("sliced mmsearch helpers bind one stable owner",
         base_const_same_target_plan, "Filter: mmsearch"));
     REQUIRE_FALSE(plan_contains(
         base_const_same_target_plan, "Join Filter: mmsearch"));
-    /* Each search returns two rows on its own Combining them must produce
+    /* Each search must retain two rows on its own. Combining them must produce
      * all four pairs. */
     const auto base_const_rows = query_rows(ctx, fmt::format(
         "SELECT t.pk FROM {} AS t WHERE mmsearch(t.seq0, {}) "
         "ORDER BY t.pk",
-        target_table,
+        cartesian_table,
         format_literal(
-            motif, seq_typmod{.alphabet = "dna4", .width = 32})));
+            motif, seq_typmod{.alphabet = "dna4", .width = 64})));
     const auto sliced_query_rows = query_rows(ctx, fmt::format(
         "SELECT t.pk, q.id FROM {} AS t "
         "INNER JOIN sequence_acceptance_match_binding_queries AS q "
         "ON q.id=1 AND mmsearch(t.seq0, q.seq[0:]) "
         "ORDER BY t.pk, q.id",
-        target_table));
+        cartesian_table));
     REQUIRE(base_const_rows.size() == 2u);
     REQUIRE(sliced_query_rows.size() == 2u);
     const auto base_const_same_target_rows = query_rows(

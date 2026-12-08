@@ -80,7 +80,7 @@ import bioseq.postgres.support; // bioseq::postgres::support::try_open_postgres_
 import bioseq.postgres.support.datums;
 import bioseq.postgres.sql_boundary;
 import bioseq.postgres.storage.manager; // seq_caches, sequence_locator, format helpers
-import bioseq.postgres.storage.scanner.lazy_binding; // Read sequence fragments through a PostgreSQL snapshot.
+import bioseq.postgres.storage.scanner; // Packed bindings and codec-aware source promotion.
 import bioseq.storage.layout;           // sequence_locator
 import bioseq.storage.size;             // sequence_size_t
 import bioseq.indexing.type; // sequence_index_layout, index_sub_key_t, k_max_index_chunk_size_bytes, sentinels
@@ -139,12 +139,28 @@ struct sequence_index_storage {
     std::uint32_t shard_idx_ = 0;
     std::uint64_t query_key_ = 0;
     MemoryContext own_mctx_ = nullptr;
+    Snapshot read_snapshot_ = nullptr; // borrowed registered query snapshot; writer paths leave unset
     mutable Oid index_relid_ = InvalidOid;
     mutable std::int64_t* decoded_ = nullptr;
     mutable std::size_t decoded_units_ = 0;
     mutable std::size_t decoded_bytes_ = 0;
     mutable bool decoded_valid_ = false;
     std::size_t planned_bytes_ = std::numeric_limits<std::size_t>::max();
+
+    /** Borrow a registered MVCC query snapshot; the caller owns its lifetime. */
+    void bind_read_snapshot(Snapshot snapshot) {
+        bioseq::postgres::support::invoke_pg_as_cpp([snapshot] {
+            if (!snapshot || snapshot->snapshot_type != SNAPSHOT_MVCC || snapshot->regd_count == 0)
+                ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+                    errmsg("quality index read requires a registered MVCC snapshot")));
+        });
+        if (decoded_valid_ && read_snapshot_ != snapshot)
+            bioseq::postgres::support::invoke_pg_as_cpp([] {
+                ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+                    errmsg("cannot change an active quality index read snapshot")));
+            });
+        read_snapshot_ = snapshot;
+    }
 
     sequence_index_storage() = default;
     sequence_index_storage(const sequence_index_storage&) = delete;
@@ -170,6 +186,7 @@ struct sequence_index_storage {
         shard_idx_ = o.shard_idx_;
         query_key_ = o.query_key_;
         own_mctx_ = o.own_mctx_;
+        read_snapshot_ = std::exchange(o.read_snapshot_, nullptr);
         index_relid_ = o.index_relid_;
         decoded_ = o.decoded_;
         decoded_units_ = o.decoded_units_;
@@ -188,10 +205,12 @@ struct sequence_index_storage {
             own_mctx_ == nullptr,
             "sequence_index_storage must be close_checked or abandoned before destruction");
         own_mctx_ = nullptr;
+        read_snapshot_ = nullptr;
         decoded_ = nullptr;
     }
     /// Delete the buffer memory context, converting PostgreSQL errors to C++ exceptions.
     void close_checked() {
+        read_snapshot_ = nullptr;
         if (own_mctx_ != nullptr) {
             MemoryContext finished_context = std::exchange(own_mctx_, nullptr);
             decoded_ = nullptr;
@@ -202,6 +221,7 @@ struct sequence_index_storage {
     /// Clear handles after a PostgreSQL error and leave memory release  to, transaction cleanup
     void abandon_after_pg_error_noexcept() noexcept {
         own_mctx_ = nullptr;
+        read_snapshot_ = nullptr;
         decoded_ = nullptr;
         decoded_units_ = 0;
         decoded_bytes_ = 0;
@@ -237,9 +257,10 @@ struct sequence_index_storage {
         const Oid ns = bioseq_internal_ns();
         Oid rid = get_relname_relid(nm.c_str(), ns);
         if (!OidIsValid(rid) && create_if_missing) {
-            const char* pk = persistence_kw_for(user_relid_);
+            const char* pk = lock_index_source_for_creation(
+                user_relid_, db_oid_, tablespace_oid_, main_relfilenode_, column_attno_);
             std::string ddl = fmt::format(
-                "CREATE {} TABLE IF NOT EXISTS bioseq_internal.{} ("
+                "CREATE {} TABLE bioseq_internal.{} ("
                 "query_key BIGINT NOT NULL, chunk_bytes INT NOT NULL, blob BYTEA NOT NULL, "
                 "PRIMARY KEY (query_key)) USING heap;",
                 pk,
@@ -253,6 +274,8 @@ struct sequence_index_storage {
             rid = get_relname_relid(nm.c_str(), ns);
             if (!OidIsValid(rid))
                 index_error("failed to create inline seqidx table");
+            record_created_index_source_dependency(rid, nm.c_str(), user_relid_,
+                db_oid_, tablespace_oid_, main_relfilenode_, column_attno_);
         }
         index_relid_ = rid;
         return rid;
@@ -331,8 +354,8 @@ struct sequence_index_storage {
         bioseq::postgres::support::invoke_pg_as_cpp([&key, query_key] {
             ScanKeyInit(&key, 1, BTEqualStrategyNumber, F_INT8EQ, query_key);
         });
-        SysScanDesc scan = bioseq::postgres::support::invoke_pg_as_cpp([rel, pk, &key] {
-            return systable_beginscan(rel, pk, OidIsValid(pk), nullptr, 1, &key);
+        SysScanDesc scan = bioseq::postgres::support::invoke_pg_as_cpp([rel, pk, &key, snapshot = read_snapshot_] {
+            return systable_beginscan(rel, pk, OidIsValid(pk), snapshot, 1, &key);
         });
         HeapTuple tuple = bioseq::postgres::support::invoke_pg_as_cpp([scan] {
             inject_inline_sequence_pg_leaf_failure(inline_sequence_pg_leaf_failure::tuple_read);
@@ -457,16 +480,22 @@ struct sequence_index_storage {
         std::string sql = fmt::format("DELETE FROM bioseq_internal.{} WHERE query_key = {}",
                                       quote_identifier(this_table_name().c_str()),
                                       (long long)query_key_);
-        if (SPI_connect() == SPI_OK_CONNECT) {
-            SPI_execute(sql.c_str(), false, 0);
-            SPI_finish();
-        }
+        bioseq::postgres::support::spi_session spi;
+        if (spi.connect() != SPI_OK_CONNECT)
+            minimizer_generation_storage_error("sequence index cleanup SPI_connect failed");
+        const int status = bioseq::postgres::support::invoke_extension_internal_sql_as_cpp(
+            "bioseq", [&sql] { return SPI_execute(sql.c_str(), false, 0); });
+        if (status != SPI_OK_DELETE)
+            minimizer_generation_storage_error("sequence index cleanup returned an unexpected SPI status");
+        if (spi.finish() != SPI_OK_FINISH)
+            minimizer_generation_storage_error("sequence index cleanup SPI_finish failed");
         decoded_valid_ = false;
     }
     /// Drop the tables whose names identify shards of the named index.
     void clear(std::string_view name);
     /// Rebind this handle to one sequence row without reallocating its context.
     void reset_entity(const sequence_locator& loc, std::uint64_t sequence_rowno) {
+        read_snapshot_ = nullptr;
         bucket_idx_ = static_cast<std::uint8_t>(loc.bucket_index);
         shard_idx_ = loc.shard_index;
         query_key_ = sequence_rowno;
@@ -564,9 +593,10 @@ struct table_index_storage {
         const Oid ns = bioseq_internal_ns();
         Oid rid = get_relname_relid(nm.c_str(), ns);
         if (!OidIsValid(rid) && create) {
-            const char* pk = persistence_kw_for(user_relid_);
+            const char* pk = lock_index_source_for_creation(
+                user_relid_, db_oid_, tablespace_oid_, main_relfilenode_, column_attno_);
             std::string ddl = fmt::format(
-                "CREATE {} TABLE IF NOT EXISTS bioseq_internal.{} ("
+                "CREATE {} TABLE bioseq_internal.{} ("
                 "chunk_no BIGINT NOT NULL, chunk_bytes INT NOT NULL, blob BYTEA NOT NULL, "
                 "PRIMARY KEY (chunk_no)) USING heap;",
                 pk,
@@ -578,6 +608,8 @@ struct table_index_storage {
                     quote_identifier(nm.c_str()))
                     .c_str());
             rid = get_relname_relid(nm.c_str(), ns);
+            record_created_index_source_dependency(rid, nm.c_str(), user_relid_,
+                db_oid_, tablespace_oid_, main_relfilenode_, column_attno_);
         }
         index_relid_ = rid;
         return rid;
@@ -804,48 +836,83 @@ inline void table_index_storage::for_each_sequence(p_callback&& loader) {
     std::vector<char> nullbuf(td->natts);
     bool* nulls = reinterpret_cast<bool*>(nullbuf.data());
     std::uint64_t rowno = 0;
-    while (read_next_column_row(rs, valp, nulls, &rowno)) {
-        if (nulls[column_attno_ - 1])
-            continue;
-        MemoryContextReset(inner);
-        MemoryContext previous_context = MemoryContextSwitchTo(inner);
-        auto hdr_detoasted = bioseq::postgres::support::detoast_as<bioseq::pg_types::seq>(
-            bioseq::postgres::support::pg_datum::from_raw(valp[column_attno_ - 1]));
-        bioseq::pg_types::seq* hdr = hdr_detoasted.ptr;
-        MemoryContextSwitchTo(previous_context);
-        const std::uint8_t alpha = hdr->alphabet_code;
-        const std::uint8_t bw = logical_storage_unit_byte_width(hdr);
-        if (!is_locator_stub(hdr)) {
-            bioseq::pg_types::seq::dispatch_instance(
-                alpha, bw, [hdr, &loader, rowno, total]<class p_sequence_type>() {
-                    compact_sequence_range<p_sequence_type> rng{*hdr};
-                    const auto view = bioseq::storage::make_lazy_sequence_view(rng);
-                    loader(view, static_cast<std::size_t>(rowno), total);
-                });
-        } else {
-            const sequence_locator loc = decode_locator_from_stub(hdr);
-            bioseq::pg_types::seq::dispatch_instance(
-                alpha, bw, [this, &loader, loc, rowno, total, rs, inner]<class p_sequence_type>() {
-                    // Read locator fragments with this traversal's snapshot and row memory context.
-                    using source_binding =
-                        bioseq::storage::postgres_lazy_sequence_binding<p_sequence_type>;
-                    const source_binding bound_source{
-                        db_oid_,
-                        tablespace_oid_,
-                        main_relfilenode_,
-                        column_attno_,
-                        loc,
-                        source_binding::expected_last_fragment_padding(loc),
-                        rs->snapshot,
-                        read_caches_,
-                        inner};
-                    bioseq::storage::with_postgres_lazy_sequence<p_sequence_type>(
-                        bound_source, [&loader, rowno, total](auto view) {
-                            loader(view, static_cast<std::size_t>(rowno), total);
-                        });
-                });
-        }
-        hdr_detoasted.free_if_copy();
+    bioseq::storage::pg_sequence_source_provider* source_provider = nullptr;
+    try {
+        bioseq::postgres::support::invoke_pg_as_cpp(
+            [this, rs, valp, nulls, &rowno, inner, &loader, total, main, &source_provider] {
+                while (read_next_column_row(rs, valp, nulls, &rowno)) {
+                    if (nulls[column_attno_ - 1])
+                        continue;
+                    MemoryContextReset(inner);
+                    MemoryContext previous_context = MemoryContextSwitchTo(inner);
+                    auto hdr_detoasted = bioseq::postgres::support::detoast_as<bioseq::pg_types::seq>(
+                        bioseq::postgres::support::pg_datum::from_raw(valp[column_attno_ - 1]));
+                    bioseq::pg_types::seq* hdr = hdr_detoasted.ptr;
+                    MemoryContextSwitchTo(previous_context);
+                    const std::uint8_t alpha = hdr->alphabet_code;
+                    const std::uint8_t bw = logical_storage_unit_byte_width(hdr);
+                    if (!is_locator_stub(hdr)) {
+                        bioseq::pg_types::seq::dispatch_instance(
+                            alpha, bw, [hdr, &loader, rowno, total]<class p_sequence_type>() {
+                                compact_sequence_range<p_sequence_type> rng{*hdr};
+                                const auto view = bioseq::storage::make_lazy_sequence_view(rng);
+                                loader(view, static_cast<std::size_t>(rowno), total);
+                            });
+                    } else if (pgseq_is_cigar_alphabet(alpha)) {
+                        // Reuse one provider for this traversal and its registered snapshot.
+                        // RLE retains encoded-byte geometry behind the existing lazy view.
+                        if (source_provider == nullptr) {
+                            source_provider = bioseq::storage::create_standalone_pg_sequence_source_provider(
+                                main, rs->snapshot);
+                        }
+                        const Datum promoted = bioseq::storage::promote_pg_sequence_locator(
+                            source_provider, column_attno_, PointerGetDatum(hdr), inner);
+                        static_cast<void>(with_pg_sequence_view<bool>(promoted,
+                            [&loader, rowno, total](auto view) {
+                                loader(view, static_cast<std::size_t>(rowno), total);
+                                return true;
+                            }));
+                    } else {
+                        const sequence_locator loc = decode_locator_from_stub(hdr);
+                        pgseq_dispatch_biological_instance(
+                            alpha, bw, [this, &loader, loc, rowno, total, rs, inner]<class p_sequence_type>() {
+                                // Read locator fragments with this traversal's snapshot and row memory context.
+                                using source_binding =
+                                    bioseq::storage::postgres_lazy_sequence_binding<p_sequence_type>;
+                                const source_binding bound_source{
+                                    db_oid_,
+                                    tablespace_oid_,
+                                    main_relfilenode_,
+                                    column_attno_,
+                                    loc,
+                                    source_binding::expected_last_fragment_padding(loc),
+                                    rs->snapshot,
+                                    read_caches_,
+                                    inner};
+                                bioseq::storage::with_postgres_lazy_sequence<p_sequence_type>(
+                                    bound_source, [&loader, rowno, total](auto view) {
+                                        loader(view, static_cast<std::size_t>(rowno), total);
+                                    });
+                            });
+                    }
+                    hdr_detoasted.free_if_copy();
+                }
+            });
+        // Retire the final row's expanded source lease before closing its provider.
+        bioseq::postgres::support::invoke_pg_as_cpp(
+            [inner] { MemoryContextReset(inner); });
+        bioseq::postgres::support::invoke_pg_as_cpp([source_provider] {
+            bioseq::storage::close_pg_sequence_source_provider(source_provider, /*is_commit=*/true);
+        });
+        source_provider = nullptr;
+    } catch (...) {
+        // Preserve the traversal failure while releasing any promoted source lease.
+        try {
+            bioseq::postgres::support::invoke_pg_as_cpp(
+                [inner] { MemoryContextReset(inner); });
+        } catch (...) {}
+        bioseq::storage::close_pg_sequence_source_provider(source_provider, /*is_commit=*/false);
+        throw;
     }
     // Cached fragment readers borrow rs->snapshot. Close them before
     // end_column_read unregisters any snapshot it refreshed during the scan.

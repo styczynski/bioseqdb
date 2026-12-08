@@ -252,8 +252,8 @@ triples(const std::vector<p_minimizer_type>& minimizers) {
 }
 
 /**
- * Check  that the GPU returned every scalar minimizer, including duplicates.
- * Limit the number of extra records using the tile count and window size.
+ * Check the complete scalar/GPU minimizer multiset, including duplicates.
+ * Input emission order is not part of this comparison.
  * @param scalar_tuples Scalar reference tuples.
  * @param vulkan_tuples GPU tuples.
  * @param tile_plan Tile count used to bound extra output.
@@ -262,12 +262,13 @@ triples(const std::vector<p_minimizer_type>& minimizers) {
  * @param biological_position_offset Unused.
  */
 inline void
-require_gpu_triple_superset_with_bounded_extras(std::vector<minimizer_tuple_type> scalar_tuples,
+require_gpu_triple_parity(std::vector<minimizer_tuple_type> scalar_tuples,
                                                 std::vector<minimizer_tuple_type> vulkan_tuples,
                                                 vk::gpu_sketch_tile_plan tile_plan,
                                                 std::uint32_t kmer_size,
                                                 std::uint32_t window_size,
-                                                std::uint64_t biological_position_offset = 0) {
+                                                std::uint64_t biological_position_offset = 0,
+                                                bool allow_legacy_nucleotide_tile_extras = false) {
     std::sort(scalar_tuples.begin(), scalar_tuples.end());
     std::sort(vulkan_tuples.begin(), vulkan_tuples.end());
 
@@ -299,18 +300,23 @@ require_gpu_triple_superset_with_bounded_extras(std::vector<minimizer_tuple_type
     INFO("missing examples: " << tuple_examples(missing));
     REQUIRE(missing.empty());
 
-    const std::uint64_t radius =
-        static_cast<std::uint64_t>(kmer_size) + static_cast<std::uint64_t>(window_size) + 1u;
-    const std::uint64_t max_extras = static_cast<std::uint64_t>(tile_plan.tile_count) * 2u * radius;
     INFO("extra examples: " << tuple_examples(extras));
     INFO("scalar=" << scalar_tuples.size() << " gpu=" << vulkan_tuples.size()
-                   << " extras=" << extras.size() << " max_extras=" << max_extras);
+                   << " tiles=" << tile_plan.tile_count << " k=" << kmer_size << " w=" << window_size);
     (void)biological_position_offset;
-    REQUIRE(extras.size() <= max_extras);
+    if (allow_legacy_nucleotide_tile_extras) {
+        // origin/main's exact nucleotide selector can emit extra records after
+        // ambiguity resets near tile seams. Keep its original coverage bound;
+        // native protein/bounded selectors still require complete equality.
+        const auto radius = std::uint64_t{kmer_size} + window_size + 1u;
+        REQUIRE(extras.size() <= std::uint64_t{tile_plan.tile_count} * 2u * radius);
+    } else {
+        REQUIRE(extras.empty());
+    }
 }
 
 /**
- * Check packed GPU records against the scalar records, allowing bounded extras.
+ * Check the complete packed GPU/scalar minimizer multiset and count.
  * @tparam p_minimizer_type Packed minimizer, record.
  * @param scalar_minimizers Scalar reference records.
  * @param vulkan_minimizers GPU records.
@@ -320,19 +326,21 @@ require_gpu_triple_superset_with_bounded_extras(std::vector<minimizer_tuple_type
  * @param biological_position_offset Forwarded but  unused by the comparison.
  */
 template <class p_minimizer_type>
-inline void require_gpu_minimizer_superset_with_bounded_tile_extras(
+inline void require_gpu_minimizer_parity(
     const std::vector<p_minimizer_type>& scalar_minimizers,
     const std::vector<p_minimizer_type>& vulkan_minimizers,
     vk::gpu_sketch_tile_plan tile_plan,
     std::uint32_t kmer_size,
     std::uint32_t window_size,
-    std::uint64_t biological_position_offset = 0) {
-    require_gpu_triple_superset_with_bounded_extras(triples(scalar_minimizers),
+    std::uint64_t biological_position_offset = 0,
+    bool allow_legacy_nucleotide_tile_extras = false) {
+    require_gpu_triple_parity(triples(scalar_minimizers),
                                                     triples(vulkan_minimizers),
                                                     tile_plan,
                                                     kmer_size,
                                                     window_size,
-                                                    biological_position_offset);
+                                                    biological_position_offset,
+                                                    allow_legacy_nucleotide_tile_extras);
 }
 
 /**
@@ -344,13 +352,14 @@ inline void require_gpu_minimizer_superset_with_bounded_tile_extras(
  * @param window_size Minimizer window length.
  * @param biological_position_offset Forwarded but unused by the comparison.
  */
-inline void require_gpu_pair_superset_with_bounded_tile_extras(
+inline void require_gpu_pair_parity(
     const std::vector<std::pair<std::uint64_t, std::uint64_t>>& scalar_pairs,
     const std::vector<std::pair<std::uint64_t, std::uint64_t>>& vulkan_pairs,
     vk::gpu_sketch_tile_plan tile_plan,
     std::uint32_t kmer_size,
     std::uint32_t window_size,
-    std::uint64_t biological_position_offset = 0) {
+    std::uint64_t biological_position_offset = 0,
+    bool allow_legacy_nucleotide_tile_extras = false) {
     auto to_minimizer_tuples = [](const auto& minimizer_pairs) {
         std::vector<minimizer_tuple_type> tuples;
         tuples.reserve(minimizer_pairs.size());
@@ -359,12 +368,22 @@ inline void require_gpu_pair_superset_with_bounded_tile_extras(
         }
         return tuples;
     };
-    require_gpu_triple_superset_with_bounded_extras(to_minimizer_tuples(scalar_pairs),
+    require_gpu_triple_parity(to_minimizer_tuples(scalar_pairs),
                                                     to_minimizer_tuples(vulkan_pairs),
                                                     tile_plan,
                                                     kmer_size,
                                                     window_size,
-                                                    biological_position_offset);
+                                                    biological_position_offset,
+                                                    allow_legacy_nucleotide_tile_extras);
+}
+
+/** Run the shared scalar selector for the same exact-or-bounded native shape as Vulkan. */
+template<class p_record, class p_collector, class p_view, class p_iterator>
+inline void collect_native_scalar_view(p_collector& collector, const p_view& view,
+    const p_iterator& begin, const p_iterator& end, const std::size_t window,
+    const std::size_t kmer) {
+    collect_minimizers_view<minimap_int_hasher, p_record, p_view, p_iterator,
+        std::uint64_t, p_collector>(collector, view, begin, end, window, kmer);
 }
 
 /**
@@ -382,12 +401,8 @@ cpu_sketch(std::vector<p_alphabet>& sequence_data, std::size_t window_size, std:
     using sequence_type = sequence_custom_alphabet<p_alphabet, std::uint64_t>;
     auto sequence = compact_sequence_range<sequence_type>(sequence_data);
     basic_sketch_collector<p_minimizer_type> collector;
-    collect_minimizers<minimap_int_hasher,
-                       p_minimizer_type,
-                       sequence_type,
-                       decltype(sequence.begin()),
-                       std::uint64_t>(
-        collector, sequence, sequence.begin(), sequence.end(), window_size, kmer_size);
+    collect_native_scalar_view<p_minimizer_type>(collector, sequence,
+        sequence.begin(), sequence.end(), window_size, kmer_size);
     return std::move(collector).extract_sketches_data();
 }
 
@@ -423,13 +438,13 @@ inline std::vector<seq::dna4> dna4_fixture{
 inline std::vector<seq::dna5> dna5_with_t{
     "ACGTACGTGGCATTACGATCGATCGTAGCTAGCTACGTACGATCGATCGTAGCTAGCATCGATCG"
     "TTACGATCGTAGCTAGCTTACGTACGATCGATCGTAGCTAGCATCGATCGTAGCTAGCTACGTAC"_dna5};
-/** dna5 input with runs of N that interrupt valid k-mers. */
+/** DNA5 input with N ranks excluded by exact policy and seeded by explicit bounded policy. */
 inline std::vector<seq::dna5> dna5_with_n{
     "ACGTACGTGGCATTACGNNNNNATCGTAGCTAGCTACGTACGATCGATCGTAGCTAGCATCGATC"
     "GTTACGATNNCGTAGCTAGCTTACGTACGATCGATCGTAGCTAGCATCGATCGTAGCTAGCTACG"_dna5};
 
 /**
- * Check that GPU-only batch output matches the version also copied to the  host
+ * Check that GPU-only batch output matches the version also copied to the host.
  * Compare record order, per-query ranges, and the memory held by each result.
  * @tparam p_alphabet Sequence alphabet.
  * @param first_data First input sequence.
@@ -454,7 +469,8 @@ inline void require_exact_device_only_batch_parity(std::vector<p_alphabet> first
         // padding must still allow, both sequences in the same GPU batch.
         REQUIRE(uploads[0].padding_letters != uploads[1].padding_letters);
     }
-    const auto rank_lut = vk::make_vulkan_rank_lut<decltype(first_sequence)>();
+    const auto rank_lut = vk::make_vulkan_rank_lut<decltype(first_sequence)>(
+        vk::vulkan_minimizer_seed_policy_id<typename decltype(first_sequence)::traits>(kmer_size));
     const std::span<const vk::sequence_upload_view> upload_span{uploads.data(), uploads.size()};
 
     auto host_and_device = vk::collect_minimap_sketch_data_vulkan_upload_batch_result(

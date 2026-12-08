@@ -45,7 +45,7 @@ import :utils;
 import :custom_scan_plan_abi_constants;
 import :custom_scan_scan_feature_contracts;
 import :custom_scan_scan_runtime_state_contracts;
-import :custom_scan_runtime_pipeline_contracts;
+import :custom_scan_execution_stats_contracts;
 import :custom_scan_oid_expression_support_oid_catalog_contracts;
 import :custom_scan_oid_expression_support_expression_analysis_contracts;
 import :custom_scan_oid_expression_support_restriction_ownership_contracts;
@@ -93,6 +93,7 @@ export {
         runtime.mmsearch_pre_eval_sources_present = false;
         runtime.locator_parent_token = 0;
         runtime.locator_rowno_resno = InvalidAttrNumber;
+        runtime.match_result_quals = NIL;
         runtime.edit_predicate_active = false;
         runtime.edit_exclusive_upper_bound = 0;
         runtime.edit_sequence_attno = InvalidAttrNumber;
@@ -247,6 +248,23 @@ export {
         List* owned_mmsearch_quals = list_length(cscan->custom_exprs) >= 4
                                          ? reinterpret_cast<List*>(list_nth(cscan->custom_exprs, 3))
                                          : NIL;
+        if (list_length(cscan->custom_exprs) != 5) {
+            ereport(ERROR,
+                    (errcode(ERRCODE_DATA_CORRUPTED),
+                     errmsg("BioseqScan expression-list layout is invalid")));
+        }
+        Node* match_result_quals_node = reinterpret_cast<Node*>(list_nth(cscan->custom_exprs, 4));
+        if (match_result_quals_node != nullptr && !IsA(match_result_quals_node, List)) {
+            ereport(ERROR,
+                    (errcode(ERRCODE_DATA_CORRUPTED),
+                     errmsg("BioseqScan match-result predicate list is invalid")));
+        }
+        runtime.match_result_quals = reinterpret_cast<List*>(match_result_quals_node);
+        if (runtime.match_result_quals != NIL && owned_mmsearch_quals == NIL) {
+            ereport(ERROR,
+                    (errcode(ERRCODE_DATA_CORRUPTED),
+                     errmsg("BioseqScan match-result predicates have no alignment owner")));
+        }
         if (list_length(owned_mmsearch_quals) > 2) {
             ereport(ERROR,
                     (errcode(ERRCODE_DATA_CORRUPTED),
@@ -329,6 +347,8 @@ export {
          * cells only and leave the private expression out of SQL evaluation. */
         List* attr_needed_custom_expressions = list_concat_copy(
             bioseq_scan_state->vectorization.qualifiers.get(), owned_mmsearch_quals);
+        attr_needed_custom_expressions = list_concat(
+            attr_needed_custom_expressions, list_copy(runtime.match_result_quals));
         bioseq_scan_state->attributes_needed = bioseq::postgres::support::postgres_bitmapset{
             collect_needed_column_attributes(&cscanstate->ss, attr_needed_custom_expressions)};
         list_free(attr_needed_custom_expressions);
@@ -706,18 +726,15 @@ export {
                     }
                     bioseq::pg_types::seq* normalized_query = query_hdr;
                     if (physical_query_type != unpacked_typmod) {
-                        normalized_query =
-                            ::bioseq::simd::active_target::stdc_rewidth_to_type_params(
-                                *query_hdr, unpacked_typmod, pg_alloc);
-                        if (normalized_query == nullptr) {
+                        const auto normalized_query_result = ::bioseq::simd::active_target::stdc_rewidth_to_type_params(
+                                *query_hdr, unpacked_typmod, pg_alloc, [](bioseq::pg_types::seq* value) noexcept { pfree(value); });
+                        if (!normalized_query_result) {
                             if (reinterpret_cast<void*>(query_hdr) !=
                                 reinterpret_cast<void*>(DatumGetPointer(query_const->constvalue)))
                                 pfree(query_hdr);
-                            ereport(ERROR,
-                                    (errcode(ERRCODE_DATATYPE_MISMATCH),
-                                     errmsg("bioseq mmsearch constant extra rewidth rejected an "
-                                            "incompatible alphabet")));
+                            pg_raise_sequence_conversion_error(normalized_query_result.error());
                         }
+                        normalized_query = *normalized_query_result;
                     }
                     const size_t query_total_bytes = static_cast<size_t>(bioseq::postgres::support::varlena_4byte_size(normalized_query));
                     std::vector<char> query_varlena_bytes(query_total_bytes);
@@ -776,19 +793,16 @@ export {
                          * bytes in the buffer through apply_typmod_coalesce(). */
                         bioseq::pg_types::seq* src_hdr2 = reinterpret_cast<bioseq::pg_types::seq*>(
                             PG_DETOAST_DATUM(query_const->constvalue));
-                        bioseq::pg_types::seq* rewidthed =
-                            ::bioseq::simd::active_target::stdc_rewidth_to_type_params(
-                                *src_hdr2, unpacked_typmod, pg_alloc);
+                        const auto rewidthed_result = ::bioseq::simd::active_target::stdc_rewidth_to_type_params(
+                                *src_hdr2, unpacked_typmod, pg_alloc, [](bioseq::pg_types::seq* value) noexcept { pfree(value); });
                         if (reinterpret_cast<void*>(src_hdr2) !=
                             reinterpret_cast<void*>(DatumGetPointer(query_const->constvalue))) {
                             pfree(src_hdr2);
                         }
-                        if (rewidthed == nullptr) {
-                            ereport(ERROR,
-                                    (errcode(ERRCODE_DATATYPE_MISMATCH),
-                                     errmsg("bioseq mmsearch literal rewidth rejected an "
-                                            "incompatible alphabet")));
+                        if (!rewidthed_result) {
+                            pg_raise_sequence_conversion_error(rewidthed_result.error());
                         }
+                        auto* rewidthed = *rewidthed_result;
                         if (rewidthed != nullptr) {
                             const size_t rewidthed_bytes = static_cast<size_t>(bioseq::postgres::support::varlena_4byte_size(rewidthed));
                             std::vector<char> coalesced_bytes(rewidthed_bytes);
@@ -981,6 +995,10 @@ export {
             }
             const auto match_target_type =
                 compact_sequence_stdc_type_params::decode(runtime.match_target_typmod);
+            if (is_quality_alphabet_code(match_target_type.alphabet_code)) {
+                ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    errmsg("mmsearch is not defined for quality sequences")));
+            }
             if (!is_supported_alphabet_code(match_target_type.alphabet_code)) {
                 ereport(ERROR,
                         (errcode(ERRCODE_DATA_CORRUPTED),
@@ -1013,6 +1031,7 @@ export {
         pending_parameters.downstream_active_wall = features.has_mmsearch
             ? bioseq::postgres::table::alignment_execution::
                 borrow_downstream_active_wall_tracker(runtime.alignment_registration) : nullptr;
+        pending_parameters.compute_alignment_score = features.uses_alignment_score;
         pending_parameters.do_cigar = features.uses_cigar || features.uses_edit;
         pending_parameters.compute_divergence = features.uses_divergence;
         pending_parameters.compute_mapq = features.uses_mapq;

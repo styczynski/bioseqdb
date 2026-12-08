@@ -35,6 +35,7 @@ import bioseq.sequences.kmers.highway_minimizer_contract;
 import bioseq.sequences.kmers.hashers.base;
 import bioseq.common.checked_arithmetic;
 import bioseq.gpu.vulkan.abi;
+import bioseq.prefilter.types;
 import bioseq.gpu.vulkan.runtime;
 import bioseq.parallelism.memory_admission;
 import bioseq.storage.scanner;
@@ -293,7 +294,7 @@ public:
 };
 
 /**
- * @brief Holds one owned or borrowed input window in the 32-bit upload layout.
+ * @brief Holds owned canonical-u32 staging or stable borrowed native packed upload bytes.
  * @tparam p_alphabet Sequence alphabet.
  */
 template <sequence_alphabet p_alphabet> struct canonical_u32_window {
@@ -377,11 +378,18 @@ public:
 
   [[gnu::noinline]] canonical_u32_window_batch(
       canonical_u32_window_batch &&other) noexcept
-      : windows_(std::move(other.windows_)) {}
+      : windows_metadata_permit_(std::move(other.windows_metadata_permit_)),
+        uploads_metadata_permit_(std::move(other.uploads_metadata_permit_)),
+        windows_(std::move(other.windows_)), uploads_(std::move(other.uploads_)),
+        symbol_count_(std::exchange(other.symbol_count_, 0u)) {}
 
   [[gnu::noinline]] canonical_u32_window_batch &
   operator=(canonical_u32_window_batch &&other) noexcept {
     windows_ = std::move(other.windows_);
+    uploads_ = std::move(other.uploads_);
+    windows_metadata_permit_ = std::move(other.windows_metadata_permit_);
+    uploads_metadata_permit_ = std::move(other.uploads_metadata_permit_);
+    symbol_count_ = std::exchange(other.symbol_count_, 0u);
     return *this;
   }
 
@@ -391,15 +399,69 @@ public:
   }
 
   /** Releases all saved input windows. */
-  [[gnu::noinline]] void clear() noexcept { windows_.clear(); }
+  [[gnu::noinline]] void clear() noexcept {
+    uploads_.clear();
+    windows_.clear();
+    symbol_count_ = 0u;
+  }
 
   /** Returns the number of input windows. */
   [[nodiscard, gnu::noinline]] std::size_t size() const noexcept {
-    return windows_.size();
+    return uploads_.empty() ? windows_.size() : uploads_.size();
+  }
+
+  /** Reserves owner metadata for count windows in a fresh batch through shared admission. */
+  [[gnu::noinline]] void reserve_windows(std::size_t count) {
+    bioseq::parallelism::prepare_admitted_vector_capacity<vulkan_runtime_error,
+        bioseq::parallelism::vector_admission_policy::retain_permit>(
+        windows_, windows_metadata_permit_, count);
+  }
+
+  /** Reserve descriptors; admit owner metadata only if a native window needs staging. */
+  [[gnu::noinline]] void reserve_native_uploads(std::size_t count, std::uint64_t symbol_count) {
+    DEBUG_ASSERT(windows_.empty() && uploads_.empty(), "native window batch must be fresh");
+    // Keep the shared helper's freshness checks without allocating unused owners.
+    bioseq::parallelism::prepare_admitted_vector_capacity<vulkan_runtime_error,
+        bioseq::parallelism::vector_admission_policy::retain_permit>(
+        windows_, windows_metadata_permit_, 0u);
+    bioseq::parallelism::prepare_admitted_vector_capacity<vulkan_runtime_error,
+        bioseq::parallelism::vector_admission_policy::retain_permit>(
+        uploads_, uploads_metadata_permit_, count);
+    symbol_count_ = symbol_count;
+  }
+
+  /** Retain every descriptor and only owned payloads until the synchronous consumer finishes.
+   * owner_capacity is the original total upload count, bounding all possible staged owners.
+   */
+  [[gnu::noinline]] void push_native_upload(window_type&& window,
+                                          gpu_packed_sequence_upload upload,
+                                          std::size_t owner_capacity) {
+    DEBUG_ASSERT(uploads_.size() < uploads_.capacity(),
+                 "native upload metadata must be admitted before appending");
+    if (window.owner.has_value()) {
+      if (windows_.capacity() == 0u) {
+        bioseq::parallelism::prepare_admitted_vector_capacity<vulkan_runtime_error,
+            bioseq::parallelism::vector_admission_policy::retain_permit>(
+            windows_, windows_metadata_permit_, owner_capacity);
+      }
+      DEBUG_ASSERT(windows_.size() < windows_.capacity(),
+                   "native owner metadata must be admitted before appending");
+      windows_.push_back(std::move(window));
+    }
+    uploads_.push_back(upload);
+  }
+
+  /** Borrow the native descriptors; this batch and borrowed source must outlive every GPU fence. */
+  [[nodiscard]] gpu_native_sequence_upload view() const noexcept {
+    return {.windows = uploads_, .symbol_count = symbol_count_};
   }
 
 private:
+  bioseq::parallelism::memory_permit windows_metadata_permit_;
+  bioseq::parallelism::memory_permit uploads_metadata_permit_;
   std::vector<window_type> windows_;
+  std::vector<gpu_packed_sequence_upload> uploads_;
+  std::uint64_t symbol_count_{};
 };
 
 /**
@@ -414,6 +476,8 @@ private:
 template <sequence_alphabet p_alphabet, class p_function>
 decltype(auto) with_canonical_u32_upload_source(
     const canonical_u32_window<p_alphabet> &window, p_function &&fn) {
+  if (window.descriptor.storage_unit_width != sizeof(std::uint32_t))
+    throw vulkan_runtime_error("canonical-u32 upload adapter received a native word of another width");
   if (window.borrow_kind
       == bioseq::storage::sequence_resident_borrow_kind::
           reinterpreted_bytes) {
@@ -484,8 +548,13 @@ prepare_canonical_u32_window(
   }
   auto owner = bioseq::storage::materialize_packed_sequence(
       sequence, from, to, sizeof(std::uint32_t), std::move(*permit));
+  if (!owner) {
+    if (decline_out != nullptr)
+      decline_out->reason = vulkan_sketch_decline_reason::source_read_failed;
+    return std::nullopt;
+  }
   return std::optional<canonical_u32_window<p_alphabet>>{std::in_place,
-                                                       std::move(owner)};
+                                                       std::move(*owner)};
 }
 
 /**
@@ -523,7 +592,8 @@ template <sequence_alphabet p_alphabet>
     if (!vulkan_minimizer_kmer_size_supported<traits>(kmer_size)) {
         return reject(vulkan_sketch_decline_reason::kmer_size_unsupported);
     }
-    if (!vulkan_minimizer_window_size_supported(window_size)) {
+    if (!vulkan_minimizer_window_size_supported(
+            window_size, vulkan_minimizer_seed_policy_id<traits>(kmer_size))) {
         return reject(vulkan_sketch_decline_reason::window_size_unsupported);
     }
     return true;
@@ -658,9 +728,7 @@ public:
         return false;
     }
     if (!vulkan_minimizer_kmer_size_supported(
-            upload.alphabet_kind,
-            upload.bits_per_char,
-            kmer_size)) {
+            rank_lut.exact_rank_bits, kmer_size, rank_lut.seed_policy_id)) {
         return false;
     }
 
@@ -680,19 +748,22 @@ public:
         != upload.bp_size + upload.padding_letters) {
         return false;
     }
-    if (upload.alphabet_kind == alphabet_kernel_kind::dna4_nt4) {
-        return true;
-    }
+    if (rank_lut.alphabet_size != upload.alphabet_size
+        || rank_lut.canonical_reverse_complement > 1u) return false;
+    const bool exact = rank_lut.seed_policy_id == 0u;
+    const auto exact_bits = bioseq::minimizers::exact_rank_bits_for_alphabet_code(rank_lut.alphabet_code);
+    if (!exact_bits || rank_lut.exact_rank_bits != *exact_bits) return false;
+    const std::uint64_t code_limit = exact
+        ? std::uint64_t{1u} << rank_lut.exact_rank_bits : upload.alphabet_size;
     for (std::uint32_t rank = 0u; rank < upload.alphabet_size; ++rank) {
-        const std::uint32_t code = rank_lut.rank_to_code[rank];
-        const std::uint32_t rc_code = rank_lut.rank_to_rc_code[rank];
-        if (code > 4u || rc_code > 4u) {
-            return false;
+        const auto code = rank_lut.rank_to_code[rank];
+        if (exact && code == (std::numeric_limits<std::uint32_t>::max)()) {
+            if (rank_lut.canonical_reverse_complement == 0u) return false;
+            continue;
         }
-        if (upload.alphabet_kind == alphabet_kernel_kind::generic
-            && code != (rank < 4u ? rank : 4u)) {
-            return false;
-        }
+        if (code >= code_limit || (!exact && code != rank) ||
+            (rank_lut.canonical_reverse_complement != 0u &&
+             rank_lut.rank_to_rc_code[rank] >= code_limit)) return false;
     }
     return true;
 }
@@ -1156,6 +1227,409 @@ template <sequence_alphabet p_alphabet>
         .alphabet_kind = kernel,
     };
 }
+/** Describe an already checked packed window in its native storage geometry. */
+template<sequence_alphabet Alphabet>
+[[nodiscard]] gpu_packed_sequence_upload make_sequence_upload_view(
+    const admitted_sequence_detail::canonical_u32_window<Alphabet>& window,
+    std::uint64_t origin, const vulkan_rank_lut& rank_lut) {
+    using instance = admitted_sequence_detail::borrowed_u32_instance<Alphabet>;
+    using range_type = compact_sequence_range<instance>;
+    const auto& descriptor = window.descriptor;
+    const auto unit_bits = static_cast<std::uint32_t>(
+        descriptor.storage_unit_width * std::numeric_limits<unsigned char>::digits);
+    const auto bits = static_cast<std::uint32_t>(descriptor.bits_per_symbol);
+    const auto checked_bytes = bioseq::common::checked_mul<std::uint64_t>(
+        descriptor.unit_count, descriptor.storage_unit_width);
+    if (!checked_bytes || *checked_bytes > std::numeric_limits<std::size_t>::max()
+        || bits == 0u || bits >= std::numeric_limits<std::uint32_t>::digits)
+        throw vulkan_runtime_error("native packed upload extent is invalid");
+    const auto bytes = *checked_bytes;
+    return gpu_packed_sequence_upload{
+        .sequence = {
+            .seq_word_offset = 0u,
+            .byte_count = bytes,
+            .padded_byte_count = aligned_upload_bytes(bytes),
+            .unit_count = descriptor.unit_count,
+            .bp_offset = origin,
+            .bp_count = descriptor.logical_length,
+            .letters_per_unit = unit_bits / bits,
+            .bits_per_char = bits,
+            .unit_bits = unit_bits,
+            .alphabet_size = rank_lut.alphabet_size,
+            .char_mask = (std::uint32_t{1u} << bits) - 1u,
+            .padding_letters = descriptor.trailing_padding,
+            .alphabet_kind = static_cast<std::uint32_t>(choose_alphabet_kernel<range_type>()),
+            .leading_symbol_offset = descriptor.leading_symbol_offset,
+            .alphabet_code = rank_lut.alphabet_code,
+            .seed_policy_id = rank_lut.seed_policy_id,
+        },
+        .bytes = {static_cast<const std::byte*>(descriptor.units), static_cast<std::size_t>(bytes)},
+    };
+}
 // BIOSEQ_PRIVATE_PACKED_ACCESS_END make_sequence_upload_view
+
+/** Borrow any native resident word width, including nonzero leading offsets, before staging. */
+template<sequence_alphabet Alphabet>
+[[nodiscard]] auto prepare_native_packed_window(
+    bioseq::storage::lazy_sequence_view<Alphabet> source,
+    std::uint64_t begin, std::uint64_t end) {
+    using window_type = admitted_sequence_detail::canonical_u32_window<Alphabet>;
+    if (begin > end || end > source.bp_size())
+        throw vulkan_runtime_error("native source interval is outside its logical sequence");
+    for (std::size_t width = sizeof(std::uint8_t); width <= sizeof(std::uint64_t); width *= 2u) {
+        if (!all_storage_unit_byte_widths::contains_runtime(static_cast<std::uint8_t>(width))) continue;
+        const auto descriptor = source.try_resident_packed(begin, end, static_cast<std::uint8_t>(width));
+        if (descriptor)
+            return window_type{*descriptor, bioseq::storage::sequence_resident_borrow_kind::native_typed_storage};
+    }
+    vulkan_sketch_decline decline{};
+    auto window = admitted_sequence_detail::prepare_canonical_u32_window(source, begin, end, &decline);
+    if (!window) {
+        if (decline.reason == vulkan_sketch_decline_reason::source_read_failed)
+            throw vulkan_runtime_error("native packed window source read failed");
+        throw vulkan_runtime_error("native packed window admission failed");
+    }
+    return std::move(*window);
+}
+
+/** Admit, sort, and coalesce requested native intervals; enumerate must repeat the same intervals.
+ * Only covered intervals are staged. Resident bytes are borrowed in their original word width.
+ * The returned batch and the source backing must remain alive through the consuming GPU fence.
+ */
+template<sequence_alphabet Alphabet, class Enumerator>
+requires requires(Enumerator& enumerate) { enumerate([](sequence_upload_interval) {}); }
+[[nodiscard]] auto prepare_native_seed_windows(
+    bioseq::storage::lazy_sequence_view<Alphabet> source, Enumerator enumerate) {
+    std::size_t interval_count = 0u;
+    enumerate([&interval_count, source](sequence_upload_interval interval) {
+        if (interval.begin > interval.end || interval.end > source.bp_size())
+            throw vulkan_runtime_error("native seed coverage interval is invalid");
+        if (interval.begin == interval.end) return;
+        if (interval_count == std::numeric_limits<std::size_t>::max())
+            throw vulkan_runtime_error("native seed coverage count overflowed");
+        ++interval_count;
+    });
+    bioseq::parallelism::memory_permit interval_permit;
+    std::vector<sequence_upload_interval> intervals;
+    bioseq::parallelism::prepare_admitted_vector_capacity<vulkan_runtime_error,
+        bioseq::parallelism::vector_admission_policy::retain_permit>(
+        intervals, interval_permit, interval_count);
+    enumerate([&intervals, interval_count, source](sequence_upload_interval interval) {
+        if (interval.begin > interval.end || interval.end > source.bp_size())
+            throw vulkan_runtime_error("native seed coverage changed during preparation");
+        if (interval.begin == interval.end) return;
+        if (intervals.size() == interval_count)
+            throw vulkan_runtime_error("native seed coverage count changed during preparation");
+        intervals.push_back(interval);
+    });
+    if (intervals.size() != interval_count)
+        throw vulkan_runtime_error("native seed coverage count changed during preparation");
+    std::ranges::sort(intervals, [](const auto& left, const auto& right) {
+        return left.begin < right.begin || (left.begin == right.begin && left.end < right.end);
+    });
+    std::size_t merged_count = 0u;
+    for (const auto interval : intervals) {
+        if (merged_count != 0u && interval.begin <= intervals[merged_count - 1u].end)
+            intervals[merged_count - 1u].end = std::max(intervals[merged_count - 1u].end, interval.end);
+        else intervals[merged_count++] = interval;
+    }
+    using instance = admitted_sequence_detail::borrowed_u32_instance<Alphabet>;
+    const auto rank_lut = make_vulkan_rank_lut<compact_sequence_range<instance>>(
+        bioseq::minimizers::k_bounded_nthash_scheme_id);
+    admitted_sequence_detail::canonical_u32_window_batch<Alphabet> windows;
+    windows.reserve_native_uploads(merged_count, source.bp_size());
+    for (std::size_t index = 0u; index < merged_count; ++index) {
+        const auto interval = intervals[index];
+        auto window = prepare_native_packed_window(source, interval.begin, interval.end);
+        const auto upload = make_sequence_upload_view(window, interval.begin, rank_lut);
+        windows.push_native_upload(std::move(window), upload, merged_count);
+    }
+    return windows;
+}
+
+/** Prepare caller-provided coverage through the same admitted coalescing owner. */
+template<sequence_alphabet Alphabet>
+[[nodiscard]] auto prepare_native_seed_windows(
+    bioseq::storage::lazy_sequence_view<Alphabet> source,
+    std::span<const sequence_upload_interval> intervals) {
+    return prepare_native_seed_windows(source, [intervals](auto emit) {
+        for (const auto interval : intervals) emit(interval);
+    });
+}
+
+/** Runs a synchronous consumer over exactly the packed intervals requested by jobs.
+ * Coalesces borrowable positive-length windows when local offsets preserve the caller's
+ * power-of-two alignment and each job's native-unit transport-word phase. Other
+ * shapes retain per-job native borrowing/staging.
+ * All owners and admitted metadata remain alive through the consumer's GPU fence.
+ */
+template <sequence_alphabet p_alphabet, class p_function>
+[[nodiscard]] decltype(auto) with_prefilter_packed_windows(
+    bioseq::storage::lazy_sequence_view<p_alphabet> query,
+    bioseq::storage::lazy_sequence_view<p_alphabet> target,
+    std::span<const bioseq::prefilter::prefilter_job> jobs,
+    p_function&& consume,
+    std::uint32_t local_start_alignment = 1u) {
+    using instance = admitted_sequence_detail::borrowed_u32_instance<p_alphabet>;
+    using range_type = compact_sequence_range<instance>;
+    const auto rank_lut = make_vulkan_rank_lut<range_type>(
+        bioseq::minimizers::k_bounded_nthash_scheme_id);
+    constexpr auto index_limit = std::numeric_limits<std::uint32_t>::max();
+    if (jobs.size() > index_limit || local_start_alignment == 0u ||
+        (local_start_alignment & (local_start_alignment - 1u)) != 0u) {
+        throw vulkan_runtime_error("invalid native prefilter batch geometry");
+    }
+    const std::uint64_t query_length = query.bp_size();
+    const std::uint64_t target_length = target.bp_size();
+    sequence_upload_interval query_bounds{query_length, 0u};
+    sequence_upload_interval target_bounds{target_length, 0u};
+    const std::uint64_t alignment_mask = local_start_alignment - 1u;
+    std::uint64_t query_phase = 0u;
+    std::uint64_t target_phase = 0u;
+    bool first_job = true;
+    bool connected_query_coverage = true;
+    bool connected_target_coverage = true;
+    bool can_coalesce = jobs.size() > 1u;
+    for (const auto& job : jobs) {
+        const bool reverse = job.orientation == 3u;
+        if (job.target_record_index != 0u || job.query_record_index != (reverse ? 1u : 0u) ||
+            (job.orientation != 0u && !reverse) ||
+            (reverse && rank_lut.canonical_reverse_complement == 0u) ||
+            !bioseq::prefilter::prefilter_slice_in_bounds(query_length, job.query_start, job.query_length) ||
+            !bioseq::prefilter::prefilter_slice_in_bounds(target_length, job.target_start, job.target_length)) {
+            throw vulkan_runtime_error("invalid native prefilter job");
+        }
+        const std::uint64_t query_begin = reverse
+            ? query_length - job.query_start - job.query_length : job.query_start;
+        const std::uint64_t query_end = query_begin + job.query_length;
+        const std::uint64_t target_begin = job.target_start;
+        const std::uint64_t target_end = target_begin + job.target_length;
+        if (first_job) {
+            query_phase = query_begin & alignment_mask;
+            target_phase = target_begin & alignment_mask;
+            first_job = false;
+        } else {
+            // A connected prefix union needs neither sorting nor an interval array.
+            // A later interval may bridge a gap; that case uses the general coalescer.
+            connected_query_coverage = connected_query_coverage &&
+                query_begin <= query_bounds.end && query_end >= query_bounds.begin;
+            connected_target_coverage = connected_target_coverage &&
+                target_begin <= target_bounds.end && target_end >= target_bounds.begin;
+        }
+        can_coalesce = can_coalesce && job.query_length != 0u && job.target_length != 0u &&
+            (query_begin & alignment_mask) == query_phase &&
+            (query_end & alignment_mask) == query_phase &&
+            (target_begin & alignment_mask) == target_phase &&
+            (target_end & alignment_mask) == target_phase;
+        query_bounds.begin = std::min(query_bounds.begin, query_begin);
+        query_bounds.end = std::max(query_bounds.end, query_end);
+        target_bounds.begin = std::min(target_bounds.begin, target_begin);
+        target_bounds.end = std::max(target_bounds.end, target_end);
+    }
+    // Every per-job upload begins at a u32 transport-word boundary. Preserve that
+    // phase for the first native unit of each job inside a coalesced upload.
+    const auto preserves_native_transport_phase = [](std::uint64_t relative_begin,
+                                                     std::uint64_t leading,
+                                                     std::uint64_t letters_per_unit,
+                                                     std::uint64_t unit_bytes) {
+        if (letters_per_unit == 0u || leading >= letters_per_unit || unit_bytes == 0u) {
+            return false;
+        }
+        constexpr std::uint64_t transport_bytes = sizeof(std::uint32_t);
+        if (unit_bytes % transport_bytes == 0u) return true;
+        // Quotient/remainder first avoids overflowing relative_begin + leading.
+        const auto unit_offset = relative_begin / letters_per_unit +
+            static_cast<std::uint64_t>(relative_begin % letters_per_unit >=
+                                       letters_per_unit - leading);
+        const auto units_per_transport_word =
+            transport_bytes / std::min(transport_bytes, unit_bytes);
+        return unit_offset % units_per_transport_word == 0u;
+    };
+    // This geometry-only probe never reads ranks or uploads gaps. The first
+    // borrowable width is also the width preferred by prepare_native_packed_window.
+    const auto has_aligned_native_windows = [jobs, query_length,
+                                             &preserves_native_transport_phase](
+        auto source, sequence_upload_interval bounds, bool query_side) {
+        for (std::size_t width = sizeof(std::uint8_t); width <= sizeof(std::uint64_t); width *= 2u) {
+            const auto byte_width = static_cast<std::uint8_t>(width);
+            if (!all_storage_unit_byte_widths::contains_runtime(byte_width)) continue;
+            const auto descriptor = source.try_resident_packed(bounds.begin, bounds.end, byte_width);
+            if (!descriptor) continue;
+            // The validated registry widths that are transport-word multiples
+            // preserve every job phase without an additional per-job scan.
+            if (descriptor->storage_unit_width % sizeof(std::uint32_t) == 0u) return true;
+            const auto letters_per_unit = bioseq::storage::packed_letters_per_unit(
+                descriptor->storage_unit_width, descriptor->bits_per_symbol);
+            for (const auto& job : jobs) {
+                const std::uint64_t begin = query_side
+                    ? (job.orientation == 3u ? query_length - job.query_start - job.query_length
+                                             : job.query_start)
+                    : job.target_start;
+                if (!preserves_native_transport_phase(
+                        begin - bounds.begin, descriptor->leading_symbol_offset,
+                        letters_per_unit, descriptor->storage_unit_width)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return false;
+    };
+    constexpr std::uint64_t maximum_local_extent = static_cast<std::uint64_t>(index_limit) + 1u;
+    if (can_coalesce && query_bounds.end - query_bounds.begin <= maximum_local_extent &&
+        target_bounds.end - target_bounds.begin <= maximum_local_extent &&
+        has_aligned_native_windows(query, query_bounds, true) &&
+        has_aligned_native_windows(target, target_bounds, false)) {
+        // The existing coalescer returns sorted, disjoint windows. Return the record
+        // index and oriented local start without expanding or inspecting any ranks.
+        const auto locate_window = [](std::span<const gpu_packed_sequence_upload> windows,
+                                      std::uint64_t begin, std::uint64_t end, bool reverse) {
+            auto found = std::upper_bound(windows.begin(), windows.end(), begin,
+                [](std::uint64_t position, const gpu_packed_sequence_upload& upload) {
+                    return position < upload.sequence.bp_offset;
+                });
+            if (found == windows.begin()) {
+                throw vulkan_runtime_error("native prefilter coverage is missing");
+            }
+            --found;
+            const auto& sequence = found->sequence;
+            if (begin < sequence.bp_offset || end < begin ||
+                end - sequence.bp_offset > sequence.bp_count) {
+                throw vulkan_runtime_error("native prefilter coverage is incomplete");
+            }
+            const std::uint64_t local_start = reverse
+                ? sequence.bp_count - (end - sequence.bp_offset) : begin - sequence.bp_offset;
+            const auto record_index = static_cast<std::size_t>(found - windows.begin());
+            constexpr auto local_limit = std::numeric_limits<std::uint32_t>::max();
+            if (record_index > local_limit || local_start > local_limit ||
+                (end != begin && end - begin - 1u > local_limit - local_start)) {
+                throw vulkan_runtime_error("native prefilter local coordinates overflowed");
+            }
+            return std::pair{static_cast<std::uint32_t>(record_index),
+                             static_cast<std::uint32_t>(local_start)};
+        };
+        const auto remap_jobs = [&](std::span<const gpu_packed_sequence_upload> queries,
+                                    std::span<const gpu_packed_sequence_upload> targets) {
+            struct remapped_batch {
+                bioseq::parallelism::memory_permit permit;
+                std::vector<bioseq::prefilter::prefilter_job> jobs;
+                bool transport_phases_preserved = true;
+            } batch;
+            auto& local_jobs = batch.jobs;
+            auto& local_jobs_permit = batch.permit;
+            bioseq::parallelism::prepare_admitted_vector_capacity<vulkan_runtime_error,
+                bioseq::parallelism::vector_admission_policy::retain_permit>(
+                local_jobs, local_jobs_permit, jobs.size());
+            for (const auto& job : jobs) {
+                const bool reverse = job.orientation == 3u;
+                const std::uint64_t query_begin = reverse
+                    ? query_length - job.query_start - job.query_length : job.query_start;
+                const std::uint64_t target_begin = job.target_start;
+                const auto [query_record_index, query_start] = locate_window(
+                    queries, query_begin, query_begin + job.query_length, reverse);
+                const auto [target_record_index, target_start] = locate_window(
+                    targets, target_begin, target_begin + job.target_length, false);
+                // A provider may expose a different valid native layout for a subrange.
+                // Check the actual prepared descriptors too, using this existing job walk.
+                const auto& query_sequence = queries[query_record_index].sequence;
+                const auto& target_sequence = targets[target_record_index].sequence;
+                if (!preserves_native_transport_phase(
+                        query_begin - query_sequence.bp_offset, query_sequence.leading_symbol_offset,
+                        query_sequence.letters_per_unit, query_sequence.unit_bits / std::numeric_limits<unsigned char>::digits) ||
+                    !preserves_native_transport_phase(
+                        target_begin - target_sequence.bp_offset, target_sequence.leading_symbol_offset,
+                        target_sequence.letters_per_unit, target_sequence.unit_bits / std::numeric_limits<unsigned char>::digits)) {
+                    batch.transport_phases_preserved = false;
+                    break;
+                }
+                auto local = job;
+                local.query_record_index = query_record_index;
+                local.target_record_index = target_record_index;
+                local.query_start = query_start;
+                local.target_start = target_start;
+                local_jobs.push_back(local);
+            }
+            return batch;
+        };
+        if (connected_query_coverage && connected_target_coverage) {
+            // The requested intervals already cover their complete bounds. Borrow
+            // the same native bytes directly and keep the two descriptors on the
+            // stack; no interval/descriptor heap metadata or permits are needed.
+            auto query_window = prepare_native_packed_window(query, query_bounds.begin, query_bounds.end);
+            auto target_window = prepare_native_packed_window(target, target_bounds.begin, target_bounds.end);
+            const std::array queries{make_sequence_upload_view(query_window, query_bounds.begin, rank_lut)};
+            const std::array targets{make_sequence_upload_view(target_window, target_bounds.begin, rank_lut)};
+            auto local = remap_jobs(queries, targets);
+            if (local.transport_phases_preserved) {
+                return std::forward<p_function>(consume)(
+                    std::span<const gpu_packed_sequence_upload>{queries},
+                    std::span<const gpu_packed_sequence_upload>{targets}, rank_lut,
+                    std::span<const bioseq::prefilter::prefilter_job>{local.jobs});
+            }
+            // Release these owners before retrying the general preparation route.
+        }
+        // Both sources use one enumerator type and the same existing coalescer.
+        const auto enumerate_intervals = [jobs](bool query_side, std::uint64_t source_length) {
+            return [jobs, query_side, source_length](auto emit) {
+                for (const auto& job : jobs) {
+                    const std::uint64_t length = query_side ? job.query_length : job.target_length;
+                    const std::uint64_t begin = query_side
+                        ? (job.orientation == 3u ? source_length - job.query_start - length
+                                                 : job.query_start)
+                        : job.target_start;
+                    emit(sequence_upload_interval{begin, begin + length});
+                }
+            };
+        };
+        auto query_windows = prepare_native_seed_windows(
+            query, enumerate_intervals(true, query_length));
+        auto target_windows = prepare_native_seed_windows(
+            target, enumerate_intervals(false, target_length));
+        const auto queries = query_windows.view().windows;
+        const auto targets = target_windows.view().windows;
+        auto local = remap_jobs(queries, targets);
+        if (local.transport_phases_preserved) {
+            return std::forward<p_function>(consume)(queries, targets, rank_lut,
+                std::span<const bioseq::prefilter::prefilter_job>{local.jobs});
+        }
+        // Prepared metadata/owners unwind here before the existing per-job route.
+    }
+
+    admitted_sequence_detail::canonical_u32_window_batch<p_alphabet> owners;
+    const auto owner_count = bioseq::common::checked_mul(jobs.size(), std::size_t{2u});
+    if (!owner_count) {
+        throw vulkan_runtime_error("native prefilter owner count overflow");
+    }
+    owners.reserve_windows(*owner_count);
+    std::vector<gpu_packed_sequence_upload> queries;
+    std::vector<gpu_packed_sequence_upload> targets;
+    std::vector<bioseq::prefilter::prefilter_job> local_jobs;
+    queries.reserve(jobs.size());
+    targets.reserve(jobs.size());
+    local_jobs.reserve(jobs.size());
+    const auto append_window = [&owners, &rank_lut](auto source, std::size_t begin,
+                                                   std::size_t length, auto& uploads) {
+        auto window = prepare_native_packed_window(source, begin, begin + length);
+        uploads.push_back(make_sequence_upload_view(window, begin, rank_lut));
+        owners.push_back(std::move(window));
+    };
+    for (const auto& job : jobs) {
+        const bool reverse = job.orientation == 3u;
+        const std::size_t query_begin = reverse
+            ? query.bp_size() - job.query_start - job.query_length : job.query_start;
+        append_window(query, query_begin, job.query_length, queries);
+        append_window(target, job.target_start, job.target_length, targets);
+        auto local = job;
+        local.query_record_index = static_cast<std::uint32_t>(local_jobs.size());
+        local.target_record_index = local.query_record_index;
+        local.query_start = 0u;
+        local.target_start = 0u;
+        local_jobs.push_back(local);
+    }
+    return std::forward<p_function>(consume)(
+        std::span<const gpu_packed_sequence_upload>{queries},
+        std::span<const gpu_packed_sequence_upload>{targets}, rank_lut,
+        std::span<const bioseq::prefilter::prefilter_job>{local_jobs});
+}
 
 } // namespace bioseq::gpu::vulkan

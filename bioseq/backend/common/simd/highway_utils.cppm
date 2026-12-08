@@ -10,11 +10,213 @@ module;
 export module bioseq.highway.sources.simd_utils;
 
 import std;
+import bioseq.common.seqan_adapter;
 import bioseq.common.templating;
+import bioseq.simd.utils;
 
 export namespace bioseq::simd {
 namespace [[bioseq::simd]] target {
 namespace hn = hwy::HWY_NAMESPACE;
+
+/** Load a bounded logical window into normalized native-word lanes.
+ * count is at most Lanes(descriptor) * Traits::letters_per_unit. The source
+ * owner admits that complete interval; physical_total is used only in reverse.
+ * Full forward tiles borrow directly; partial/reverse tiles stage only their
+ * intersecting native units. complement_mask is required for reverse reads.
+ */
+template<class Traits, bool Reverse, class D>
+[[nodiscard]] HWY_INLINE hn::Vec<D> load_packed_symbol_vector(
+    D descriptor, const typename Traits::storage_unit* units,
+    std::size_t physical_total, std::size_t start, std::size_t count,
+    typename Traits::storage_unit complement_mask = 0) noexcept {
+    using unit_type = typename Traits::storage_unit;
+    static_assert(std::same_as<hn::TFromD<D>, unit_type>);
+    if (count == 0u) return hn::Zero(descriptor);
+    const auto lanes = hn::Lanes(descriptor);
+    if constexpr (!Reverse) {
+        if (count / Traits::letters_per_unit == lanes) {
+            const auto unit_index = start / Traits::letters_per_unit;
+            const auto bit_offset = (start % Traits::letters_per_unit) * Traits::bits_per_char;
+            const auto used = hn::Set(descriptor, static_cast<unit_type>(Traits::used_storage_mask));
+            const auto first = hn::And(hn::LoadU(descriptor, units + unit_index), used);
+            if (bit_offset == 0u) return first;
+            const auto next = hn::And(hn::LoadU(descriptor, units + unit_index + 1u), used);
+            return hn::And(hn::Or(
+                hn::ShiftRightSame(first, static_cast<int>(bit_offset)),
+                hn::ShiftLeftSame(next, static_cast<int>(Traits::unit_used_bits - bit_offset))), used);
+        }
+    }
+    // No staging initialization is required on the direct full-tile branch.
+    HWY_ALIGN std::array<unit_type, hn::MaxLanes(D{})> words;
+    const auto active = count / Traits::letters_per_unit
+        + static_cast<std::size_t>(count % Traits::letters_per_unit != 0u);
+    for (std::size_t lane = 0u; lane < active; ++lane) {
+        const auto offset = lane * Traits::letters_per_unit;
+        words[lane] = load_oriented_packed_symbol_window<Traits, Reverse>(
+            units, physical_total, start + offset,
+            std::min(Traits::letters_per_unit, count - offset), complement_mask);
+    }
+    std::fill(words.begin() + active, words.begin() + lanes, unit_type{});
+    return hn::Load(descriptor, words.data());
+}
+
+/** Return lanes whose low packed rank exceeds the largest valid alphabet rank. */
+template<class D>
+[[nodiscard]] HWY_INLINE hn::Mask<D> invalid_packed_rank_lanes(
+    D descriptor, hn::Vec<D> shifted_words,
+    hn::TFromD<D> rank_mask, hn::TFromD<D> maximum_rank) noexcept {
+    return hn::Gt(hn::And(shifted_words, hn::Set(descriptor, rank_mask)),
+                  hn::Set(descriptor, maximum_rank));
+}
+
+/** Validate every rank in normalized words; zero-padded inactive fields are valid. */
+template<class Traits, class D>
+[[nodiscard]] HWY_INLINE hn::Mask<D> invalid_packed_word_lanes(
+    D descriptor, hn::Vec<D> words) noexcept {
+    auto invalid = hn::FirstN(descriptor, 0u);
+    if constexpr (Traits::alphabet_size != (typename Traits::storage_unit{1} << Traits::bits_per_char)) {
+        bioseq::common::templating::for_each_index<Traits::letters_per_unit>(
+            [descriptor, words, &invalid]<std::size_t Symbol>(std::integral_constant<std::size_t, Symbol>) {
+                invalid = hn::Or(invalid, invalid_packed_rank_lanes(descriptor,
+                    hn::ShiftRight<Symbol * Traits::bits_per_char>(words),
+                    static_cast<typename Traits::storage_unit>(Traits::char_mask),
+                    static_cast<typename Traits::storage_unit>(Traits::alphabet_size - 1u)));
+            });
+    }
+    return invalid;
+}
+
+/** The existing packed equality reduction, reusable by ordered rank matching. */
+template<class Traits, class D>
+[[nodiscard]] HWY_INLINE hn::Vec<D> packed_symbol_mismatch_bits(
+    D descriptor, hn::Vec<D> difference) noexcept {
+    auto folded = difference;
+    bioseq::common::templating::for_each_index<Traits::bits_per_char - 1u>(
+        [difference, &folded]<std::size_t Shift>(std::integral_constant<std::size_t, Shift>) {
+            folded = hn::Or(folded, hn::ShiftRight<Shift + 1u>(difference));
+        });
+    return hn::And(folded, hn::Set(descriptor, packed_symbol_low_bits<Traits>()));
+}
+
+/**
+ * Compare native packed windows with trait-derived masks and SIMD population counts.
+ * Reverse readers supply a verified rank-XOR complement mask; forward readers use zero.
+ */
+template<class Traits, bool QueryReversed, class D>
+[[nodiscard, gnu::noinline]] inline sequence_symbol_equality count_equal_packed_symbols(
+    D descriptor, const typename Traits::storage_unit* query_units,
+    const typename Traits::storage_unit* target_units,
+    std::size_t query_total, std::size_t query_start, std::size_t target_start,
+    std::size_t length, typename Traits::storage_unit complement_mask = 0) {
+    using unit_type = typename Traits::storage_unit;
+    static_assert(std::same_as<hn::TFromD<D>, unit_type>);
+    sequence_symbol_equality result{};
+    const std::size_t lanes = hn::Lanes(descriptor);
+    constexpr std::size_t reduction_lane_limit = [] {
+        constexpr auto maximum_words = std::numeric_limits<unit_type>::max() / Traits::letters_per_unit;
+        if constexpr (maximum_words < hn::MaxLanes(D{}))
+            return static_cast<std::size_t>(maximum_words);
+        else return hn::MaxLanes(D{});
+    }();
+    const std::size_t words_per_batch = std::min(lanes, reduction_lane_limit);
+    const std::size_t word_count = length / Traits::letters_per_unit
+        + static_cast<std::size_t>(length % Traits::letters_per_unit != 0);
+    for (std::size_t first_word = 0; first_word < word_count; first_word += words_per_batch) {
+        const std::size_t active_lanes = std::min(words_per_batch, word_count - first_word);
+        const auto symbol_offset = first_word * Traits::letters_per_unit;
+        const auto remaining = length - symbol_offset;
+        // Preserve the reduction cap and its original stride, including on wide targets.
+        const auto count = remaining / Traits::letters_per_unit >= active_lanes
+            ? active_lanes * Traits::letters_per_unit : remaining;
+        const auto active = hn::FirstN(descriptor, active_lanes);
+        const auto query_packed = load_packed_symbol_vector<Traits, QueryReversed>(
+            descriptor, query_units, query_total, query_start + symbol_offset, count, complement_mask);
+        const auto target_packed = load_packed_symbol_vector<Traits, false>(
+            descriptor, target_units, 0u, target_start + symbol_offset, count);
+        if constexpr (Traits::alphabet_size != (unit_type{1} << Traits::bits_per_char)) {
+            const auto invalid = hn::Or(invalid_packed_word_lanes<Traits>(descriptor, query_packed),
+                                       invalid_packed_word_lanes<Traits>(descriptor, target_packed));
+            if (!hn::AllFalse(descriptor, hn::And(active, invalid))) {
+                result.valid_ranks = false;
+                return result;
+            }
+        }
+        const auto different = hn::Xor(query_packed, target_packed);
+        // Valid equal batches contribute no mismatches; retain their vector-work count.
+        if (hn::AllFalse(descriptor,
+                hn::And(active, hn::Ne(different, hn::Zero(descriptor))))) {
+            ++result.vector_batches;
+            continue;
+        }
+        const auto mismatches = hn::PopulationCount(
+            packed_symbol_mismatch_bits<Traits>(descriptor, different));
+        result.equal_symbols += hn::ReduceSum(descriptor, hn::IfThenElseZero(active, mismatches));
+        ++result.vector_batches;
+    }
+    result.equal_symbols = length - result.equal_symbols;
+    return result;
+}
+
+/** Compare one bounded byte chunk entirely within its owning Highway target. */
+template<class D, sequence_rank_validation Validation>
+[[nodiscard]] HWY_INLINE sequence_symbol_equality count_equal_rank_chunk_for(
+    D descriptor,
+    const std::uint8_t* HWY_RESTRICT query,
+    const std::uint8_t* HWY_RESTRICT target,
+    std::size_t length,
+    std::size_t rank_limit) {
+    static_assert(std::same_as<hn::TFromD<D>, std::uint8_t>);
+    const std::size_t lane_count = hn::Lanes(descriptor);
+    HWY_ALIGN std::array<std::uint8_t, hn::MaxLanes(D{})> query_tail;
+    HWY_ALIGN std::array<std::uint8_t, hn::MaxLanes(D{})> target_tail;
+    sequence_symbol_equality result;
+    for (std::size_t offset = 0u; offset < length; offset += lane_count) {
+        const std::size_t active_lanes = std::min(lane_count, length - offset);
+        const auto* query_input = query + offset;
+        const auto* target_input = target + offset;
+        if (active_lanes != lane_count) {
+            std::fill_n(query_tail.data(), lane_count, std::uint8_t{});
+            std::fill_n(target_tail.data(), lane_count, std::uint8_t{});
+            std::copy_n(query_input, active_lanes, query_tail.data());
+            std::copy_n(target_input, active_lanes, target_tail.data());
+            query_input = query_tail.data();
+            target_input = target_tail.data();
+        }
+        const auto active = hn::FirstN(descriptor, active_lanes);
+        const auto query_ranks = hn::LoadU(descriptor, query_input);
+        const auto target_ranks = hn::LoadU(descriptor, target_input);
+        if constexpr (Validation == sequence_rank_validation::upper_bound) {
+            if (rank_limit <= (std::numeric_limits<std::uint8_t>::max)()) {
+                const auto limit = hn::Set(descriptor, static_cast<std::uint8_t>(rank_limit));
+                const auto valid = hn::And(hn::Lt(query_ranks, limit), hn::Lt(target_ranks, limit));
+                if (hn::CountTrue(descriptor, hn::And(active, valid)) != active_lanes) {
+                    result.valid_ranks = false;
+                    return result;
+                }
+            }
+        }
+        result.equal_symbols += hn::CountTrue(
+            descriptor, hn::And(active, hn::Eq(query_ranks, target_ranks)));
+        ++result.vector_batches;
+    }
+    return result;
+}
+
+/** Scalar ABI boundary: callers never instantiate a foreign target's vector code. */
+[[nodiscard, gnu::noinline]] sequence_symbol_equality count_equal_rank_chunk(
+    const std::uint8_t* query,
+    const std::uint8_t* target,
+    std::size_t length,
+    sequence_rank_validation validation,
+    std::size_t rank_limit) {
+    const hn::ScalableTag<std::uint8_t> descriptor;
+    if (validation == sequence_rank_validation::upper_bound) {
+        return count_equal_rank_chunk_for<hn::ScalableTag<std::uint8_t>,
+            sequence_rank_validation::upper_bound>(descriptor, query, target, length, rank_limit);
+    }
+    return count_equal_rank_chunk_for<hn::ScalableTag<std::uint8_t>, sequence_rank_validation::none>(
+        descriptor, query, target, length, rank_limit);
+}
 
 /// @brief Reuses the compile-time index loop in generated kernels.
 using ::bioseq::common::templating::for_each_index;

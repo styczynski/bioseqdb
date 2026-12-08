@@ -330,15 +330,25 @@ TEST_CASE("canonical manifests distinguish bounded ntHash while preserving minim
             .id = unbound_reader.producer_backend_id,
             .revision = unbound_reader.producer_identity_revision,
         }));
-    STATIC_REQUIRE(minimizer_scheme_identity_for_backend(minimizer_sketch_backend::scalar) ==
+    constexpr auto alphabet_code = bioseq::minimizers::minimizer_profile_alphabet_id<seq::dna4>();
+    STATIC_REQUIRE(minimizer_scheme_identity_for_backend(minimizer_sketch_backend::scalar, alphabet_code, 15u) ==
                    k_minimap_scheme_identity);
-    STATIC_REQUIRE(minimizer_scheme_identity_for_backend(minimizer_sketch_backend::exact_simd) ==
+    STATIC_REQUIRE(minimizer_scheme_identity_for_backend(minimizer_sketch_backend::exact_simd, alphabet_code, 15u) ==
                    k_minimap_scheme_identity);
     STATIC_REQUIRE(minimizer_scheme_identity_for_backend(
-                       minimizer_sketch_backend::vulkan_segment) == k_minimap_scheme_identity);
+                       minimizer_sketch_backend::vulkan_segment, alphabet_code, 15u) == k_minimap_scheme_identity);
     STATIC_REQUIRE(
-        minimizer_scheme_identity_for_backend(minimizer_sketch_backend::bounded_nthash_simd) ==
+        minimizer_scheme_identity_for_backend(minimizer_sketch_backend::bounded_nthash_simd, alphabet_code, 15u) ==
         k_bounded_nthash_u32_r7_sum_scheme_identity);
+    constexpr auto protein_code = bioseq::minimizers::minimizer_profile_alphabet_id<seq::aa20>();
+    STATIC_REQUIRE(minimizer_scheme_identity_for_backend(
+        minimizer_sketch_backend::scalar, protein_code, 12u) == k_minimap_scheme_identity);
+    STATIC_REQUIRE(minimizer_scheme_identity_for_backend(
+        minimizer_sketch_backend::scalar, protein_code, 13u) == k_bounded_nthash_u32_r7_sum_scheme_identity);
+    STATIC_REQUIRE(minimizer_scheme_identity_for_backend(
+        minimizer_sketch_backend::vulkan_segment, protein_code, 12u) == k_minimap_scheme_identity);
+    STATIC_REQUIRE(minimizer_scheme_identity_for_backend(
+        minimizer_sketch_backend::vulkan_segment, protein_code, 13u) == k_bounded_nthash_u32_r7_sum_scheme_identity);
     STATIC_REQUIRE(
         minimizer_producer_backend_identity_for_backend(minimizer_sketch_backend::scalar).id ==
         minimizer_producer_backend::scalar);
@@ -520,7 +530,8 @@ TEST_CASE("canonical manifests distinguish bounded ntHash while preserving minim
          {minimizer_sketch_backend::exact_simd, minimizer_sketch_backend::vulkan_segment}) {
         const auto backend_identity = minimizer_producer_backend_identity_for_backend(backend);
         vector_replay_minimizer_producer physical_producer{
-            minimizers, k_minimap_scheme_identity, backend_identity};
+            minimizers, minimizer_scheme_identity_for_backend(backend,
+                bioseq::minimizers::minimizer_profile_alphabet_id<seq::dna4>(), 15u), backend_identity};
         collecting_minimizer_row_sink physical_sink;
         const auto requested_algorithm = minimizer_algorithm_for_explicit_sketch_backend(backend);
         REQUIRE(requested_algorithm.has_value());
@@ -576,7 +587,7 @@ TEST_CASE("generation manifest rejects corrupt headers and invalid geometry",
     require_wire_error(decode_minimizer_generation_manifest(
                            std::span<const std::byte>{good.data(), good.size() - 1}),
                        minimizer_generation_encoding_error::encoded_size);
-    std::array<std::byte, 161> oversized{};
+    std::array<std::byte, minimizer_generation_manifest::encoded_bytes + 1u> oversized{};
     std::copy(good.begin(), good.end(), oversized.begin());
     require_wire_error(decode_minimizer_generation_manifest(oversized),
                        minimizer_generation_encoding_error::encoded_size);
@@ -606,7 +617,8 @@ TEST_CASE("generation manifest rejects corrupt headers and invalid geometry",
         require_wire_error(decode_minimizer_generation_manifest(corrupted),
                            minimizer_generation_encoding_error::storage_contract_mismatch);
     }
-    for (const std::uint8_t unsupported_revision : {0u, 2u, 255u}) {
+    for (const std::uint8_t unsupported_revision :
+         {0u, 1u, static_cast<unsigned>(k_minimizer_producer_identity_revision) + 1u, 255u}) {
         corrupted = good;
         test_write_le<std::uint8_t>(corrupted, 127, unsupported_revision);
         require_wire_error(decode_minimizer_generation_manifest(corrupted),
@@ -622,7 +634,8 @@ TEST_CASE("generation manifest rejects corrupt headers and invalid geometry",
         {k_minimap_scheme_id, k_bounded_nthash_u32_r7_sum_scheme_revision},
         {k_bounded_nthash_u32_r7_sum_scheme_id, k_minimap_scheme_revision},
         {2u, k_bounded_nthash_u32_r7_sum_scheme_revision},
-        {k_bounded_nthash_u32_r7_sum_scheme_id, 2u},
+        {k_bounded_nthash_u32_r7_sum_scheme_id,
+         static_cast<std::uint16_t>(k_bounded_nthash_u32_r7_sum_scheme_revision + 1u)},
     }};
     for (const auto [scheme_id, scheme_revision] : unsupported_schemes) {
         INFO("unsupported minimizer scheme " << scheme_id << "/" << scheme_revision);

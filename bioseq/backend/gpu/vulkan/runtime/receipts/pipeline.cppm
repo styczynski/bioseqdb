@@ -478,19 +478,21 @@ class runtime_pipeline_operation_token {
     /// @brief Checks the two completed submissions that count and emit query minimizers.
     /// Requires the sketch and prefix-scan pipelines with exactly their expected dispatches.
     [[nodiscard]] bool is_valid_for_query_sketch() const noexcept {
-        constexpr std::array required{
-            shader_kind::ordered_sketch_tile,
-            shader_kind::prefix_scan_block,
-            shader_kind::prefix_scan_add,
-        };
         if (!is_common_state_valid() ||
             audit_.kind != runtime_pipeline_operation_kind::query_sketch ||
-            audit_.jobs.size() != 1u || audit_.committed_submissions != 2u ||
-            !is_prepared_exactly(required)) {
+            audit_.jobs.size() != 1u || audit_.committed_submissions != 2u) {
             return false;
         }
         const runtime_pipeline_job_use_audit& job = audit_.jobs.front();
-        if (job.committed_submissions != 2u || job.count(shader_kind::ordered_sketch_tile) != 2u ||
+        const shader_kind sketch_kind = job.count(shader_kind::ordered_sketch_exact_tile) != 0u
+            ? shader_kind::ordered_sketch_exact_tile : shader_kind::ordered_sketch_tile;
+        const std::array required{
+            sketch_kind,
+            shader_kind::prefix_scan_block,
+            shader_kind::prefix_scan_add,
+        };
+        if (!is_prepared_exactly(required) || job.committed_submissions != 2u ||
+            job.count(sketch_kind) != 2u ||
             job.count(shader_kind::prefix_scan_block) != 1u ||
             job.count(shader_kind::prefix_scan_add) != 2u) {
             return false;
@@ -811,7 +813,8 @@ class runtime_pipeline_operation_token {
                 job.committed_submissions != expected_submissions ||
                 job.count(shader_kind::coordinate_vote_reduce) != 0u ||
                 job.count(shader_kind::coordinate_vote_reduce_batch) != 0u ||
-                job.count(shader_kind::ordered_sketch_tile) != 0u) {
+                job.count(shader_kind::ordered_sketch_tile) != 0u ||
+                job.count(shader_kind::ordered_sketch_exact_tile) != 0u) {
                 return false;
             }
         }

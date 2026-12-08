@@ -190,7 +190,8 @@ target_sources(bioseq_modules_nopg
     BASE_DIRS "${BIOSEQ_MINIMIZER_REGISTRY_GENERATED_ROOT}"
     FILES
       "${BIOSEQ_MINIMIZER_PHYSICAL_RECORDS_MODULE}"
-      "${BIOSEQ_MINIMIZER_PHYSICAL_VISITOR_MODULE}")
+      "${BIOSEQ_MINIMIZER_PHYSICAL_VISITOR_MODULE}"
+      "${BIOSEQ_PIPELINE_OWNED_ENTRIES_MODULE}")
 add_dependencies(bioseq_modules_nopg bioseq_minimizer_registry_modules)
 
 bioseq_add_highway_codegen(
@@ -212,6 +213,8 @@ bioseq_add_highway_codegen(
   SIGNATURE_SOURCE
     "${CMAKE_CURRENT_SOURCE_DIR}/backend/common/simd/highway_dispatch_contract.cppm"
   PCM_ROOT "${BIOSEQ_HIGHWAY_GENERATED_ROOT}/pcm"
+  SCALAR_CODEC_SEQUENCE_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/backend/sequences/highway_sequence_ops.cppm"
+  SCALAR_CODEC_IO_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/io/simd.cppm"
   MINIMIZER_PROFILE "${BIOSEQ_MINIMIZER_REGISTRY_PROFILE}"
   MINIMIZER_REGISTRY_MANIFEST "${BIOSEQ_MINIMIZER_REGISTRY_MANIFEST}"
   SOURCE_RECORDS
@@ -228,19 +231,19 @@ bioseq_add_highway_codegen(
     "minimizer_two_stack_nthash_exact_vectors|${CMAKE_CURRENT_SOURCE_DIR}/backend/sequences/kmers/two_stack_nthash/exact_vectors.cppm|bioseq.highway.sources.minimizer_two_stack_nthash_exact_vectors|minimizer_two_stack_nthash_exact_vectors|minimizers|minimizer_two_stack_nthash_state"
     "minimizer_two_stack_nthash_exact_decode|${CMAKE_CURRENT_SOURCE_DIR}/backend/sequences/kmers/two_stack_nthash/exact_decode.cppm|bioseq.highway.sources.minimizer_two_stack_nthash_exact_decode|minimizer_two_stack_nthash_exact_decode|minimizers|minimizer_two_stack_nthash_resident_stream,hasher_base"
     "minimizer_two_stack_nthash_exact_k15_w10|${CMAKE_CURRENT_SOURCE_DIR}/backend/sequences/kmers/two_stack_nthash/exact_k15_w10.cppm|bioseq.highway.sources.minimizer_two_stack_nthash_exact_k15_w10|minimizer_two_stack_nthash_exact_k15_w10|minimizers|minimizer_two_stack_nthash_state,minimizer_two_stack_nthash_resident_stream,hasher_minimap_int,minimizer_two_stack_nthash_exact_vectors,minimizer_two_stack_nthash_exact_decode"
-    "minimizer_two_stack_nthash_exact_chronological|${CMAKE_CURRENT_SOURCE_DIR}/backend/sequences/kmers/two_stack_nthash/exact_chronological.cppm|bioseq.highway.sources.minimizer_two_stack_nthash_exact_chronological|minimizer_two_stack_nthash_exact_chronological|minimizers|minimizer_two_stack_nthash_state,minimizer_two_stack_nthash_resident_stream,hasher_minimap_int,minimizer_two_stack_nthash_exact_vectors,minimizer_two_stack_nthash_exact_decode,simd_utils"
+    "minimizer_two_stack_nthash_exact_chronological|${CMAKE_CURRENT_SOURCE_DIR}/backend/sequences/kmers/two_stack_nthash/exact_chronological.cppm|bioseq.highway.sources.minimizer_two_stack_nthash_exact_chronological|minimizer_two_stack_nthash_exact_chronological|minimizers|minimizer_two_stack_nthash_state,minimizer_two_stack_nthash_resident_stream,hasher_minimap_int,minimizer_two_stack_nthash_exact_vectors,minimizer_two_stack_nthash_exact_decode,simd_utils,hasher_lexic"
     "minimizer_two_stack_nthash_continuation|${CMAKE_CURRENT_SOURCE_DIR}/backend/sequences/kmers/two_stack_nthash/continuation.cppm|bioseq.highway.sources.minimizer_two_stack_nthash_continuation|minimizer_two_stack_nthash_continuation|minimizers|minimizer_two_stack_nthash_state,minimizer_two_stack_nthash_exact_vectors,minimizer_two_stack_nthash_exact_decode,minimizer_two_stack_nthash_exact_k15_w10,minimizer_two_stack_nthash_exact_chronological,simd_utils"
     "minimizer_two_stack_nthash_drivers|${CMAKE_CURRENT_SOURCE_DIR}/backend/sequences/kmers/two_stack_nthash/drivers.cppm|bioseq.highway.sources.minimizer_two_stack_nthash_drivers|minimizer_two_stack_nthash_drivers|minimizers|minimizer_two_stack_nthash_state,minimizer_two_stack_nthash_resident_stream,minimizer_two_stack_nthash_exact_vectors,minimizer_two_stack_nthash_continuation"
     "minimizer_two_stack_nthash|${CMAKE_CURRENT_SOURCE_DIR}/backend/sequences/kmers/two_stack_nthash_kernel.cppm|bioseq.highway.sources.minimizer_two_stack_nthash|minimizer_two_stack_nthash|minimizers|minimizer_two_stack_nthash_state,minimizer_two_stack_nthash_drivers"
     "minimizer_bounded_nthash|${CMAKE_CURRENT_SOURCE_DIR}/backend/sequences/kmers/bounded_nthash_kernel.cppm|bioseq.highway.sources.minimizer_bounded_nthash|minimizer_bounded_nthash|minimizers|sequence_ops,hasher_base,simd_utils,vector_stream"
     "alignment_utils|${CMAKE_CURRENT_SOURCE_DIR}/backend/alignment_hwy/utils_kernel.cppm|bioseq.highway.sources.alignment_utils|alignment_utils|alignment|"
-    "ksw2_primitives|${CMAKE_CURRENT_SOURCE_DIR}/backend/alignment_hwy/ksw2_primitives.cppm|bioseq.highway.sources.ksw2_primitives|ksw2_primitives|alignment|"
-    "ksw2|${CMAKE_CURRENT_SOURCE_DIR}/backend/alignment_hwy/ksw2_kernel.cppm|bioseq.highway.sources.ksw2|ksw2|alignment|alignment_utils,ksw2_primitives"
+    "ksw2_primitives|${CMAKE_CURRENT_SOURCE_DIR}/backend/alignment_hwy/ksw2_primitives.cppm|bioseq.highway.sources.ksw2_primitives|ksw2_primitives|alignment|alignment_utils"
+    "ksw2|${CMAKE_CURRENT_SOURCE_DIR}/backend/alignment_hwy/ksw2_kernel.cppm|bioseq.highway.sources.ksw2|ksw2|alignment|alignment_utils,ksw2_primitives,simd_utils"
     "block_aligner_dp|${CMAKE_CURRENT_SOURCE_DIR}/backend/alignment_hwy/block_aligner_dp.cppm|bioseq.highway.sources.block_aligner_dp|block_aligner_dp|alignment|alignment_utils,simd_utils"
     "block_aligner_traceback|${CMAKE_CURRENT_SOURCE_DIR}/backend/alignment_hwy/block_aligner_traceback.cppm|bioseq.highway.sources.block_aligner_traceback|block_aligner_traceback|alignment|block_aligner_dp"
-    "block_aligner_certificates|${CMAKE_CURRENT_SOURCE_DIR}/backend/alignment_hwy/block_aligner_certificates.cppm|bioseq.highway.sources.block_aligner_certificates|block_aligner_certificates|alignment|alignment_utils,block_aligner_dp"
-    "block_aligner|${CMAKE_CURRENT_SOURCE_DIR}/backend/alignment_hwy/block_aligner_kernel.cppm|bioseq.highway.sources.block_aligner|block_aligner|alignment|alignment_utils,block_aligner_certificates,block_aligner_dp,block_aligner_traceback"
-    "ksw2_batched|${CMAKE_CURRENT_SOURCE_DIR}/backend/alignment_hwy/ksw2_batched_kernel.cppm|bioseq.highway.sources.ksw2_batched|ksw2_batched|alignment|ksw2,alignment_utils"
+    "block_aligner_certificates|${CMAKE_CURRENT_SOURCE_DIR}/backend/alignment_hwy/block_aligner_certificates.cppm|bioseq.highway.sources.block_aligner_certificates|block_aligner_certificates|alignment|alignment_utils,block_aligner_dp,simd_utils"
+    "block_aligner|${CMAKE_CURRENT_SOURCE_DIR}/backend/alignment_hwy/block_aligner_kernel.cppm|bioseq.highway.sources.block_aligner|block_aligner|alignment|alignment_utils,block_aligner_certificates,block_aligner_dp,block_aligner_traceback,simd_utils"
+    "ksw2_batched|${CMAKE_CURRENT_SOURCE_DIR}/backend/alignment_hwy/ksw2_batched_kernel.cppm|bioseq.highway.sources.ksw2_batched|ksw2_batched|alignment|ksw2,alignment_utils,simd_utils"
     "prefilter|${CMAKE_CURRENT_SOURCE_DIR}/backend/sequences/prefilter/sneaky_snake/kernel.cppm|bioseq.highway.sources.sneaky_snake|prefilter|common|simd_utils"
     "chaining_candidate_scoring|${CMAKE_CURRENT_SOURCE_DIR}/backend/sequences/chaining/chaining_simd_candidate_scoring.cppm|bioseq.highway.sources.chaining_candidate_scoring|chaining_candidate_scoring|chaining|simd_utils"
     "chaining_forward|${CMAKE_CURRENT_SOURCE_DIR}/backend/sequences/chaining/chaining_simd_forward.cppm|bioseq.highway.sources.chaining_forward|chaining_forward|chaining|chaining_candidate_scoring"
@@ -248,11 +251,19 @@ bioseq_add_highway_codegen(
     "chaining|${CMAKE_CURRENT_SOURCE_DIR}/backend/sequences/chaining/chaining_simd_kernel.cppm|bioseq.highway.sources.chaining|chaining|chaining|chaining_candidate_scoring,chaining_forward,chaining_backtracking"
     "indexing|${CMAKE_CURRENT_SOURCE_DIR}/backend/sequences/indexing/highway_indexing_kernels.cppm|bioseq.highway.sources.indexing|indexing|indexing|"
   SLOT_RECORDS
+    "simd_utils|common|count_equal_rank_chunk|&::bioseq::simd::{target_namespace}::count_equal_rank_chunk"
+    "sequence_ops|common|transform_sequence_rank_chunk|&::bioseq::simd::{target_namespace}::transform_sequence_rank_chunk"
+    "sequence_ops|common|resolve_sequence_packed_equality|&::bioseq::simd::{target_namespace}::resolve_sequence_packed_equality"
+    "sequence_ops|common|validate_packed_sequence_ranks|&::bioseq::simd::{target_namespace}::validate_packed_sequence_ranks"
     ${BIOSEQ_HIGHWAY_MINIMIZER_SLOT_RECORDS}
     ${BIOSEQ_HIGHWAY_ALIGNMENT_SLOT_RECORDS}
-    "prefilter|common|sneaky_snake_simd_batch|&bioseq::prefilter::{target_namespace}::sneaky_snake_simd_batch"
+    "prefilter|common|sneaky_snake_simd_batch|&bioseq::simd::{target_namespace}::sneaky_snake_simd_batch"
     "chaining|chaining|chain_anchors_simd|&::bioseq::simd::{target_namespace}::chain_anchors_simd"
   REQUIRED_SLOT_RECORDS
+    "common|count_equal_rank_chunk"
+    "common|transform_sequence_rank_chunk"
+    "common|resolve_sequence_packed_equality"
+    "common|validate_packed_sequence_ranks"
     ${BIOSEQ_HIGHWAY_MINIMIZER_REQUIRED_SLOT_RECORDS}
     ${BIOSEQ_HIGHWAY_ALIGNMENT_REQUIRED_SLOT_RECORDS}
     "common|sneaky_snake_simd_batch"
@@ -267,6 +278,9 @@ bioseq_add_highway_codegen(
   OUTPUT_TEST_PRIMARY_MODULE BIOSEQ_HIGHWAY_GENERATED_TEST_PRIMARY_MODULE
   OUTPUT_TEST_IMPLEMENTATIONS BIOSEQ_HIGHWAY_GENERATED_TEST_IMPLEMENTATIONS
   OUTPUT_TEST_SUPPORT BIOSEQ_HIGHWAY_GENERATED_TEST_SUPPORT
+  OUTPUT_SCALAR_CODEC_MODULES BIOSEQ_HIGHWAY_SCALAR_CODEC_MODULES
+  OUTPUT_SCALAR_CODEC_IMPLEMENTATIONS BIOSEQ_HIGHWAY_SCALAR_CODEC_IMPLEMENTATIONS
+  OUTPUT_SCALAR_CODEC_SCAN_INPUTS BIOSEQ_HIGHWAY_SCALAR_CODEC_SCAN_INPUTS
   OUTPUT_UNIT_PROBE_IMPLEMENTATIONS
     BIOSEQ_HIGHWAY_GENERATED_UNIT_PROBE_IMPLEMENTATIONS
   OUTPUT_MINIMIZER_REPRESENTATION_INSTANCE_IMPLEMENTATIONS
@@ -402,10 +416,21 @@ set_target_properties(bioseq_highway_test_support PROPERTIES
   CXX_MODULE_STD ON
   POSITION_INDEPENDENT_CODE ON
   INTERPROCEDURAL_OPTIMIZATION FALSE)
+# This separate module owns literal scalar codec tests only. Do not add these
+# providers to native target inventories, shared probe contracts or PG owners.
+list(LENGTH BIOSEQ_HIGHWAY_SCALAR_CODEC_MODULES _scalar_codec_module_count)
+list(LENGTH BIOSEQ_HIGHWAY_SCALAR_CODEC_IMPLEMENTATIONS _scalar_codec_implementation_count)
+if(NOT _scalar_codec_module_count EQUAL 3 OR NOT _scalar_codec_implementation_count EQUAL 1)
+  message(FATAL_ERROR "scalar codec test module closure must contain exactly three providers and one implementation")
+endif()
+set_source_files_properties(${BIOSEQ_HIGHWAY_SCALAR_CODEC_IMPLEMENTATIONS}
+  PROPERTIES COMPILE_OPTIONS "-x;c++")
 target_sources(bioseq_highway_test_support
+  PRIVATE ${BIOSEQ_HIGHWAY_SCALAR_CODEC_IMPLEMENTATIONS}
   PUBLIC FILE_SET CXX_MODULES
     BASE_DIRS "${BIOSEQ_HIGHWAY_GENERATED_ROOT}"
-    FILES "${BIOSEQ_HIGHWAY_GENERATED_TEST_SUPPORT}")
+    FILES "${BIOSEQ_HIGHWAY_GENERATED_TEST_SUPPORT}"
+      ${BIOSEQ_HIGHWAY_SCALAR_CODEC_MODULES})
 target_link_libraries(bioseq_highway_test_support PUBLIC
   bioseq_highway_fixed_target)
 add_dependencies(
@@ -416,3 +441,30 @@ if(NOT BIOSEQ_HIGHWAY_REGISTERED_SOURCE_INPUTS STREQUAL
   message(FATAL_ERROR
     "Highway template ownership and final-provider exclusion diverged")
 endif()
+
+# Runtime dispatch and every generated target kernel are non-PostgreSQL owners.
+# Share their BMI/object closure between the extension and standalone IO consumers.
+# The scheduler's highway_registry partition remains owned by the PG target.
+add_library(bioseq_highway_runtime STATIC)
+set_target_properties(bioseq_highway_runtime PROPERTIES
+  CXX_STANDARD 26
+  CXX_STANDARD_REQUIRED ON
+  CXX_EXTENSIONS ON
+  CXX_MODULE_STD ON
+  POSITION_INDEPENDENT_CODE ON
+  INTERPROCEDURAL_OPTIMIZATION FALSE)
+target_sources(bioseq_highway_runtime
+  PRIVATE
+    ${BIOSEQ_HIGHWAY_GENERATED_PRODUCTION_ORDINARY_IMPLEMENTATIONS}
+    "${BIOSEQ_HIGHWAY_GENERATED_DISPATCH_INVENTORY}"
+  PUBLIC FILE_SET bioseq_highway_runtime_modules
+    TYPE CXX_MODULES
+    BASE_DIRS "${BIOSEQ_HIGHWAY_GENERATED_ROOT}"
+    FILES
+      ${BIOSEQ_HIGHWAY_GENERATED_PRODUCTION_PRIMARY_MODULES}
+      ${BIOSEQ_HIGHWAY_GENERATED_PRODUCTION_PARTITIONS})
+target_link_libraries(bioseq_highway_runtime PUBLIC
+  bioseq_modules_nopg
+  bioseq_highway_fixed_target
+  bioseq_highway_target_policy)
+add_dependencies(bioseq_highway_runtime bioseq_highway_target_modules)

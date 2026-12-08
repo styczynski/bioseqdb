@@ -39,7 +39,7 @@ import bioseq.postgres.support;
 import bioseq.postgres.scheduler.dispatch_processor; // Keep the alignment pipeline in a separate module.
 import bioseq.sequences.compact_sequence_typmod;
 import bioseq.sequences.simd;
-import bioseq.pipeline.pipe;
+import bioseq.pipeline.minimap_parameters_contract;
 import bioseq.postgres.types.compact_sequence;
 import bioseq.postgres.storage.manager;
 import bioseq.postgres.scheduler.supervisor;
@@ -164,17 +164,15 @@ namespace bioseq::scheduler {
                 }
                 const bioseq::pg_types::seq* dispatch_query_hdr = query_hdr;
                 if (query_hdr->storage_unit_byte_width != mmsearch_state.storage_unit_byte_width) {
-                    bioseq::pg_types::seq* rewidth = ::bioseq::simd::stdc_rewidth_to_type_params(
+                    const auto rewidth_result = ::bioseq::simd::stdc_rewidth_to_type_params(
                         *query_hdr,
                         compact_sequence_stdc_type_params{mmsearch_state.alphabet_code,
                                                           mmsearch_state.storage_unit_byte_width},
-                        pg_alloc);
-                    if (rewidth == nullptr) {
-                        ereport(ERROR,
-                                (errcode(ERRCODE_DATATYPE_MISMATCH),
-                                 errmsg("bioseq batch join query rewidth rejected an incompatible "
-                                        "alphabet")));
+                        pg_alloc, [](bioseq::pg_types::seq* value) noexcept { pfree(value); });
+                    if (!rewidth_result) {
+                        pg_raise_sequence_conversion_error(rewidth_result.error());
                     }
+                    auto* rewidth = *rewidth_result;
                     const std::size_t rewidth_bytes = static_cast<std::size_t>(bioseq::postgres::support::varlena_4byte_size(rewidth));
                     join_query_rewidth_varlenas[query_index].assign(
                         reinterpret_cast<const char*>(rewidth),
@@ -279,6 +277,23 @@ namespace bioseq::scheduler {
                 scanner_pg_ctx.target_locators[query_index] = target.seq_loc;
                 scanner_pg_ctx.target_rownos[query_index] = target.sequence_rowno;
                 scanner_pg_ctx.query_ordinals[query_index] = join_queries[query_index].ordinal;
+                /* Publish the retained GPU generation identity through the same row
+                 * fields used by ordinary scans and native CPU persisted readers. */
+                if (const auto* const prepared_mpf_target =
+                        scanner_pg_ctx.gpu_prepared_mpf_target;
+                    prepared_mpf_target != nullptr && prepared_mpf_target->persisted) {
+                    scanner_pg_ctx.persisted_generation_ids[query_index] =
+                        prepared_mpf_target->persisted_generation_id;
+                    scanner_pg_ctx.persisted_source_identities[query_index] =
+                        prepared_mpf_target->persisted_source_identity;
+                } else if (const auto* const prepared_mps_target =
+                               scanner_pg_ctx.gpu_prepared_grouped_soa_target;
+                           prepared_mps_target != nullptr && prepared_mps_target->persisted) {
+                    scanner_pg_ctx.persisted_generation_ids[query_index] =
+                        prepared_mps_target->resident_view.generation_id;
+                    scanner_pg_ctx.persisted_source_identities[query_index] =
+                        prepared_mps_target->resident_view.source_identity;
+                }
             }
             const bool wave_has_recipe_or_locator =
                 join_cpu_preparation_pending || target.seq_loc.has_value() ||

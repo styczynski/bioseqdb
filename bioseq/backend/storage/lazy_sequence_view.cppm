@@ -13,6 +13,7 @@ import bioseq.common.seqan_adapter;
 import bioseq.common.checked_arithmetic;
 import bioseq.storage.scanner;
 import bioseq.storage.size;
+export import bioseq.storage.coordinates;
 import bioseq.sequences;
 
 export namespace bioseq::storage {
@@ -24,13 +25,89 @@ namespace lazy_sequence_detail {
 /** Requires seqan3::complement for, an alphabet value. */
 template <class p_alphabet>
 concept complementable_sequence_alphabet =
-    requires(p_alphabet value) { seqan3::complement(std::move(value)); };
+    bioseq::sequences::sequence_complementable<p_alphabet>;
 
 static_assert(complementable_sequence_alphabet<seq::dna4>);
 static_assert(complementable_sequence_alphabet<seq::dna5>);
 static_assert(!complementable_sequence_alphabet<seq::aa27>);
 
 } // namespace lazy_sequence_detail
+
+/** Reads native alphabet ranks into scratch or temporarily borrowed backend storage. */
+using rank_window_read_fn = const std::uint8_t* (*)(
+    const void*, sequence_size_t, std::size_t, std::span<std::uint8_t>);
+
+/** Checked rank-window failures; a failed source read is never an empty window. */
+enum class rank_window_read_failure : std::uint8_t {
+    invalid_descriptor,
+    invalid_range,
+    source_read_failed,
+};
+
+/** @brief Bit order used by resident packed descriptors. */
+enum class packed_symbol_order : std::uint8_t {
+    least_significant_symbol_first,
+};
+
+/**
+ * Borrowed packed region and  its layout.
+ *
+ * A successful resident probe authorizes direct reads: the owner keeps immutable
+ * words alive, their logical ranks equal the rank-reader results, and valid reads
+ * cannot require a backend failure or mandatory side effect. Providers that cannot
+ * guarantee this (including evictable readers) must decline the probe. Optional
+ * instrumentation records the route actually taken; a borrow need not call read_at.
+ * Native access preserves the owner's thread/shareability restrictions.
+ * leading_symbol_offset and trailing_padding describe symbols outside the
+ * logical region in its boundary words.
+ */
+struct resident_packed_sequence {
+    void const* units{};
+    std::size_t unit_count{};
+    sequence_size_t logical_length{};
+    std::uint8_t storage_unit_width{};
+    std::uint8_t bits_per_symbol{};
+    std::uint16_t leading_symbol_offset{};
+    std::uint16_t trailing_padding{};
+    packed_symbol_order bit_order{packed_symbol_order::least_significant_symbol_first};
+};
+
+
+/**
+ * Borrowed, alphabet-erased native-rank access for bounded CPU algorithms.
+ * The backend owner must outlive this value. A returned span remains borrowed:
+ * callers retaining it across another source read must first copy it to scratch.
+ * Non-shareable sources may only be invoked on their owning backend thread.
+ */
+struct borrowed_rank_window_source {
+    const void* context{};
+    rank_window_read_fn read_at{};
+    sequence_size_t symbol_count{};
+    std::uint8_t alphabet_code{};
+    sequence_transform orientation{sequence_transform::identity};
+    bool worker_shareable{};
+    /** Optional whole-source resident borrow, bound by the typed checked facade. */
+    std::optional<resident_packed_sequence> resident{};
+
+    /** Reads [from, from + count), validating ranges before invoking the backend. */
+    [[nodiscard, gnu::always_inline]] inline
+    std::expected<std::span<const std::uint8_t>, rank_window_read_failure>
+    read_checked(sequence_size_t from, std::size_t count,
+                 std::span<std::uint8_t> scratch) const {
+        if (read_at == nullptr) {
+            return std::unexpected(rank_window_read_failure::invalid_descriptor);
+        }
+        if (from > symbol_count || count > symbol_count - from || count > scratch.size()) {
+            return std::unexpected(rank_window_read_failure::invalid_range);
+        }
+        if (count == 0u) return std::span<const std::uint8_t>{};
+        const auto* ranks = read_at(context, from, count, scratch);
+        if (ranks == nullptr) {
+            return std::unexpected(rank_window_read_failure::source_read_failed);
+        }
+        return std::span<const std::uint8_t>{ranks, count};
+    }
+};
 
 /** Kind of sequence storage recorded by an allocation event. */
 enum class sequence_payload_allocation_kind : std::uint8_t {
@@ -131,7 +208,8 @@ template <sequence_alphabet p_alphabet> struct lazy_sequence_traits {
                   k_logical_bits_per_symbol <= std::numeric_limits<unsigned char>::digits);
 
     /** Applies the alphabet's packed complement operation  to rank. */
-    [[nodiscard]] static storage_unit letter_complement(storage_unit rank) {
+    [[nodiscard]] static storage_unit letter_complement(storage_unit rank)
+        requires lazy_sequence_detail::complementable_sequence_alphabet<p_alphabet> {
         return static_cast<storage_unit>(packed_traits::letter_complement(rank));
     }
 };
@@ -154,6 +232,53 @@ template <sequence_alphabet p_alphabet> struct lazy_sequence_traits {
            std::numeric_limits<unsigned char>::digits / bits_per_symbol;
 }
 
+/** Check a resident descriptor without reading content or retaining its owner. */
+[[nodiscard]] inline bool valid_resident_packed_descriptor(
+    const resident_packed_sequence& region, sequence_size_t length,
+    std::uint8_t expected_bits) noexcept {
+    if (!all_storage_unit_byte_widths::contains_runtime(region.storage_unit_width)) return false;
+    const sequence_size_t letters_per_unit = static_cast<sequence_size_t>(
+        packed_letters_per_unit(region.storage_unit_width, expected_bits));
+
+    if (letters_per_unit == 0u || region.logical_length != length ||
+        region.bits_per_symbol != expected_bits ||
+        region.bit_order != packed_symbol_order::least_significant_symbol_first) {
+        return false;
+    }
+    if (length == 0u) {
+        if (region.units != nullptr || region.unit_count != 0u ||
+            region.leading_symbol_offset != 0u || region.trailing_padding != 0u) {
+            return false;
+        }
+        return true;
+    }
+
+    const auto occupied = bioseq::common::checked_add(
+        length, static_cast<sequence_size_t>(region.leading_symbol_offset));
+    if (region.units == nullptr ||
+        reinterpret_cast<std::uintptr_t>(region.units) % region.storage_unit_width != 0u ||
+        region.unit_count > (std::numeric_limits<std::size_t>::max)() / region.storage_unit_width ||
+        region.leading_symbol_offset >= letters_per_unit || !occupied.has_value()) {
+        return false;
+    }
+
+    const sequence_size_t expected_units =
+        bioseq::common::ceil_div(*occupied, letters_per_unit);
+    const auto represented_symbols =
+        bioseq::common::checked_mul(expected_units, letters_per_unit);
+    if (expected_units >
+            static_cast<sequence_size_t>((std::numeric_limits<std::size_t>::max)()) ||
+        region.unit_count != static_cast<std::size_t>(expected_units) ||
+        !represented_symbols.has_value()) {
+        return false;
+    }
+    const sequence_size_t trailing = *represented_symbols - *occupied;
+    if (region.trailing_padding != trailing) {
+        return false;
+    }
+    return true;
+}
+
 /**
  * Borrowed view of a sequence through alphabet-specific callbacks.
  *
@@ -167,34 +292,8 @@ template <sequence_alphabet p_alphabet> class lazy_sequence_view {
     using traits = lazy_sequence_traits<p_alphabet>;
     using slice_tag = lazy_sequence_slice_tag;
 
-    /** Reads a rank window, returning caller scratch or storage kept alive by the backend. */
-    using read_at_fn = std::uint8_t const* (*)(void const*,
-                                               sequence_size_t,
-                                               std::size_t,
-                                               std::span<std::uint8_t>);
-
-    /** @brief Bit order used by resident packed descriptors. */
-    enum class packed_symbol_order : std::uint8_t {
-        least_significant_symbol_first,
-    };
-
-    /**
-     * Borrowed packed region and  its layout.
-     *
-     * The source owner must keep the words alive while this descriptor is used.
-     * leading_symbol_offset and trailing_padding describe symbols outside the
-     * logical region in its boundary words.
-     */
-    struct resident_packed_sequence {
-        void const* units{};
-        std::size_t unit_count{};
-        sequence_size_t logical_length{};
-        std::uint8_t storage_unit_width{};
-        std::uint8_t bits_per_symbol{};
-        std::uint16_t leading_symbol_offset{};
-        std::uint16_t trailing_padding{};
-        packed_symbol_order bit_order{packed_symbol_order::least_significant_symbol_first};
-    };
+    using packed_symbol_order = ::bioseq::storage::packed_symbol_order;
+    using resident_packed_sequence = ::bioseq::storage::resident_packed_sequence;
 
     using resident_packed_result = std::optional<resident_packed_sequence>;
     /** Tries to borrow the packed words covering a logical subrange. */
@@ -216,7 +315,7 @@ template <sequence_alphabet p_alphabet> class lazy_sequence_view {
         /** Returns the logical number of sequence symbols. */
         sequence_size_t (*bp_size)(void const*) noexcept;
         /** Rank readers inkexed by reverse-complement and reverse-output flags. */
-        std::array<read_at_fn, 4> read_at;
+        std::array<rank_window_read_fn, 4> read_at;
         /** @brief Attempts to borrow one resident packed subrange. */
         resident_probe_fn try_resident_packed;
         /** @brief Copies one packed sequence when the backend exposes a fast path. */
@@ -236,7 +335,7 @@ template <sequence_alphabet p_alphabet> class lazy_sequence_view {
         DEBUG_ASSERT(
             ops_ != nullptr && ops_->bp_size != nullptr && ops_->worker_shareable != nullptr &&
                 std::ranges::all_of(ops_->read_at,
-                                    [](read_at_fn callback) { return callback != nullptr; }),
+                                    [](rank_window_read_fn callback) { return callback != nullptr; }),
             "lazy sequence backend table must be complete");
     }
 
@@ -253,6 +352,32 @@ template <sequence_alphabet p_alphabet> class lazy_sequence_view {
     /** Reports whether the backend allows access from worker tasks. */
     [[nodiscard]] bool worker_shareable() const noexcept {
         return ops_->worker_shareable(state_);
+    }
+
+    /** Borrows checked native-rank access without retaining this temporary facade. */
+    template <bool p_reverse_complement = false>
+        requires (!p_reverse_complement ||
+                  lazy_sequence_detail::complementable_sequence_alphabet<p_alphabet>)
+    [[nodiscard]] borrowed_rank_window_source borrow_rank_source(bool include_resident = false) const noexcept {
+        borrowed_rank_window_source result{
+            .context = state_,
+            .read_at = ops_->read_at[p_reverse_complement ? 2u : 0u],
+            .symbol_count = bp_size(),
+            .alphabet_code = supported_storage_alphabets::index_of<p_alphabet>(),
+            .orientation = p_reverse_complement ? sequence_transform::reverse_complement
+                                               : sequence_transform::identity,
+            .worker_shareable = worker_shareable(),
+        };
+        if (include_resident && result.symbol_count != 0u) {
+            []<std::size_t... Widths>(supported_storage_unit_byte_widths<Widths...>,
+                                    const auto& visit) {
+                (visit.template operator()<Widths>(), ...);
+            }(all_storage_unit_byte_widths{}, [this, &result]<std::size_t Width>() {
+                if (!result.resident)
+                    result.resident = try_resident_packed(0u, result.symbol_count, Width);
+            });
+        }
+        return result;
     }
 
     /** @brief Returns a copy of this view with a different allocation observer. */
@@ -274,7 +399,8 @@ template <sequence_alphabet p_alphabet> class lazy_sequence_view {
      *
      * Checks the returned layout, pointer alignment, and boundary offsets. Invalid
      * requests or unsupported storage return nullopt. This does not inspect rank
-     * values or extend the lifetime of the backing storage
+     * values or extend the lifetime of the backing storage. Success carries the
+     * direct-read equivalence/no-backend-failure contract of resident_packed_sequence
      */
     [[nodiscard]] resident_packed_result try_resident_packed(
         sequence_size_t from, sequence_size_t to, std::uint8_t requested_width) const noexcept {
@@ -291,50 +417,9 @@ template <sequence_alphabet p_alphabet> class lazy_sequence_view {
             return std::nullopt;
         }
 
-        const sequence_size_t length = to - from;
-        constexpr std::uint8_t k_bits_per_symbol =
-            static_cast<std::uint8_t>(traits::k_logical_bits_per_symbol);
-        const sequence_size_t letters_per_unit = static_cast<sequence_size_t>(
-            packed_letters_per_unit(requested_width, k_bits_per_symbol));
-        const resident_packed_sequence& region = *result;
-
-        if (letters_per_unit == 0u || region.logical_length != length ||
-            region.storage_unit_width != requested_width ||
-            region.bits_per_symbol != k_bits_per_symbol ||
-            region.bit_order != packed_symbol_order::least_significant_symbol_first) {
-            return std::nullopt;
-        }
-        if (length == 0u) {
-            if (region.units != nullptr || region.unit_count != 0u ||
-                region.leading_symbol_offset != 0u || region.trailing_padding != 0u) {
-                return std::nullopt;
-            }
-            return result;
-        }
-
-        const auto occupied = bioseq::common::checked_add(
-            length, static_cast<sequence_size_t>(region.leading_symbol_offset));
-        if (region.units == nullptr ||
-            reinterpret_cast<std::uintptr_t>(region.units) % requested_width != 0u ||
-            region.unit_count > (std::numeric_limits<std::size_t>::max)() / requested_width ||
-            region.leading_symbol_offset >= letters_per_unit || !occupied.has_value()) {
-            return std::nullopt;
-        }
-
-        const sequence_size_t expected_units =
-            bioseq::common::ceil_div(*occupied, letters_per_unit);
-        const auto represented_symbols =
-            bioseq::common::checked_mul(expected_units, letters_per_unit);
-        if (expected_units >
-                static_cast<sequence_size_t>((std::numeric_limits<std::size_t>::max)()) ||
-            region.unit_count != static_cast<std::size_t>(expected_units) ||
-            !represented_symbols.has_value()) {
-            return std::nullopt;
-        }
-        const sequence_size_t trailing = *represented_symbols - *occupied;
-        if (region.trailing_padding != trailing) {
-            return std::nullopt;
-        }
+        if (result->storage_unit_width != requested_width ||
+            !valid_resident_packed_descriptor(*result, to - from,
+                static_cast<std::uint8_t>(traits::k_logical_bits_per_symbol))) return std::nullopt;
         return result;
     }
 
@@ -474,24 +559,31 @@ template <sequence_alphabet p_alphabet> class lazy_sequence_view {
     struct rank_window_reader {
         lazy_sequence_view const* parent{};
 
-        /** Reads a bounded window through the selected orientation callback. Scratch must hold every requested rank. */
-        [[nodiscard]] p_stored_type const* read_at(sequence_size_t bp_from,
-                                                   std::size_t required_length,
-                                                   std::span<p_stored_type> scratch) const {
+        /** Reads through the selected orientation callback, returning a source/range failure. */
+        [[nodiscard]] std::expected<std::span<const p_stored_type>, rank_window_read_failure>
+        read_checked(sequence_size_t bp_from, std::size_t required_length,
+                     std::span<p_stored_type> scratch) const {
             static_assert(std::same_as<p_stored_type, std::uint8_t>);
             static_assert(p_max_loaded_slots == 2, "facade backends implement the two-slot API");
-            if (bp_from > parent->bp_size() || required_length > parent->bp_size() - bp_from ||
-                scratch.size() < required_length) {
-                abort_lazy_sequence_access("lazy sequence read_at range is invalid");
-            }
             constexpr std::size_t k_orientation =
                 (p_is_reversed ? 2u : 0u) | (p_write_reversed ? 1u : 0u);
-            const std::uint8_t* result = parent->ops_->read_at[k_orientation](
-                parent->state_, bp_from, required_length, scratch);
-            if (required_length != 0u && result == nullptr) {
-                abort_lazy_sequence_access("lazy sequence backend returned null");
+            const borrowed_rank_window_source source{
+                .context = parent->state_,
+                .read_at = parent->ops_->read_at[k_orientation],
+                .symbol_count = parent->bp_size(),
+            };
+            return source.read_checked(bp_from, required_length, scratch);
+        }
+
+        /** Reads a bounded window or aborts on an invalid backend/range contract. */
+        [[nodiscard]] p_stored_type const* read_at(sequence_size_t bp_from,
+                                                  std::size_t required_length,
+                                                  std::span<p_stored_type> scratch) const {
+            const auto result = read_checked(bp_from, required_length, scratch);
+            if (!result) {
+                abort_lazy_sequence_access("lazy sequence rank read failed");
             }
-            return result;
+            return required_length == 0u ? scratch.data() : result->data();
         }
     };
 

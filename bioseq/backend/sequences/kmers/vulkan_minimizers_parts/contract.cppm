@@ -33,6 +33,7 @@ import bioseq.sequences;
 import bioseq.sequences.kmers;
 import bioseq.sequences.kmers.highway_minimizer_contract;
 import bioseq.sequences.kmers.hashers.base;
+import bioseq.sequences.kmers.bounded_nthash_seed_policy;
 import bioseq.common.checked_arithmetic;
 import bioseq.gpu.vulkan.abi;
 import bioseq.gpu.vulkan.runtime;
@@ -148,8 +149,10 @@ enum class vulkan_sketch_decline_reason : std::uint8_t {
     target_index_build_invariant_failed,
     fragmented_sequence_unsupported,
     sequence_type_unsupported,
+    source_read_failed,
     alphabet_unsupported,
     kmer_size_unsupported,
+    minimizer_layout_unsupported,
     window_size_unsupported,
     sequence_size_exceeds_u32,
     padded_sequence_size_overflow,
@@ -220,10 +223,14 @@ vulkan_sketch_decline_reason_name(vulkan_sketch_decline_reason reason) noexcept
             return "fragmented_sequence_unsupported";
         case vulkan_sketch_decline_reason::sequence_type_unsupported:
             return "sequence_type_unsupported";
+        case vulkan_sketch_decline_reason::source_read_failed:
+            return "source_read_failed";
         case vulkan_sketch_decline_reason::alphabet_unsupported:
             return "alphabet_unsupported";
         case vulkan_sketch_decline_reason::kmer_size_unsupported:
             return "kmer_size_unsupported";
+        case vulkan_sketch_decline_reason::minimizer_layout_unsupported:
+            return "minimizer_layout_unsupported";
         case vulkan_sketch_decline_reason::window_size_unsupported:
             return "window_size_unsupported";
         case vulkan_sketch_decline_reason::sequence_size_exceeds_u32:
@@ -323,7 +330,9 @@ vulkan_sketch_decline_allows_segment_split(
         case vulkan_sketch_decline_reason::target_index_build_invariant_failed:
         case vulkan_sketch_decline_reason::fragmented_sequence_unsupported:
         case vulkan_sketch_decline_reason::sequence_type_unsupported:
+        case vulkan_sketch_decline_reason::source_read_failed:
         case vulkan_sketch_decline_reason::alphabet_unsupported:
+        case vulkan_sketch_decline_reason::minimizer_layout_unsupported:
         case vulkan_sketch_decline_reason::kmer_size_unsupported:
         case vulkan_sketch_decline_reason::window_size_unsupported:
         case vulkan_sketch_decline_reason::hardware_device_unavailable:
@@ -464,11 +473,8 @@ struct minimizer_wire_traits<p_record_type> {
     static constexpr bool k_is_packed_uint16 = false;
     static constexpr std::uint32_t k_words32_per_minimizer = 4u;
     static constexpr std::uint32_t k_position_bits = p_record_type::layout_type::k_position_bits;
-    // The high word reserves eight bits for the span, leaving at most 56 hash
-    // bits. Use that stored width so shader comparisons agree with host records.
-    static constexpr std::uint32_t k_hash_bits =
-        p_record_type::layout_type::k_hash_bits < 56u ? static_cast<std::uint32_t>(p_record_type::layout_type::k_hash_bits) : 56u;
-    static constexpr std::uint32_t k_hash_shift = 8u;
+    static constexpr std::uint32_t k_hash_bits = p_record_type::layout_type::k_hash_bits;
+    static constexpr std::uint32_t k_hash_shift = 0u;
     static constexpr std::uint64_t k_position_mask =
         p_record_type::k_position_field_mask;
     static constexpr minimizer_word_kind k_word_kind =
@@ -612,51 +618,58 @@ template <class p_traits>
     }
 }
 
-/**
- * @brief Checks whether a k-mer fits the shader rolling state.
- *
- * Nucleotides use two bits per base. Generic ranks use bits_per_char.
- * At  most 32 symbols and 64 bits are supported.
- */
-[[nodiscard]] constexpr bool vulkan_minimizer_kmer_size_supported(
-    alphabet_kernel_kind alphabet_kind,
-    std::size_t bits_per_char,
-    std::size_t kmer_size) noexcept {
-    if (bits_per_char == 0u || bits_per_char > 32u) {
-        return false;
-    }
-    const std::size_t step_bits =
-        alphabet_kind == alphabet_kernel_kind::generic
-            ? bits_per_char
-            : std::size_t{2u};
-    return kmer_size != 0u && kmer_size <= 64u / step_bits
-        && kmer_size <= 32u;
+/** Resolve the Vulkan structural hash policy before choosing its output record. */
+[[nodiscard]] constexpr std::uint32_t vulkan_minimizer_seed_policy_id(
+    const std::size_t exact_rank_bits, const std::size_t kmer_size) noexcept {
+    return bioseq::minimizers::exact_minimizer_shape_fits(exact_rank_bits, kmer_size)
+        ? 0u : bioseq::minimizers::k_bounded_nthash_scheme_id;
 }
 
-/**
- * @brief Checks a k-mer length using the alphabet and packing traits.
- *
- * Both the packed input and the shader rolling state must support it.
- */
+/** Resolve a native alphabet's structural hash policy without inspecting its data. */
+template <class p_traits>
+[[nodiscard]] constexpr std::uint32_t vulkan_minimizer_seed_policy_id(
+    const std::size_t kmer_size) noexcept {
+    return vulkan_minimizer_seed_policy_id(
+        bioseq::minimizers::minimizer_exact_rank_bits<typename p_traits::alphabet_type>,
+        kmer_size);
+}
+
+/** Check the resolved rolling policy and complete output hash capacity. */
+[[nodiscard]] constexpr bool vulkan_minimizer_kmer_size_supported(
+    const std::size_t exact_rank_bits,
+    const std::size_t kmer_size,
+    const std::uint32_t seed_policy_id,
+    const std::size_t output_hash_bits = std::numeric_limits<std::uint64_t>::digits) noexcept {
+    if (seed_policy_id == 0u) {
+        return bioseq::minimizers::exact_minimizer_shape_fits(
+            exact_rank_bits, kmer_size, output_hash_bits);
+    }
+    return seed_policy_id == bioseq::minimizers::k_bounded_nthash_scheme_id
+        && kmer_size != 0u && kmer_size <= 31u
+        && output_hash_bits >= std::numeric_limits<std::uint32_t>::digits;
+}
+
+/** Check native packing and the resolved policy against the selected output record. */
 template <class p_traits>
 [[nodiscard]] constexpr bool vulkan_minimizer_kmer_size_supported(
-    std::size_t kmer_size) noexcept
-{
+    const std::size_t kmer_size,
+    const std::size_t output_hash_bits = std::numeric_limits<std::uint64_t>::digits) noexcept {
     if constexpr (!vulkan_minimizer_alphabet_shape_supported<p_traits>()) {
         return false;
     } else {
         return vulkan_minimizer_kmer_size_supported(
-            alphabet_kernel_kind_of_traits<p_traits>(),
-            p_traits::bits_per_char,
-            kmer_size);
+            bioseq::minimizers::minimizer_exact_rank_bits<typename p_traits::alphabet_type>,
+            kmer_size, vulkan_minimizer_seed_policy_id<p_traits>(kmer_size), output_hash_bits);
     }
 }
 
-/** Accepts minimizer windows containing 1 through 256 k-mers. */
+/** Check the selector's existing ring capacity: exact256 or bounded64. */
 [[nodiscard]] constexpr bool vulkan_minimizer_window_size_supported(
-    std::size_t window_size) noexcept
-{
-    return window_size != 0 && window_size <= 256;
+    const std::size_t window_size, const std::uint32_t seed_policy_id) noexcept {
+    return window_size != 0u && (seed_policy_id == 0u
+        ? window_size <= 256u
+        : seed_policy_id == bioseq::minimizers::k_bounded_nthash_scheme_id
+            && window_size <= bioseq::minimizers::k_bounded_nthash_max_window);
 }
 
 /** Checks the packed alphabet metadata required for Vulkan minimizer sketching. */
@@ -666,39 +679,45 @@ template <class p_traits>
     return vulkan_minimizer_alphabet_shape_supported<p_traits>();
 }
 
-/**
- * @brief Builds shader lookup tables for forward and complemented ranks.
- *
- * Nucleotide alphabets map, to A/C/G/T codes through nt4_normalize. Ambiguous
- * symbols map to code 4. For generic alphabets, only ranks 0 through 3 and
- * complement ranks in that range are valid codes.
+/** Build only the resolved policy's rank decoding and rolling-hash tables.
+ * Exact nucleotide codes use the existing nt4 normalization; exact protein codes
+ * and all bounded codes retain native alphabet ranks. No sequence copy is made.
  */
 template <class p_sequence>
-[[nodiscard]] vulkan_rank_lut make_vulkan_rank_lut() {
+[[nodiscard]] vulkan_rank_lut make_vulkan_rank_lut(const std::uint32_t seed_policy_id) {
     using traits = typename std::remove_cvref_t<p_sequence>::traits;
     using alphabet_type = typename traits::alphabet_type;
+    using policy = bioseq::minimizers::bounded_nthash_seed_policy<alphabet_type>;
+    static_assert(seqan3::alphabet_size<alphabet_type> <= vulkan_rank_lut::rank_capacity,
+        "Vulkan rank transport must hold every alphabet rank");
+    if (seed_policy_id != 0u && seed_policy_id != bioseq::minimizers::k_bounded_nthash_scheme_id)
+        throw vulkan_runtime_error{"unsupported Vulkan minimizer seed policy"};
     vulkan_rank_lut lut{};
-    for (std::uint32_t rank = 0; rank < traits::alphabet_size; ++rank) {
-        std::uint32_t code = 4u;
-        std::uint32_t rc_code = 4u;
-        if constexpr (seqan3::nucleotide_alphabet<alphabet_type>) {
-            code = bioseq::simd::nt4_normalize<alphabet_type>(
-                static_cast<std::uint8_t>(rank));
-            const std::uint32_t complement_rank =
-                static_cast<std::uint32_t>(traits::letter_complement(
-                    static_cast<typename traits::storage_unit>(rank)));
-            rc_code = complement_rank < traits::alphabet_size
-                ? bioseq::simd::nt4_normalize<alphabet_type>(
-                    static_cast<std::uint8_t>(complement_rank))
-                : 4u;
+    constexpr auto invalid_code = (std::numeric_limits<std::uint32_t>::max)();
+    lut.rank_to_code.fill(invalid_code);
+    lut.rank_to_rc_code.fill(invalid_code);
+    lut.alphabet_size = static_cast<std::uint32_t>(seqan3::alphabet_size<alphabet_type>);
+    lut.alphabet_code = policy::alphabet_code;
+    lut.seed_policy_id = seed_policy_id;
+    lut.canonical_reverse_complement = policy::canonical_reverse_complement;
+    lut.exact_rank_bits = bioseq::minimizers::minimizer_exact_rank_bits<alphabet_type>;
+    for (std::uint32_t rank = 0u; rank < lut.alphabet_size; ++rank) {
+        if (seed_policy_id == 0u) {
+            if constexpr (seqan3::nucleotide_alphabet<alphabet_type>) {
+                const auto code = bioseq::simd::nt4_normalize<alphabet_type>(rank);
+                if (code == bioseq::simd::k_nt4_sentinel) continue;
+                lut.rank_to_code[rank] = code;
+                lut.rank_to_rc_code[rank] = bioseq::simd::nt4_normalize<alphabet_type>(
+                    policy::complement_rank(rank));
+            } else {
+                lut.rank_to_code[rank] = rank;
+            }
         } else {
-            const std::uint32_t comp_rank = static_cast<std::uint32_t>(
-                traits::letter_complement(static_cast<typename traits::storage_unit>(rank)));
-            code = rank < 4u ? rank : 4u;
-            rc_code = comp_rank < 4u ? comp_rank : 4u;
+            lut.rank_to_code[rank] = rank;
+            lut.forward_seeds[rank] = policy::forward_seeds[rank];
+            if constexpr (policy::canonical_reverse_complement)
+                lut.rank_to_rc_code[rank] = policy::complement_rank(rank);
         }
-        lut.rank_to_code[rank] = code;
-        lut.rank_to_rc_code[rank] = rc_code;
     }
     return lut;
 }

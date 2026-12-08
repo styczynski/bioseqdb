@@ -1,10 +1,9 @@
-\clearpage
 \section{SneakySnake prefiltering}
 \label{sec:prefilter-role}
 \label{sec:prefilter-sneakysnake}
 
 We discussed the postprocessing step, but there's also corresponding preprocessing step in the pipeline. I didn't separate it into its own chapter, because
-the feature is exerimental and uses external dependency.
+the feature is experimental and uses external dependency.
 
 A prefilter is specialized algorithm to reject sequence quickly before doing any alignment work.
 In BioseqDB I decided to use SneakySnake algorithm directly. Good prefilter should offer the following properties:
@@ -13,8 +12,8 @@ In BioseqDB I decided to use SneakySnake algorithm directly. Good prefilter shou
   \item The estimated edit distance should be lower than actual edit distance to prevent situation in which prefilter rejects valid candidates.
 \end{itemize}
 
-In BioseqDB I used SneakySnake~\cite{sneakysnake_paper,sneakysnake_readme}, where the core idea is to translate approximate string matching problem into a chip maze problem
-(formally SNR - Single Net Routing). I won't describe the algorithm in detail here, as I only use SneakySnake as a dependency and it wasn't evalauted in the final benchmarks.
+In BioseqDB I used SneakySnake\supercite{sneakysnake_paper,sneakysnake_readme}, where the core idea is to translate approximate string matching problem into a chip maze problem
+(formally SNR - Single Net Routing). I won't describe the algorithm in detail here, as I only use SneakySnake as a dependency and it wasn't evaluated in the final benchmarks.
 
 The prefilter can be evaluated if users provides special predicate~\ref{lst:prefilter-condition}. In that case BioseqDB for case where the sequence is filtered-out
 won't fetch the minimizers or recompute them meaning the rest of the pipeline will be entirely skipped (to be precise the order of the filter evaluation is as follows:
@@ -34,7 +33,7 @@ The SNR problem is constructed as follows: For input query/target \(Q,R\in\Sigma
 The idea is that the matrix covers one sequence (columns), while the rows cover only $2E+1$ relative positions in the second sequence.
 We then compare each position in the query and in target and if they match we put 0, otherwise we put 1 in the $Z$ matrix.
 Now $Z$ matrix represents "obstacles" for 1s and empty spaces for 0s. The SNR problem needs to find a path from left to right (possibly going up and down and to the left, but never to the right),
-where path is better if it contains less obstacles.
+where path is better if it contains fewer obstacles.
 
 The benefit here is that traverse of the matrix is $O((2E+1)*m)$, which for low $E$ can be very fast. You must note however that I directly plugged SneakySnake into 
 BioseqDB lazy-sequence adapters without proper benchmarking, which means that I don't know how matching quality/performance is affected by calling this prefilter.
@@ -52,107 +51,5 @@ Let's define $Z$ matrix formally. First index $i$ is up to $2E+1$ and second ind
   1,&\text{otherwise}.
  \end{cases}
 \]
-Here, $\delta_i$ just formally defines relative lookups i.e if we look to the left of position in $R$ up to $E$ positions or to the right up to $E$ positions.
+Here, $\delta_i$ just formally defines relative lookups i.e., if we look to the left of position in $R$ up to $E$ positions or to the right up to $E$ positions.
 In paper authors want to look at the left side first, for example $(-1, -2, -3, 0, +1, +2, +3)$, so $\delta_i$ looks more complicated than just $i-E$.
-
-\begin{figure}[H]
-\centering
-\begin{tikzpicture}[x=1cm,y=-1cm,>=Latex,font=\small,
-  wire/.style={ThesisBlue!65!black,line width=.45pt},
-  net/.style={ThesisRed!75!black,line width=1.1pt},
-  obstacle/.style={fill=black!80,draw=white,line width=.3pt}]
-  \node[anchor=west,font=\bfseries\small] at (-.15,-.2) {(a) Construct column 6};
-  \node[anchor=west,font=\bfseries\small] at (6.6,-.2) {(b) Chip maze and signal net};
-
-  % One reference symbol fans out to the seven query symbols Q_3,...,Q_9.
-  \foreach \base [count=\j] in {G,G,T,G,C,A,G,A,G,C,T,C} {
-    \node[font=\scriptsize,text=ThesisGray] at ({.75+.37*\j},.27) {\j};
-    \node[font=\ttfamily\small] (ref\j) at ({.75+.37*\j},.68) {\base};
-  }
-  \node[anchor=east] at (.8,.68) {$R$};
-  \draw[ThesisBlue!65!black,thick,rounded corners=1pt]
-    ($(ref6.center)+(-.17,-.2)$) rectangle ($(ref6.center)+(.17,.2)$);
-  \foreach \base [count=\j] in {G,G,T,G,A,G,A,G,T,T,G,T} {
-    \ifnum\j>2\ifnum\j<10
-      \fill[ThesisBlue!8] ({.75+.37*\j-.17},1.65) rectangle ({.75+.37*\j+.17},2.05);
-    \fi\fi
-    \node[font=\ttfamily\small] (query\j) at ({.75+.37*\j},1.85) {\base};
-  }
-  \node[anchor=east] at (.8,1.85) {$Q$};
-  \foreach \j/\level in {3/1.06,4/1.18,5/1.30,6/1.42,7/1.30,8/1.18,9/1.06} {
-    \draw[wire] (ref6.south) -- (2.97,\level) -- ({.75+.37*\j},\level) -- (query\j.north);
-  }
-  \node[font=\scriptsize] at (.1,2.28) {$i$};
-  \node[font=\scriptsize] at (.65,2.28) {$Z_{i,6}$};
-  % The first three results are reversed, exactly as in the paper's Eq. (1).
-  \foreach \i/\j/\bit in {1/5/0,2/4/1,3/3/1,4/6/1,5/7/0,6/8/1,7/9/1} {
-    \pgfmathsetmacro{\rowy}{2.72+.47*(\i-1)}
-    \draw[wire,preaction={draw=white,line width=1.6pt}]
-      (query\j.south) -- ({.75+.37*\j},\rowy) -- (.86,\rowy);
-    \node[font=\scriptsize] at (.1,\rowy) {\i};
-    \ifnum\bit=1
-      \node[fill=black!80,text=white,minimum size=.31cm,inner sep=0pt,font=\scriptsize]
-        at (.65,\rowy) {1};
-    \else
-      \node[draw=ThesisTeal!65!black,fill=ThesisTeal!8,minimum size=.31cm,inner sep=0pt,font=\scriptsize]
-        at (.65,\rowy) {0};
-    \fi
-  }
-  \node[font=\scriptsize,text=ThesisBlue!65!black] at (3.25,5.95)
-    {$R_6=\mathtt A,\quad Z_{\cdot,6}=(0,1,1,1,0,1,1)^{\mathsf T}$};
-
-  % Full 7 x 12 maze; bit rows use delta = -1,-2,-3,0,+1,+2,+3.
-  \begin{scope}[shift={(7.05,2.72)},x=.48cm,y=-.47cm]
-    \fill[ThesisBlue!10] (4.66,-.45) rectangle (5.34,6.45);
-    \foreach \j in {0,...,11} {
-      \draw[ThesisGray!40,densely dashed,thin] (\j,-.35) -- (\j,6.35);
-      \node[font=\scriptsize] at (\j,-.8) {\pgfmathparse{int(\j+1)}\pgfmathresult};
-    }
-    \foreach \i in {0,...,6} {
-      \draw[ThesisGray!45,line width=1.5pt] (-.4,\i) -- (11.4,\i);
-      \node[font=\scriptsize,anchor=east] at (-.55,\i) {\pgfmathparse{int(\i+1)}\pgfmathresult};
-    }
-    \node[font=\scriptsize] at (-1.1,-.8) {$i\backslash j$};
-    \foreach \row/\bits in {
-      0/{1,0,1,1,1,0,0,0,0,1,0,1},
-      1/{1,1,1,0,1,1,1,1,1,1,0,1},
-      2/{1,1,1,0,1,1,0,0,0,1,1,1},
-      3/{0,0,0,0,1,1,1,1,1,1,1,1},
-      4/{0,1,1,1,1,0,0,1,1,1,0,1},
-      5/{1,0,1,0,1,1,1,1,0,1,1,1},
-      6/{0,1,1,1,1,1,1,1,1,1,1,1}} {
-      \foreach \bit [count=\col from 0] in \bits {
-        \ifnum\bit=1
-          \path[obstacle] (\col-.17,\row-.17) rectangle (\col+.17,\row+.17);
-        \fi
-      }
-    }
-    % Escape segments cross obstacles at (row,column) = (4,5), (1,10), (1,12).
-    \draw[net,->] (-.6,3) -- (4.42,3);
-    \draw[net] (4.42,3) -- (4.42,0);
-    \draw[net,->] (4.42,0) -- (9.42,0);
-    \draw[net,->] (9.42,0) -- (11.55,0);
-    \foreach \col/\row in {4/3,9/0,11/0} {
-      \draw[ThesisOrange!85!black,line width=.9pt] (\col,\row) circle[radius=.25];
-    }
-    \foreach \col/\label in {-.55/1,4.48/6,9.48/11} {
-      \draw[ThesisTeal!65!black,densely dashed] (\col,-1.55) -- (\col,6.4);
-      \node[font=\scriptsize,text=ThesisTeal!65!black,anchor=south] at (\col,-1.65) {$c=\label$};
-    }
-  \end{scope}
-  \draw[net,->] (6.8,6.03) -- (7.5,6.03);
-  \node[anchor=west,font=\scriptsize] at (7.65,6.03) {signal net};
-  \path[obstacle] (9.45,5.94) rectangle (9.63,6.12);
-  \node[anchor=west,font=\scriptsize] at (9.78,6.03) {obstacle};
-  \draw[ThesisTeal!65!black,densely dashed] (11.55,5.88) -- (11.55,6.18);
-  \node[anchor=west,font=\scriptsize] at (11.7,6.03) {checkpoint};
-\end{tikzpicture}
-\caption{Example similar to original figure from paper: Fig.~2(a,b) in
-\citeauthor{sneakysnake_paper} (\citeyear{sneakysnake_paper}) for
-\(R=\mathtt{GGTGCAGAGCTC}\), \(Q=\mathtt{GGTGAGAGTTGT}\), and \(E=3\).
-(a) Comparing \(R_6\) with \(Q_3,\ldots,Q_9\) constructs column~6
-(blue in (b)). The first three results follow this $\delta_i$ reversed order..
-(b) The net (best path) crosses three circled obstacles, so the pair passes the filter.
-The SneakySnake algorithm uses special notion of "checkpoints" so we don't perform path updates until obstacle is met after last checkpoint.}
-\label{fig:prefilter-chip-maze}
-\end{figure}

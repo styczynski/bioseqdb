@@ -33,9 +33,9 @@ extern "C" {
 module bioseq.postgres.extension;
 
 import bioseq.postgres.column;
+import bioseq.postgres.storage.indexing.quality_summary_reader;
 import bioseq.common.logging;
 import bioseq.postgres.configuration.core;
-import bioseq.pipeline.stats;
 import bioseq.postgres.extension.cache_provider;
 import bioseq.postgres.support;
 #if defined(BIOSEQ_TEST_INDEXES)
@@ -43,8 +43,8 @@ import bioseq.postgres.sql.generated.test_indexes.guc_registry;
 #else
 import bioseq.postgres.sql.generated.production.guc_registry;
 #endif
-import bioseq.postgres.table.scan_state;
 import bioseq.postgres.types.compact_sequence;
+import bioseq.postgres.sequences.random;
 
 using namespace bioseq::postgres::support;
 
@@ -170,11 +170,13 @@ void initialize_extension()
 #else
 	bioseq::sql::generated::production::register_gucs();
 #endif
+	bioseq::storage::indexing::install_quality_source_summary_reader();
 	configure_logging();
 	bioseq_log<logging_level::debug, logging_target::postgres>(
 		"[bioseq] pg: _PG_init() entered");
 	bioseq::pg::detail::install_alignment_execution_hooks();
 	initialize_bioseq_extension();
+	bioseq::postgres::random::install_random_scan();
 #if defined(BIOSEQ_EXTERNAL_PG) && BIOSEQ_EXTERNAL_PG
 	bioseq_external_tableam_init();
 	bioseq_external_scan_init();

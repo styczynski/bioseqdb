@@ -173,7 +173,8 @@ template <class p_value_type>
 
 /**
  * Grow the vector after reserving enough, memory for its old and new allocations.
- * Return false if the current accounting is invalid or memory cannot be reserved.
+ * Return false if the current accounting is invalid. Throw std::bad_alloc
+ * when a valid replacement cannot be admitted.
  * @tparam p_value_type Vector element type
  */
 template <class p_value_type>
@@ -199,7 +200,7 @@ template <class p_value_type>
     }
     if (run.permit) {
         if (!run.permit.grow_to(allocation_peak)) {
-            return false;
+            throw std::bad_alloc{};
         }
     } else {
         if (retained != 0u) {
@@ -208,7 +209,7 @@ template <class p_value_type>
         auto permit = bioseq::parallelism::memory_admission_controller::instance()
             .try_reserve(allocation_peak);
         if (!permit) {
-            return false;
+            throw std::bad_alloc{};
         }
         run.permit = std::move(*permit);
     }
@@ -322,24 +323,23 @@ inline void restore_pair_run_sort_override(
     }
 }
 
-/**
- * Convert max_occ to the  threshold used by a direct bucket. A negative value
- * removes the limit. GPU-built buckets add one to a positive threshold.
- */
+/** Normalize the common occurrence limit; a negative value disables the limit. */
 [[nodiscard]] constexpr std::uint32_t effective_max_occ_threshold(
-    std::int32_t max_occ,
-    bool is_gpu_built) noexcept
-{
-    if (max_occ < 0) {
-        return (std::numeric_limits<std::uint32_t>::max)();
-    }
-    const std::uint32_t threshold = static_cast<std::uint32_t>(max_occ);
-    if (!is_gpu_built || threshold == 0u) {
-        return threshold;
-    }
-    const std::uint32_t limit =
-        (std::numeric_limits<std::uint32_t>::max)();
-    return threshold == limit ? limit : threshold + 1u;
+    const std::int32_t max_occ) noexcept {
+    return max_occ < 0 ? (std::numeric_limits<std::uint32_t>::max)()
+                       : static_cast<std::uint32_t>(max_occ);
+}
+
+/**
+ * Bound MPS query postings by clip length and the full-target occurrence limit.
+ * The query hash count is distinct; the reader rejects malformed repeated buckets
+ * before appending past this bound. Negative max_occ keeps its existing u32 limit.
+ */
+[[nodiscard]] constexpr std::uint64_t minimizer_sequence_query_pair_bound(
+    const std::uint64_t clip_bp, const std::uint64_t query_hash_count,
+    const std::int32_t max_occ) noexcept {
+    return std::min(clip_bp, bioseq::common::saturating_mul(
+        query_hash_count, static_cast<std::uint64_t>(effective_max_occ_threshold(max_occ))));
 }
 
 /** Pack the hash above the position so unsigned 128-bit sorting orders both fields. */
@@ -412,48 +412,6 @@ inline void sort_pair_run(std::vector<sorted_pair_t>& pairs) {
         std::sort(pairs.begin(), pairs.end());
         return;
     }
-}
-
-/** Limit the collected base count to the range supported by packed GPU positions. */
-[[nodiscard]] inline sequence_size_t clamp_gpu_collected_bp(
-    sequence_size_t wanted_bp) noexcept
-{
-    constexpr sequence_size_t max_bp =
-        static_cast<sequence_size_t>(minimap_sketch_data::k_position_field_mask);
-    return wanted_bp > max_bp ? max_bp : wanted_bp;
-}
-
-/**
- * Choose a GPU block  size within the packed-position and dispatch limits,
- * allowing for halo bases. Return at least one fragment, even if those limits
- * leave no room for a full fragment.
- */
-[[nodiscard]] inline std::size_t gpu_fragments_per_block(
-    std::size_t scalar_fragments_per_block,
-    std::size_t frag_bp,
-    std::size_t halo_bp) noexcept
-{
-    constexpr std::size_t max_bp =
-        static_cast<std::size_t>(minimap_sketch_data::k_position_field_mask);
-    if (frag_bp == 0u) {
-        return 1u;
-    }
-    if (halo_bp >= max_bp) {
-        return 1u;
-    }
-    constexpr std::size_t gpu_segment_local_size = 128u;
-    constexpr std::size_t gpu_segment_max_workgroups = 65535u;
-    const std::size_t allowed_core_bp = max_bp - halo_bp;
-    const std::size_t by_pos_field =
-        std::max<std::size_t>(1u, allowed_core_bp / frag_bp);
-    const std::size_t max_dispatch_bp = gpu_segment_local_size * gpu_segment_max_workgroups;
-    const std::size_t by_dispatch =
-        halo_bp >= max_dispatch_bp
-            ? 1u
-            : std::max<std::size_t>(1u, (max_dispatch_bp - halo_bp) / frag_bp);
-    return std::max<std::size_t>(
-        1u,
-        std::min({scalar_fragments_per_block, by_pos_field, by_dispatch}));
 }
 
 }  // namespace detail

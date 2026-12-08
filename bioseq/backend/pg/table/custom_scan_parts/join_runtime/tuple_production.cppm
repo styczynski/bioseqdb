@@ -98,11 +98,12 @@ export {
      * @brief Finds the writable Const for a match helper.
      *
      * bioseq.score and bioseq.dp_score share the score placeholder. Return null for
-     * a function that has no match placeholder.
+     * a function that has no match placeholder. Operand helpers also record which
+     * alignment sequences the executor must materialize.
      */
     Const* lookup_bioseq_placeholder_const(Oid funcid, const var_injector_context* ctx) {
         const bioseq_stub_oids* o = ctx->oids;
-        const placeholder_constants* c = ctx->consts;
+        placeholder_constants* const c = ctx->consts;
         if (funcid == o->score_oid || funcid == o->dp_score_oid)
             return c->dp_score_node;
         if (funcid == o->query_len_oid)
@@ -137,6 +138,18 @@ export {
             return c->is_reverse_node;
         if (funcid == o->is_primary_oid)
             return c->is_primary_node;
+        if (funcid == o->export_alignment_status_oid)
+            return c->export_alignment_status_node;
+        if (funcid == o->alignment_ordinal_oid)
+            return c->alignment_ordinal_node;
+        if (funcid == o->alignment_query_sequence_oid) {
+            c->needs_alignment_query_sequence = true;
+            return c->alignment_query_sequence_node;
+        }
+        if (funcid == o->alignment_reference_sequence_oid) {
+            c->needs_alignment_reference_sequence = true;
+            return c->alignment_reference_sequence_node;
+        }
         if (funcid == o->has_cigar_oid)
             return c->has_cigar_node;
         if (funcid == o->divergence_oid)
@@ -188,6 +201,32 @@ export {
      *
      * @return The new BIGINT placeholder, or null to keep the scalar function call.
      */
+    /** Reuse row-bound placeholders only for exact scalar OIDs and non-null-extended columns. */
+    Const* try_rewrite_quality_statistic(FuncExpr* call, var_injector_context* ctx) {
+        if (!ctx || !ctx->consts || !ctx->oids || !call || list_length(call->args) != 1) return nullptr;
+        const auto kind = ctx->oids->quality_statistic_kind(call->funcid);
+        if (!kind) return nullptr;
+        auto* column = try_cast_pg_node<Var>(static_cast<Node*>(linitial(call->args)));
+        if (!column || column->varattno <= 0 || column->varlevelsup != 0
+            || ctx->current_relation == nullptr || ctx->scan_relation_index == 0
+            || column->varno != ctx->scan_relation_index
+            || column->varattno > RelationGetDescr(ctx->current_relation)->natts
+            || !bms_is_empty(column->varnullingrels)
+            || column->vartype != ctx->oids->bioseq_seq_type_oid || column->vartypmod < 0) return nullptr;
+        if (!is_quality_alphabet_code(compact_sequence_stdc_type_params::decode(column->vartypmod).alphabet_code))
+            return nullptr;
+        const bool small = kind <= 2;
+        auto* placeholder = makeConst(call->funcresulttype, -1, InvalidOid, small ? 2 : -1,
+            Datum{0}, true, small);
+        symbol_count_call_site site;
+        site.placeholder = placeholder;
+        site.rank = 0;
+        site.column_attno = column->varattno;
+        site.quality_statistic = static_cast<std::uint8_t>(kind);
+        ctx->consts->symbol_count_sites.push_back(std::move(site));
+        return placeholder;
+    }
+
     Const* try_rewrite_symbol_count(FuncExpr* fe, var_injector_context* ctx) {
         if (ctx == nullptr || fe == nullptr || ctx->consts == nullptr) {
             return nullptr;
@@ -322,6 +361,8 @@ export {
                         func_expr->funcid);
                     return pg_node_mutation::replace_with(to_pg_node(replacement));
                 }
+                if (auto* quality = try_rewrite_quality_statistic(func_expr, &injector_context))
+                    return pg_node_mutation::replace_with(to_pg_node(quality));
                 if (func_expr->funcid == injector_context.oids->symbol_count_oid) {
                     Const* symbol_placeholder =
                         try_rewrite_symbol_count(func_expr, &injector_context);
@@ -356,12 +397,11 @@ export {
     /**
      * @brief Fills the installed match placeholders fhom one alignment result.
      *
-     * Skip placeholders that are absent. Allocate CIGAR text in the current
+     * Skip placeholders that are absent. Allocate the CIGAR sequence in the current
      * PostgreSQL memory context, where it remains available  for row projection.
      */
     void populate_placeholder_consts(placeholder_constants& consts,
                                      const bioseq::simd::match_result& match) {
-        using bioseq::simd::format_cigar;
         // Assert that the value fits in INT4 before filling its placeholder.
         auto set_int = [](Const* node, int64_t value) {
             if (node == nullptr)
@@ -416,14 +456,17 @@ export {
         set_int(consts.secondary_chain_score_node, match.secondary_chain_score);
         set_bool(consts.is_reverse_node, match.is_reverse);
         set_bool(consts.is_primary_node, match.is_primary);
+        set_bigint(consts.export_alignment_status_node, match.export_status());
+        set_bigint(consts.alignment_ordinal_node, match.alignment_ordinal);
         set_bool(consts.has_cigar_node, match.has_cigar);
         set_float(consts.divergence_node, match.divergence);
 
         if (consts.cigar_node != nullptr) {
-            std::string cigar_str = format_cigar(match.cigar);
-            consts.cigar_node->constvalue =
-                bioseq::postgres::support::pg_datum::from_text_cstring(cigar_str.c_str()).raw();
-            consts.cigar_node->constisnull = false;
+            consts.cigar_node->constisnull = !match.has_cigar;
+            consts.cigar_node->constvalue = match.has_cigar
+                ? bioseq::postgres::support::pg_datum::from_pointer(make_pg_cigar_from_runs(
+                      std::span<const bioseq::cigar_run>{match.cigar.data(), match.cigar.size()})).raw()
+                : Datum{0};
         }
     }
 

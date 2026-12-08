@@ -1,7 +1,7 @@
 \subsection{Benchmarking methodology}
 \label{sec:benchmark-results}
 
-The following tables present results comparins BioseqDB and minimap2 on one Macos machine and 4 AWS machines.
+The following tables present results comparing BioseqDB and minimap2 on one macOS machine and 4 AWS machines.
 
 \begin{itemize}
   \item \textbf{Index.} A persisted index is constructed before measurement.
@@ -12,10 +12,10 @@ The following tables present results comparins BioseqDB and minimap2 on one Maco
   \item \textbf{Two measurements per cell.} The first duration, A, is the
   nearest-rank P50 of the complete measured interval. The second, B, is the
   nearest-rank P50 after subtracting the union of instrumented CIGAR
-  and MAPQ in each repeat
+  and MAPQ in each repeat.
 \end{itemize}
 
-By default for benchmarks, the chunk cache for decompressed columns is disabled.
+By default, for benchmarks, the chunk cache for decompressed columns is disabled.
 Each test case runs 1,024 queries against one reference sequence:
 \begin{itemize}
   \item References contain exactly
@@ -49,4 +49,4 @@ and its own comparison.
 \end{itemize}
 
 
-\include{chapters/16_benchmarking/generated_results}
+% \include{chapters/16_benchmarking/generated_results}

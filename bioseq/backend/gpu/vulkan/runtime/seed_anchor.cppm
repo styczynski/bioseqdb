@@ -92,6 +92,10 @@ runtime::run_seed_lookup_roundtrip(runtime_seed_lookup_inputs inputs,
     if (inputs.slots == nullptr || inputs.positions == nullptr) {
         throw vulkan_runtime_error("seed lookup missing resident index buffers");
     }
+    if (kmer_size == 0u || kmer_size > std::numeric_limits<std::uint8_t>::max() ||
+        query_len < kmer_size || query_len > std::numeric_limits<std::uint32_t>::max()) {
+        throw vulkan_runtime_error("seed lookup span or query length exceeds the anchor ABI");
+    }
     const std::uint64_t minimizer_count = prefix_counts.size() - 1u;
     if (inputs.device_minimizer_words == nullptr) {
         if (inputs.query_minimizer_record_offset != 0u) {
@@ -557,6 +561,10 @@ seed_lookup_result runtime::run_seed_anchor_roundtrip(const gpu_seed_inputs& inp
             throw vulkan_runtime_error("gpu seed idle arena release found live slices");
         }
         return result;
+    }
+    if (kmer_size == 0u || kmer_size > std::numeric_limits<std::uint8_t>::max() ||
+        query_len < kmer_size || query_len > std::numeric_limits<std::uint32_t>::max()) {
+        throw vulkan_runtime_error("gpu seed span or query length exceeds the anchor ABI");
     }
     const std::uint32_t num_blocks = bioseq::common::ceil_div(mc, k_prefix_scan_block_size);
     const std::uint64_t min_words_bytes =

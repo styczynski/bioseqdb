@@ -130,7 +130,7 @@ minimizer_position_segments_for_bp_range(const minimizer_generation_manifest& ma
     crc.update_little_endian(
         static_cast<std::uint16_t>(manifest.algorithm_identity.highway_owner_id));
     crc.update_little_endian(manifest.algorithm_identity.record_position_log2);
-    crc.update_little_endian(manifest.algorithm_identity.physical_kmer_size);
+    crc.update_little_endian(manifest.algorithm_identity.hash_bits);
     crc.update_little_endian(manifest.algorithm_identity.payload_layout_abi_revision);
     // Minimap uses the base checksum. Include the scheme ID and revision
     // for other schemes.
@@ -180,7 +180,8 @@ validate_minimizer_generation_storage_contract(
         !is_supported_minimizer_producer_backend_identity(expected_producer_backend) ||
         !is_valid_minimizer_generation_algorithm_identity(expected.algorithm_identity,
                                                           expected_producer_backend) ||
-        minimizer_scheme_identity_for_producer_backend(expected_producer_backend) !=
+        minimizer_scheme_identity_for_producer_backend(expected_producer_backend,
+            expected.alphabet_code, expected.kmer_size) !=
             expected_profile->minimizer_scheme ||
         *manifest_profile != *expected_profile ||
         manifest.gpu_abi_revision != manifest_profile->gpu_abi_revision ||

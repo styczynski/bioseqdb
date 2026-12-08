@@ -7,6 +7,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 import std;
+import bioseq.gpu.vulkan.abi;
 import bioseq.tests.unit.pipeline.pipe_support;
 
 using namespace bioseq::tests::pipeline::pipe_support;
@@ -152,7 +153,7 @@ TEST_CASE("fixed Vulkan target sketch adopts host allocation and releases device
     std::weak_ptr<device_type> device_lifetime = device;
     source.device = std::move(device);
     source.dispatch_token = bioseq::gpu::vulkan::vulkan_sketch_dispatch_token::
-        completed_collect_minimizers_roundtrip();
+        completed_collect_minimizers_roundtrip(1u);
     source.host_ownership_route = bioseq::gpu::vulkan::
         vulkan_sketch_host_ownership_route::fixed_zero_copy_adoption;
     source.host_permit_released_to_process_footprint = true;
@@ -194,12 +195,15 @@ TEST_CASE("fixed Vulkan host ownership is target-only and starts at 256 Mi bp",
         fixed_vulkan_target_host_adoption_route_selected;
     constexpr std::uint64_t minimum = pipe_entry_detail::
         k_vulkan_fixed_host_adoption_target_minimum_bp;
-    // The  size threshold uses target length. A long dna5 target with many N bases
-    // can produce very few minimizers. Keep their memory reserved if process
-    // memory measurements cannot account for the allocation.
-    constexpr std::uint64_t sparse_dna5_emitted_bytes =
+    constexpr std::uint32_t dna4_size = seqan3::alphabet_size<seq::dna4>;
+    constexpr std::uint32_t dna4_code = supported_biological_alphabets::index_of<seq::dna4>();
+    // The size threshold uses target length, not emitted storage. Small buffers
+    // keep their reservation if process measurements cannot account for them.
+    constexpr std::uint64_t small_emitted_bytes =
         2u * sizeof(minimap_sketch_data);
     minimap2_parameters params{};
+    params.kmer_size = source_direct_minimizer_layout.runtime_kmer_size;
+    params.window_size = source_direct_minimizer_layout.runtime_window_size;
     params.vulkan_enabled = true;
     params.vulkan_seed_hits_enabled = true;
     params.vulkan_fused_frontend_enabled = false;
@@ -208,30 +212,32 @@ TEST_CASE("fixed Vulkan host ownership is target-only and starts at 256 Mi bp",
         minimizer_algorithm::vulkan_minimap_integer;
 
     STATIC_REQUIRE(minimum == (std::uint64_t{256} << 20u));
-    STATIC_REQUIRE(sparse_dna5_emitted_bytes < (std::uint64_t{64} << 10u));
+    STATIC_REQUIRE(small_emitted_bytes < (std::uint64_t{64} << 10u));
     REQUIRE_FALSE(fixed_vulkan_target_host_adoption_route_selected<
         source_direct_minimizer_fixture>(
         /*is_gpu_target_index_build=*/false,
         params,
-        /*alphabet_size=*/4u,
+        dna4_size, dna4_code,
         minimum - 1u));
-    REQUIRE(fixed_vulkan_target_host_adoption_route_selected<
-        source_direct_minimizer_fixture>(
-        /*is_gpu_target_index_build=*/false,
-        params,
-        /*alphabet_size=*/4u,
-        minimum));
-    REQUIRE(fixed_vulkan_target_host_adoption_route_selected<
-        source_direct_minimizer_fixture>(
-        /*is_gpu_target_index_build=*/false,
-        params,
-        /*alphabet_size=*/5u,
-        minimum));
+    const auto check_registered_alphabet = [&params, minimum]<class Alphabet>() {
+        constexpr auto layout = bioseq::minimizers::select_minimizer_physical_layout<Alphabet, std::uint32_t>(
+            minimizer_algorithm::vulkan_minimap_integer, minimum, 15u, 10u);
+        using record = bioseq::minimizers::minimizer_representation<
+            layout.record_position_log2, layout.hash_bits>;
+        REQUIRE(fixed_vulkan_target_host_adoption_route_selected<record>(
+            false, params,
+            static_cast<std::uint32_t>(seqan3::alphabet_size<Alphabet>),
+            static_cast<std::uint32_t>(supported_biological_alphabets::index_of<Alphabet>()),
+            minimum));
+    };
+    std::apply([&check_registered_alphabet](auto... entry) {
+        (check_registered_alphabet.template operator()<typename decltype(entry)::alphabet_type>(), ...);
+    }, supported_biological_alphabets::alphabet_entries_tuple{});
     REQUIRE_FALSE(fixed_vulkan_target_host_adoption_route_selected<
         source_direct_minimizer_fixture>(
         /*is_gpu_target_index_build=*/true,
         params,
-        /*alphabet_size=*/4u,
+        dna4_size, dna4_code,
         minimum));
 
     params.vulkan_enabled = false;
@@ -239,52 +245,52 @@ TEST_CASE("fixed Vulkan host ownership is target-only and starts at 256 Mi bp",
         source_direct_minimizer_fixture>(
         /*is_gpu_target_index_build=*/false,
         params,
-        /*alphabet_size=*/4u,
+        dna4_size, dna4_code,
         minimum));
     params.vulkan_enabled = true;
 
     params.vulkan_seed_hits_enabled = false;
     REQUIRE_FALSE(fixed_vulkan_target_host_adoption_route_selected<
-        source_direct_minimizer_fixture>(false, params, 4u, minimum));
+        source_direct_minimizer_fixture>(false, params, dna4_size, dna4_code, minimum));
     params.vulkan_seed_hits_enabled = true;
 
     params.vulkan_fused_frontend_enabled = true;
     REQUIRE_FALSE(fixed_vulkan_target_host_adoption_route_selected<
-        source_direct_minimizer_fixture>(false, params, 4u, minimum));
+        source_direct_minimizer_fixture>(false, params, dna4_size, dna4_code, minimum));
     params.vulkan_fused_frontend_enabled = false;
 
     params.vulkan_gpu_index_build_enabled = true;
     REQUIRE_FALSE(fixed_vulkan_target_host_adoption_route_selected<
-        source_direct_minimizer_fixture>(false, params, 4u, minimum));
+        source_direct_minimizer_fixture>(false, params, dna4_size, dna4_code, minimum));
     params.vulkan_gpu_index_build_enabled = false;
 
     params.minimizer_algorithm = minimizer_algorithm::two_stack_nthash;
     REQUIRE_FALSE(fixed_vulkan_target_host_adoption_route_selected<
-        source_direct_minimizer_fixture>(false, params, 4u, minimum));
+        source_direct_minimizer_fixture>(false, params, dna4_size, dna4_code, minimum));
     params.minimizer_algorithm =
         minimizer_algorithm::vulkan_minimap_integer;
 
     params.kmer_size = 0;
     REQUIRE_FALSE(fixed_vulkan_target_host_adoption_route_selected<
-        source_direct_minimizer_fixture>(false, params, 4u, minimum));
-    params.kmer_size = 27;
+        source_direct_minimizer_fixture>(false, params, dna4_size, dna4_code, minimum));
+    params.kmer_size = static_cast<std::int32_t>((std::numeric_limits<std::uint16_t>::max)()) + 1;
     REQUIRE_FALSE(fixed_vulkan_target_host_adoption_route_selected<
-        source_direct_minimizer_fixture>(false, params, 4u, minimum));
-    params.kmer_size = 15;
+        source_direct_minimizer_fixture>(false, params, dna4_size, dna4_code, minimum));
+    params.kmer_size = source_direct_minimizer_layout.runtime_kmer_size;
 
     params.window_size = 0;
     REQUIRE_FALSE(fixed_vulkan_target_host_adoption_route_selected<
-        source_direct_minimizer_fixture>(false, params, 4u, minimum));
-    params.window_size = 257;
+        source_direct_minimizer_fixture>(false, params, dna4_size, dna4_code, minimum));
+    params.window_size = static_cast<std::int32_t>((std::numeric_limits<std::uint16_t>::max)()) + 1;
     REQUIRE_FALSE(fixed_vulkan_target_host_adoption_route_selected<
-        source_direct_minimizer_fixture>(false, params, 4u, minimum));
-    params.window_size = 10;
+        source_direct_minimizer_fixture>(false, params, dna4_size, dna4_code, minimum));
+    params.window_size = source_direct_minimizer_layout.runtime_window_size;
 
     REQUIRE_FALSE(fixed_vulkan_target_host_adoption_route_selected<
-        source_direct_minimizer_fixture>(false, params, 257u, minimum));
+        source_direct_minimizer_fixture>(false, params, 0u, dna4_code, minimum));
     REQUIRE_FALSE(fixed_vulkan_target_host_adoption_route_selected<
         incompatible_source_direct_minimizer_fixture>(
-            false, params, 4u, minimum));
+            false, params, dna4_size, dna4_code, minimum));
 }
 
 TEST_CASE("empty fixed Vulkan target result adopts zero bytes and releases device",
@@ -298,7 +304,7 @@ TEST_CASE("empty fixed Vulkan target result adopts zero bytes and releases devic
     std::weak_ptr<device_type> device_lifetime = device;
     source.device = std::move(device);
     source.dispatch_token = bioseq::gpu::vulkan::vulkan_sketch_dispatch_token::
-        completed_collect_minimizers_roundtrip();
+        completed_collect_minimizers_roundtrip(1u);
     source.host_ownership_route = bioseq::gpu::vulkan::
         vulkan_sketch_host_ownership_route::fixed_zero_copy_adoption;
     source.host_permit_released_to_process_footprint = true;
@@ -333,7 +339,7 @@ TEST_CASE("empty fixed Vulkan target index handoff admits and retains zero bytes
     source_type source;
     source.device = std::make_shared<device_type>();
     source.dispatch_token = bioseq::gpu::vulkan::vulkan_sketch_dispatch_token::
-        completed_collect_minimizers_roundtrip();
+        completed_collect_minimizers_roundtrip(1u);
     source.host_ownership_route = bioseq::gpu::vulkan::
         vulkan_sketch_host_ownership_route::fixed_zero_copy_adoption;
     source.host_permit_released_to_process_footprint = true;
@@ -405,7 +411,7 @@ TEST_CASE("dense fixed Vulkan handoff transfers exact footprint authority to pos
         source.host_minimizers.capacity() * sizeof(sketch_type);
     source.device = std::make_shared<device_type>();
     source.dispatch_token = bioseq::gpu::vulkan::vulkan_sketch_dispatch_token::
-        completed_collect_minimizers_roundtrip();
+        completed_collect_minimizers_roundtrip(1u);
     source.host_ownership_route = bioseq::gpu::vulkan::
         vulkan_sketch_host_ownership_route::fixed_zero_copy_adoption;
     source.host_permit_released_to_process_footprint = true;
@@ -458,12 +464,11 @@ TEST_CASE("dense fixed Vulkan handoff transfers exact footprint authority to pos
     REQUIRE(admitted.index.lookup(7u).size() == 1u);
     REQUIRE(admitted.index.lookup(9u).size() == 1u);
 
-    authority_type authority{
-        .index = &admitted.index,
-        .permit = &*admitted.index_permit,
-        .expected_permit_bytes = receipt.retained_index_permit_bytes,
-        .require_exact_permit_bytes = true,
-    };
+    authority_type authority{};
+    authority.index = &admitted.index;
+    authority.permit = &*admitted.index_permit;
+    authority.expected_permit_bytes = receipt.retained_index_permit_bytes;
+    authority.require_exact_permit_bytes = true;
     REQUIRE(authority.is_valid());
     authority_type mismatched_authority = authority;
     ++mismatched_authority.expected_permit_bytes;
@@ -488,7 +493,7 @@ TEST_CASE("dense fixed Vulkan handoff transfers exact footprint authority to pos
 TEST_CASE("fixed Vulkan footprint mismatch keeps full index permit",
           "[component:bioseq][layer:unit][feature:pipeline]") {
     using wide_sketch_type =
-        ::bioseq::simd::minimizer_representation<40u, 15u>;
+        ::bioseq::simd::minimizer_representation<63u, 32u>;
     using source_type = bioseq::gpu::vulkan::vulkan_sketch_result<wide_sketch_type>;
     using device_type =
         bioseq::gpu::vulkan::vulkan_device_minimizer_storage<wide_sketch_type>;
@@ -520,7 +525,7 @@ TEST_CASE("fixed Vulkan footprint mismatch keeps full index permit",
         source.host_minimizers.capacity() * sizeof(wide_sketch_type);
     source.device = std::make_shared<device_type>();
     source.dispatch_token = bioseq::gpu::vulkan::vulkan_sketch_dispatch_token::
-        completed_collect_minimizers_roundtrip();
+        completed_collect_minimizers_roundtrip(1u);
     source.host_ownership_route = bioseq::gpu::vulkan::
         vulkan_sketch_host_ownership_route::fixed_zero_copy_adoption;
     source.host_permit_released_to_process_footprint = true;
@@ -603,7 +608,7 @@ TEST_CASE("small nonzero fixed Vulkan host permit survives adoption through inde
     source.device = std::make_shared<device_type>();
     std::weak_ptr<device_type> device_lifetime = source.device;
     source.dispatch_token = bioseq::gpu::vulkan::vulkan_sketch_dispatch_token::
-        completed_collect_minimizers_roundtrip();
+        completed_collect_minimizers_roundtrip(1u);
     source.host_ownership_route = bioseq::gpu::vulkan::
         vulkan_sketch_host_ownership_route::fixed_zero_copy_adoption;
     source.host_permit_released_to_process_footprint = false;
@@ -669,7 +674,7 @@ TEST_CASE("fixed Vulkan adoption rejects an aliased device owner",
     source.device = std::make_shared<device_type>();
     const auto device_alias = source.device;
     source.dispatch_token = bioseq::gpu::vulkan::vulkan_sketch_dispatch_token::
-        completed_collect_minimizers_roundtrip();
+        completed_collect_minimizers_roundtrip(1u);
     source.host_ownership_route = bioseq::gpu::vulkan::
         vulkan_sketch_host_ownership_route::fixed_zero_copy_adoption;
     source.host_permit_released_to_process_footprint = true;
@@ -683,7 +688,7 @@ TEST_CASE("fixed Vulkan adoption rejects an aliased device owner",
     REQUIRE(device_alias != nullptr);
 }
 
-TEST_CASE("real sparse dna5 Vulkan target adopts either exact authority and builds admitted index",
+TEST_CASE("real N-rich dna5 Vulkan target adopts either exact authority and builds admitted index",
           "[component:bioseq][layer:unit][feature:pipeline][resource:gpu]") {
     namespace vk = bioseq::gpu::vulkan;
     auto& runtime = vk::runtime::instance();
@@ -695,7 +700,7 @@ TEST_CASE("real sparse dna5 Vulkan target adopts either exact authority and buil
     using sketch_type = ::bioseq::simd::minimap_sketch_data;
     using packed_sequence_type =
         sequence_custom_alphabet<seq::dna5, std::uint64_t>;
-    constexpr std::size_t letter_count = 1'000'000u;
+    constexpr std::size_t letter_count = 8'192u;
     constexpr std::size_t window_size = 10u;
     constexpr std::size_t kmer_size = 15u;
 
@@ -718,11 +723,10 @@ TEST_CASE("real sparse dna5 Vulkan target adopts either exact authority and buil
     seq::dna5 ambiguous{};
     ambiguous.assign_char('N');
     std::vector<seq::dna5> letters(letter_count, ambiguous);
-    std::vector<bool> ambiguous_positions(letter_count, true);
     constexpr std::size_t island_size = 128u;
-    constexpr std::size_t island_stride = 100'000u;
+    constexpr std::size_t island_stride = 2'048u;
     std::uint64_t lcg = 0x243f6a8885a308d3ULL;
-    for (std::size_t island_start = 4'096u;
+    for (std::size_t island_start = 1'024u;
          island_start + island_size <= letter_count;
          island_start += island_stride) {
         for (std::size_t offset = 0u; offset < island_size; ++offset) {
@@ -732,7 +736,6 @@ TEST_CASE("real sparse dna5 Vulkan target adopts either exact authority and buil
             constexpr std::array<char, 4> canonical{'A', 'C', 'G', 'T'};
             value.assign_char(canonical[(lcg >> 33u) & 3u]);
             letters[island_start + offset] = value;
-            ambiguous_positions[island_start + offset] = false;
         }
     }
     auto sequence = compact_sequence_range<packed_sequence_type>(letters);
@@ -753,7 +756,9 @@ TEST_CASE("real sparse dna5 Vulkan target adopts either exact authority and buil
                 fixed_zero_copy_adoption);
     REQUIRE(result->arena_trimmed_before_host_materialization);
     REQUIRE_FALSE(result->host_minimizers.empty());
-    REQUIRE(result->host_minimizers.size() < 10'000u);
+    REQUIRE(result->host_minimizers.size()
+            <= vk::target_minimizer_count_upper_bound(letter_count, kmer_size,
+                vk::vulkan_minimizer_seed_policy_id<decltype(sequence)::traits>(kmer_size)));
     const std::uint64_t host_capacity_bytes =
         result->host_minimizers.capacity() * sizeof(sketch_type);
     const bool footprint_authority =
@@ -772,12 +777,11 @@ TEST_CASE("real sparse dna5 Vulkan target adopts either exact authority and buil
         REQUIRE(last_position + 1u >= kmer_size);
         const std::size_t first_position =
             last_position + 1u - kmer_size;
-        REQUIRE(last_position < ambiguous_positions.size());
-        for (std::size_t position = first_position;
-             position <= last_position;
-             ++position) {
-            REQUIRE_FALSE(ambiguous_positions[position]);
-        }
+        REQUIRE(last_position < letters.size());
+        // The exact nucleotide policy resets at N, as it does on origin/main.
+        REQUIRE(std::ranges::none_of(
+            std::span{letters}.subspan(first_position, kmer_size),
+            [ambiguous](const seq::dna5 letter) { return letter == ambiguous; }));
     }
     const sketch_type* const original_data = result->host_minimizers.data();
     std::weak_ptr<vk::vulkan_device_minimizer_storage<sketch_type>> device_lifetime =

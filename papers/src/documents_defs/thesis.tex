@@ -39,9 +39,13 @@
 \def\buildpdfproducer{LuaLateX=\luatexversion; CMake=\data{cmakeversion}; Template=\data{type}(customized article class)}
 
 \if\dataeq{hasbibliography}{true}
-    \usepackage[backend=biber, style=authortitle]{biblatex}
+    \if\dataeq{bibliographystyle}{numeric}
+        \usepackage[backend=biber, style=numeric, sorting=nty]{biblatex}
+    \else
+        \usepackage[backend=biber, style=authortitle]{biblatex}
+        \AtEveryCitekey{\iffootnote{\scriptsize}{\footnotesize}}
+    \fi
     \addbibresource{main.bib}
-    \AtEveryCitekey{\iffootnote{\scriptsize}{\footnotesize}}
 \fi
 
 \input{common.tex}

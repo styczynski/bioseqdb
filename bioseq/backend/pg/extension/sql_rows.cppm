@@ -153,6 +153,15 @@ struct scheduler_stats_row final {
     double uptime_secs;
     std::int64_t async_persist_jobs_waiting;
     std::int64_t index_memory_reserved_bytes;
+    std::int64_t io_closed_spool_files;
+    std::int64_t io_closed_spool_reserved_bytes;
+    std::int64_t io_input_slab_capacity_peak_bytes;
+    std::int64_t io_scalar_buffer_capacity_peak_bytes;
+    std::int64_t io_output_wave_capacity_peak_bytes;
+    std::int64_t io_sql_loads_completed;
+    std::int64_t io_sql_writes_completed;
+    bool io_resource_counters_valid;
+    std::optional<std::int64_t> backend_peak_rss_bytes;
 };
 
 /** @brief Stored-index counts for a test that expects no existing sequence index. */
@@ -193,7 +202,7 @@ struct inspect_ready_minimizer_generation_row final {
     std::int32_t physical_record_id;
     std::int32_t highway_owner_id;
     std::int16_t record_position_log2;
-    std::int16_t physical_kmer_size;
+    std::int16_t hash_bits;
     std::int16_t hash_width_bytes;
     std::int16_t packed_storage_bits;
     std::int32_t payload_layout_abi_revision;

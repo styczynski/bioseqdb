@@ -96,14 +96,16 @@ struct lazy_sequence<p_sequence_range, p_scanner> {
 
     // Packed views with another storage-unit type, for resident storage only.
     template <class p_storage_unit>
-    [[nodiscard]] [[gnu::always_inline]] auto bit_cast_to_storage_unit() const noexcept {
+    [[nodiscard]] [[gnu::always_inline]] auto bit_cast_to_storage_unit() const noexcept
+        requires traits::is_bit_packed {
         return range_->template bit_cast_to_storage_unit<p_storage_unit>();
     }
 
     // Rank copies used by  alignment code.
     template <bool p_is_reversed, bool p_write_reversed = false>
     [[gnu::always_inline]]
-    void copy_ranks(std::span<std::uint8_t> destination, std::size_t from, std::size_t to) const {
+    void copy_ranks(std::span<std::uint8_t> destination, std::size_t from, std::size_t to) const
+        requires (!p_is_reversed || lazy_sequence_detail::complementable_sequence_alphabet<typename traits::alphabet_type>) {
         if (from > to || to > bp_size() || destination.size() < to - from) {
             abort_lazy_sequence_access("resident lazy rank range is invalid");
         }
@@ -146,7 +148,8 @@ struct lazy_sequence<p_sequence_range, p_scanner> {
               bool p_write_reversed,
               class p_stored_type,
               std::size_t p_max_loaded_slots = 2>
-    [[nodiscard]] auto rank_reader() const noexcept {
+    [[nodiscard]] auto rank_reader() const noexcept
+        requires (!p_is_reversed || lazy_sequence_detail::complementable_sequence_alphabet<typename traits::alphabet_type>) {
         return rank_window_reader<p_is_reversed,
                                   p_write_reversed,
                                   p_stored_type,
@@ -155,20 +158,23 @@ struct lazy_sequence<p_sequence_range, p_scanner> {
 
     // Both read_cptr overloads borrow the existing resident words.
     [[nodiscard]] [[gnu::always_inline]]
-    const storage_unit* read_cptr(const iterator_impl& it) const noexcept {
+    const storage_unit* read_cptr(const iterator_impl& it) const noexcept
+        requires traits::is_bit_packed {
         return compact_sequence_range<p_sequence_range>::read_cptr(it);
     }
     [[nodiscard]] [[gnu::always_inline]]
     const storage_unit* read_cptr(const iterator_impl& it,
                                   std::span<storage_unit> /*scratch unused*/,
-                                  std::size_t /*required_length unused*/) const noexcept {
+                                  std::size_t /*required_length unused*/) const noexcept
+        requires traits::is_bit_packed {
         return compact_sequence_range<p_sequence_range>::read_cptr(it);
     }
 };
 /** Owns a fragmented scanner and a bounded cache of its loaded fragments. */
 
 template <class p_sequence_range, class p_scanner>
-    requires(p_scanner::is_fragmented())
+    requires(p_scanner::is_fragmented()
+             && compact_sequence_range<p_sequence_range>::traits::is_bit_packed)
 struct lazy_sequence<p_sequence_range, p_scanner> {
     using range_type = p_sequence_range;
     using scanner_type = p_scanner;
@@ -472,22 +478,63 @@ struct lazy_sequence<p_sequence_range, p_scanner> {
      *
      * With p_is_reversed, coordinates refer to the full reverse complement.
      * p_write_reversed reverses the chosen output interval again. The destination
-     * must have room for to - from ranks.
+     * must have room for to - from ranks. Expands only touched packed words from
+     * the source fragment cache; no decoded-fragment allocation is made.
      */
     template <bool p_is_reversed, bool p_write_reversed = false>
-    void copy_ranks(std::span<std::uint8_t> destination, std::size_t from, std::size_t to) const {
+    void copy_ranks(std::span<std::uint8_t> destination, std::size_t from, std::size_t to) const
+        requires (!p_is_reversed || lazy_sequence_detail::complementable_sequence_alphabet<typename traits::alphabet_type>) {
         if (from > to || to > bp_size() || destination.size() < to - from) {
             abort_lazy_sequence_access("fragmented lazy rank range is invalid");
         }
         if (from == to) {
             return;
         }
+        if (bp_size() >
+            static_cast<sequence_size_t>((std::numeric_limits<std::size_t>::max)())) {
+            abort_lazy_sequence_access("rank-window coordinates exceed size_t");
+        }
         const std::size_t length = to - from;
-        auto reader = rank_reader<p_is_reversed, p_write_reversed, std::uint8_t, 2>();
-        const std::uint8_t* ranks =
-            reader.read_at(static_cast<sequence_size_t>(from), length, destination);
-        if (ranks != destination.data()) {
-            std::memcpy(destination.data(), ranks, length);
+        std::size_t source_position = from;
+        if constexpr (p_is_reversed) {
+            source_position = static_cast<std::size_t>(bp_size()) - to;
+        }
+        constexpr bool descending_write = p_is_reversed != p_write_reversed;
+        std::size_t copied = 0u;
+        while (copied < length) {
+            const fragment_type& fragment =
+                ensure_fragment(source_position / k_fragment_logical_capacity);
+            const std::size_t fragment_offset =
+                source_position % k_fragment_logical_capacity;
+            const std::size_t fragment_length = std::min(
+                static_cast<std::size_t>(fragment.logical_length) - fragment_offset,
+                length - copied);
+            std::size_t fragment_copied = 0u;
+            while (fragment_copied < fragment_length) {
+                const std::size_t fragment_position = fragment_offset + fragment_copied;
+                const std::size_t first_slot = fragment_position % k_letters_per_unit;
+                const auto ranks = extract_ranks_from_unit<
+                    storage_unit, k_bits_per_symbol, k_letters_per_unit>(
+                    fragment.data[fragment_position / k_letters_per_unit]);
+                const std::size_t count = std::min(
+                    k_letters_per_unit - first_slot, fragment_length - fragment_copied);
+                for (std::size_t rank_index = 0u; rank_index < count; ++rank_index) {
+                    storage_unit rank = ranks[first_slot + rank_index];
+                    if constexpr (p_is_reversed) {
+                        rank = traits::letter_complement(rank);
+                    }
+                    const std::size_t output_index = copied + fragment_copied + rank_index;
+                    if constexpr (descending_write) {
+                        destination[length - 1u - output_index] =
+                            static_cast<std::uint8_t>(rank);
+                    } else {
+                        destination[output_index] = static_cast<std::uint8_t>(rank);
+                    }
+                }
+                fragment_copied += count;
+            }
+            copied += fragment_length;
+            source_position += fragment_length;
         }
     }
 
@@ -630,10 +677,14 @@ struct lazy_sequence<p_sequence_range, p_scanner> {
                 const std::size_t to_copy = std::min(available_ranks, required_length - gathered);
                 for (std::size_t rank_index = 0; rank_index < to_copy; ++rank_index) {
                     const p_stored_type raw_rank = slot.bytes[in_frag + rank_index];
-                    const p_stored_type letter =
-                        p_is_reversed ? static_cast<p_stored_type>(traits::letter_complement(
-                                            static_cast<storage_unit>(raw_rank)))
-                                      : raw_rank;
+                    const p_stored_type letter = [raw_rank] {
+                        if constexpr (p_is_reversed) {
+                            return static_cast<p_stored_type>(traits::letter_complement(
+                                static_cast<storage_unit>(raw_rank)));
+                        } else {
+                            return raw_rank;
+                        }
+                    }();
                     const std::size_t output_index = gathered + rank_index;
                     scratch[k_is_descending_write ? (required_length - 1 - output_index)
                                                   : output_index] = letter;
@@ -764,6 +815,7 @@ is_worker_shareable(const lazy_sequence<p_sequence_range, p_scanner>&) noexcept 
 
 /// Constructs a fragmented sanner owner at a fixed address for one callback.
 template <class p_sequence_range, class p_scanner_factory, class p_callback>
+    requires compact_sequence_range<p_sequence_range>::traits::is_bit_packed
 inline void with_fragmented_lazy_sequence(p_scanner_factory&& scanner_factory,
                                           p_callback&& callback) {
     using scanner_type = std::invoke_result_t<p_scanner_factory>;

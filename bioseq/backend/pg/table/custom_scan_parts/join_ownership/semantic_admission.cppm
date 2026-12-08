@@ -32,6 +32,7 @@ import :custom_scan_slice_path_expression_contract;
 import :custom_scan_join_ownership_helper_contracts;
 import :custom_scan_join_ownership_alphabet_mismatch_contracts;
 import :custom_scan_join_ownership_sequence_typmod_contract;
+import :custom_scan_join_ownership_sequence_typmod;
 import :custom_scan_join_ownership_expression_signature_contract;
 export import :custom_scan_join_ownership_target_contracts;
 export import :custom_scan_join_ownership_semantic_admission_contracts;
@@ -411,6 +412,25 @@ export {
             if (validation.invalid)
                 return false;
         }
+        /* A match-result predicate can be pushed into its target base relation
+         * before the join owns mmsearch. Carry its whole helpers and ordinary
+         * input columns through the same support path as SELECT expressions;
+         * PlanCustomPath moves the predicate to the emitting match owner. */
+        if (target_relid >= static_cast<Index>(root->simple_rel_array_size) ||
+            root->simple_rel_array[target_relid] == nullptr) {
+            return false;
+        }
+        for (RestrictInfo* restriction : postgres_list<RestrictInfo>(
+                 root->simple_rel_array[target_relid]->baserestrictinfo)) {
+            Node* predicate = restriction == nullptr
+                                  ? nullptr
+                                  : reinterpret_cast<Node*>(restriction->clause);
+            if (!batch_join_expression_has_match_helper(predicate, *validation.oids))
+                continue;
+            walk_pg_expression_including_root(predicate, validation, visitor);
+            if (validation.invalid)
+                return false;
+        }
         return true;
     }
 
@@ -655,6 +675,9 @@ export {
             return finish(result);
         }
 
+        if (const auto converted = named_conversion_result_typmod(expression, oids))
+            return finish(base_local_sequence_typmod_resolution{*converted, false});
+
         /* Vars, constants, parameters, and other sequence-producing
          * expressions can supply a known typmod. An expression without one
          * needs type information from its  surrounding expression before
@@ -683,6 +706,7 @@ export {
         }
         const base_local_sequence_typmod_resolution type =
             resolve_base_local_sequence_typmod(expression, oids);
+        require_bound_conversion_operand(expression, oids);
         if (type.invalid || type.typmod < 0 || !batch_join_typmod_is_supported(type.typmod))
             return std::nullopt;
         Var* raw = try_cast_pg_node<Var>(expression);

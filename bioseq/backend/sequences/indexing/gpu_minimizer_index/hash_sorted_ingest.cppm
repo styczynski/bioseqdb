@@ -40,9 +40,11 @@ import bioseq.gpu.vulkan.runtime;
 import bioseq.indexing.minimizer_hashmap;
 import bioseq.indexing.storage;
 import bioseq.indexing.type;
+import bioseq.instrumentation;
 import bioseq.parallelism.memory_admission;
 import bioseq.pipeline.runtime_contract;
 import bioseq.sequences.kmers.highway_minimizer_contract;
+import bioseq.sequences.kmers.hashers.base;
 import bioseq.storage.size;
 
 export namespace bioseq::indexing {
@@ -59,6 +61,13 @@ next_gpu_source_direct_operation_identity() noexcept {
     return identity;
 }
 
+/** Resolve the existing GPU cache policy atom for the selected native Vulkan shape. */
+[[nodiscard]] inline constexpr std::uint32_t gpu_source_direct_seed_policy_id(
+    std::uint32_t alphabet_code, std::uint32_t kmer_size) noexcept {
+    return bioseq::minimizers::exact_minimizer_shape_fits_for_alphabet_code(alphabet_code, kmer_size)
+        ? 0u : bioseq::minimizers::k_bounded_nthash_scheme_id;
+}
+
 /// Describe a minimizer build by its operation, record layout, counts, and GPU.
 /// @tparam p_minimizer Packed minimizer type that supplies hash and position widths.
 template <class p_minimizer>
@@ -69,6 +78,7 @@ make_gpu_source_direct_sorted_dense_identity(
     std::uint64_t minimizer_count,
     std::uint64_t distinct_count,
     std::uint32_t alphabet_size,
+    std::uint32_t alphabet_code,
     std::uint32_t kmer_size,
     std::uint32_t window_size) noexcept
 {
@@ -79,6 +89,9 @@ make_gpu_source_direct_sorted_dense_identity(
         .position_count = minimizer_count,
         .operation_identity = operation_identity,
         .alphabet_size = alphabet_size,
+        .alphabet_code = alphabet_code,
+        .seed_policy_id = gpu_source_direct_seed_policy_id(alphabet_code, kmer_size),
+        .packed_storage_bits = 32u,
         .kmer_size = kmer_size,
         .window_size = window_size,
         .minimizer_size = sizeof(p_minimizer),
@@ -96,11 +109,11 @@ make_gpu_source_direct_sorted_dense_identity(
 }
 
 /// Check that a generated Vulkan profile supports this K/W pair and record layout.
-/// The caller must selec the alphabet and packed sequence format before this
-/// check. Here alphabet_size is only checked for a valid range because the
-/// cache identity does not carry the alphabet  code or packed sequence width.
+/// The caller supplies the native alphabet identity and selected physical record;
+/// the generated profile resolves exact versus bounded hash capacity for this shape.
 [[nodiscard]] inline constexpr bool gpu_source_direct_tuple_supported(
     std::uint32_t alphabet_size,
+    std::uint32_t alphabet_code,
     std::int64_t kmer_size,
     std::int64_t window_size,
     std::size_t minimizer_size,
@@ -108,7 +121,7 @@ make_gpu_source_direct_sorted_dense_identity(
     std::uint32_t minimizer_hash_bits,
     std::uint32_t minimizer_position_bits) noexcept
 {
-    if (alphabet_size == 0u || alphabet_size > 256u || kmer_size <= 0 ||
+    if (alphabet_size == 0u || alphabet_size > std::numeric_limits<std::uint8_t>::max() + 1u || kmer_size <= 0 ||
         kmer_size > static_cast<std::int64_t>((std::numeric_limits<std::uint16_t>::max)()) ||
         window_size <= 0 ||
         window_size > static_cast<std::int64_t>((std::numeric_limits<std::uint16_t>::max)()) ||
@@ -119,7 +132,8 @@ make_gpu_source_direct_sorted_dense_identity(
         return false;
     }
 
-    const auto representation_matches = [&](
+    const auto representation_matches = [minimizer_size, minimizer_alignment,
+                                         minimizer_hash_bits, minimizer_position_bits](
         const bioseq::minimizers::minimizer_physical_record_descriptor& candidate) {
         const std::size_t expected_alignment =
             std::min<std::size_t>(candidate.record_bytes, alignof(std::uint64_t));
@@ -132,29 +146,15 @@ make_gpu_source_direct_sorted_dense_identity(
 
     const auto runtime_kmer_size = static_cast<std::uint16_t>(kmer_size);
     const auto runtime_window_size = static_cast<std::uint16_t>(window_size);
-    for (const auto& candidate :
-         bioseq::minimizers::registered_minimizer_runtime_profiles()) {
-        const auto* selected = bioseq::minimizers::find_minimizer_runtime_profile(
-            bioseq::simd::minimizer_algorithm::vulkan_minimap_integer,
-            candidate.alphabet_id,
-            runtime_kmer_size,
-            runtime_window_size,
-            static_cast<std::uint8_t>(minimizer_position_bits),
-            candidate.packed_storage_bits);
-        if (selected == nullptr ||
-            selected->effective_algorithm !=
-                bioseq::simd::minimizer_algorithm::vulkan_minimap_integer) {
-            continue;
-        }
-        // Records with the same size can belong to different K/W profiles.
-        // Compare the record selected for this profile.
-        const auto* physical_record =
-            bioseq::minimizers::find_minimizer_physical_record(selected->record_id);
-        if (physical_record != nullptr && representation_matches(*physical_record)) {
-            return true;
-        }
-    }
-    return false;
+    const auto* selected = bioseq::minimizers::find_minimizer_runtime_profile(
+        bioseq::simd::minimizer_algorithm::vulkan_minimap_integer,
+        alphabet_code, runtime_kmer_size, runtime_window_size,
+        static_cast<std::uint8_t>(minimizer_position_bits), 32u);
+    if (selected == nullptr || selected->effective_algorithm !=
+            bioseq::simd::minimizer_algorithm::vulkan_minimap_integer) return false;
+    const auto* physical_record =
+        bioseq::minimizers::find_minimizer_physical_record(selected->record_id);
+    return physical_record != nullptr && representation_matches(*physical_record);
 }
 
 /// Check profile support using the packed minimizer type's size and bit widths.
@@ -162,12 +162,14 @@ make_gpu_source_direct_sorted_dense_identity(
 template <class p_minimizer>
 [[nodiscard]] inline constexpr bool gpu_source_direct_tuple_supported(
     std::uint32_t alphabet_size,
+    std::uint32_t alphabet_code,
     std::int64_t kmer_size,
     std::int64_t window_size) noexcept
 {
     using layout = typename p_minimizer::layout_type;
     return gpu_source_direct_tuple_supported(
         alphabet_size,
+        alphabet_code,
         kmer_size,
         window_size,
         sizeof(p_minimizer),
@@ -190,10 +192,13 @@ template <class p_minimizer>
         && identity.table_size <= identity.position_count;
     return identity.source_direct_sorted_dense
         && identity.operation_identity != 0u
+        && identity.seed_policy_id == gpu_source_direct_seed_policy_id(identity.alphabet_code, identity.kmer_size)
+        && identity.packed_storage_bits == 32u
         && (empty != nonempty)
         && identity.canonical_empty == empty
         && gpu_source_direct_tuple_supported(
             identity.alphabet_size,
+            identity.alphabet_code,
             identity.kmer_size,
             identity.window_size,
             identity.minimizer_size,
@@ -280,6 +285,8 @@ struct gpu_source_direct_materialization_stats {
     std::uint64_t retained_permit_bytes = 0u;
     std::uint64_t permit_reconciliations = 0u;
     std::uint64_t complete_source_traversals = 0u;
+    /// Complete mapped data coverages: one structural check and one bulk CRC.
+    /// Reads may interleave by tile; this is not a count of physical memory traffic.
     std::uint64_t complete_mapped_traversals = 0u;
     gpu_resident_accounting_authority authority =
         gpu_resident_accounting_authority::none;
@@ -596,16 +603,24 @@ direct_fill_gpu_minimizer_index_sorted_dense(
     };
 }
 
-/// Fold one source or mapped word into the traversal checksum.
-[[nodiscard]] inline std::uint64_t gpu_source_direct_checksum_word(
-        std::uint64_t checksum,
-        std::uint64_t word) noexcept {
-    return splitmix64(checksum ^ splitmix64(word));
-}
-
-/// Initial value shared by source and mapped-data checksums.
+/// Initial state shared by source and mapped control-stream CRCs.
 inline constexpr std::uint64_t k_gpu_source_direct_checksum_seed =
     0x534f555243454450ULL;
+
+/**
+ * Checksum initialized active controls followed by encoded positions in wire order.
+ * Callers validate shape, order and coordinate bounds separately. The pinned
+ * little-endian 16-byte control has no padding; allocation tails are excluded.
+ * CRC-64/ECMA-182 is an integrity checksum, not a cryptographic authentication.
+ */
+[[nodiscard]] inline std::uint64_t gpu_sorted_dense_payload_checksum(
+    std::span<const gpu_minimizer_slot> controls,
+    std::span<const std::uint64_t> positions) noexcept {
+    crc64_ecma182_accumulator crc{k_gpu_source_direct_checksum_seed};
+    crc.update(std::as_bytes(controls));
+    crc.update(std::as_bytes(positions));
+    return crc.checksum();
+}
 
 /// Copy a hash-sorted source, into final controls and position intervals.
 ///
@@ -632,7 +647,8 @@ direct_fill_gpu_minimizer_index_from_presorted_source(
         throw gpu_index_direct_fill_invariant{};
     }
 
-    std::uint64_t source_checksum = k_gpu_source_direct_checksum_seed;
+    crc64_ecma182_accumulator source_control_crc{k_gpu_source_direct_checksum_seed};
+    crc64_ecma182_accumulator source_position_crc;
     std::size_t source_offset = 0u;
     std::size_t control_index = 0u;
     std::uint64_t previous_hash = 0u;
@@ -643,10 +659,6 @@ direct_fill_gpu_minimizer_index_from_presorted_source(
             throw gpu_index_direct_fill_invariant{};
         }
         const std::size_t group_begin = source_offset;
-        source_checksum = gpu_source_direct_checksum_word(
-            source_checksum, hash);
-        source_checksum = gpu_source_direct_checksum_word(
-            source_checksum, group_begin);
         while (source_offset < source.size()
             && source[source_offset].kmer() == hash) {
             const std::uint64_t encoded =
@@ -656,8 +668,8 @@ direct_fill_gpu_minimizer_index_from_presorted_source(
                 throw gpu_index_direct_fill_invariant{};
             }
             positions[source_offset] = encoded;
-            source_checksum = gpu_source_direct_checksum_word(
-                source_checksum, encoded);
+            source_position_crc.update(std::as_bytes(
+                std::span{std::addressof(encoded), std::size_t{1}}));
             ++source_offset;
         }
         const std::uint64_t count = source_offset - group_begin;
@@ -667,13 +679,14 @@ direct_fill_gpu_minimizer_index_from_presorted_source(
             || count > (std::numeric_limits<std::uint32_t>::max)()) {
             throw gpu_index_direct_fill_invariant{};
         }
-        controls[control_index] = gpu_minimizer_slot{
+        const gpu_minimizer_slot control{
             .hash = hash,
             .pos_offset = static_cast<std::uint32_t>(group_begin),
             .pos_count = static_cast<std::uint32_t>(count),
         };
-        source_checksum = gpu_source_direct_checksum_word(
-            source_checksum, count);
+        source_control_crc.update(std::as_bytes(
+            std::span{std::addressof(control), std::size_t{1}}));
+        controls[control_index] = control;
         previous_hash = hash;
         have_previous_hash = true;
         ++control_index;
@@ -683,7 +696,8 @@ direct_fill_gpu_minimizer_index_from_presorted_source(
         throw gpu_index_direct_fill_invariant{};
     }
 
-    std::uint64_t mapped_checksum = k_gpu_source_direct_checksum_seed;
+    const std::uint64_t source_checksum = crc64_ecma182_concatenate(
+        source_control_crc.checksum(), source_position_crc.checksum(), positions.size_bytes());
     std::uint64_t covered_positions = 0u;
     previous_hash = 0u;
     have_previous_hash = false;
@@ -696,10 +710,6 @@ direct_fill_gpu_minimizer_index_from_presorted_source(
             || (have_previous_hash && control.hash <= previous_hash)) {
             throw gpu_index_direct_fill_invariant{};
         }
-        mapped_checksum = gpu_source_direct_checksum_word(
-            mapped_checksum, control.hash);
-        mapped_checksum = gpu_source_direct_checksum_word(
-            mapped_checksum, offset);
         for (std::uint64_t position_index = offset;
              position_index < offset + count; ++position_index) {
             const std::uint64_t encoded =
@@ -708,15 +718,12 @@ direct_fill_gpu_minimizer_index_from_presorted_source(
                 >= static_cast<std::uint64_t>(target_len)) {
                 throw gpu_index_direct_fill_invariant{};
             }
-            mapped_checksum = gpu_source_direct_checksum_word(
-                mapped_checksum, encoded);
         }
-        mapped_checksum = gpu_source_direct_checksum_word(
-            mapped_checksum, count);
         covered_positions += count;
         previous_hash = control.hash;
         have_previous_hash = true;
     }
+    const std::uint64_t mapped_checksum = gpu_sorted_dense_payload_checksum(controls, positions);
     if (covered_positions != positions.size()
         || source_checksum != mapped_checksum) {
         throw gpu_index_direct_fill_invariant{};
@@ -726,7 +733,7 @@ direct_fill_gpu_minimizer_index_from_presorted_source(
         .source_checksum = source_checksum,
         .mapped_checksum = mapped_checksum,
         .complete_source_traversals = 1u,
-        .complete_mapped_traversals = 1u,
+        .complete_mapped_traversals = 2u,
     };
 }
 
@@ -736,7 +743,7 @@ direct_fill_gpu_minimizer_index_from_presorted_source(
 /// both buffers. It keeps their permit unless the measured process footprint
 /// already accounts for the allocation when the buffers are built.
 ///
-/// @tparam p_minimizer Eight-byte minimizer  with 30 hash bits and 33 position bits.
+/// @tparam p_minimizer Registered native minimizer with a hash fitting the GPU uint64 field.
 template <class p_minimizer>
 [[nodiscard]] inline std::expected<
     gpu_source_direct_materialization_result,
@@ -750,13 +757,10 @@ materialize_sorted_dense_from_presorted_minimizers(
     bioseq::parallelism::memory_permit& resident_permit)
 {
     using layout = typename p_minimizer::layout_type;
-    if constexpr (sizeof(p_minimizer) != 8u
-        || alignof(p_minimizer) != 8u
-        || !std::is_standard_layout_v<p_minimizer>
+    if constexpr (!std::is_standard_layout_v<p_minimizer>
         || !std::is_trivially_copyable_v<p_minimizer>
-        || layout::k_storage_bits != 64u
-        || layout::k_hash_bits != 30u
-        || layout::k_position_bits != 33u) {
+        || layout::k_hash_bits == 0u || layout::k_hash_bits > 64u
+        || layout::k_position_bits == 0u || layout::k_position_bits > 63u) {
         return std::unexpected{gpu_source_direct_materialization_failure{
             .error = gpu_source_direct_materialization_error::
                 representation_ineligible}};
@@ -781,8 +785,10 @@ materialize_sorted_dense_from_presorted_minimizers(
         || key.operation_identity == 0u
         || key.source_id != 0u
         || key.caller_identity != key.operation_identity
-        || (key.alphabet_size != 4u && key.alphabet_size != 5u)
-        || key.kmer_size != 15u || key.window_size != 10u
+        || !gpu_source_direct_tuple_supported<p_minimizer>(
+            key.alphabet_size, key.alphabet_code, key.kmer_size, key.window_size)
+        || key.seed_policy_id != gpu_source_direct_seed_policy_id(key.alphabet_code, key.kmer_size)
+        || key.packed_storage_bits != 32u
         || key.minimizer_size != sizeof(p_minimizer)
         || key.minimizer_alignment != alignof(p_minimizer)
         || key.minimizer_hash_bits != layout::k_hash_bits
@@ -1062,6 +1068,7 @@ make_gpu_mapped_fragment_sorted_dense_key(
     std::uint64_t distinct_count,
     std::uint64_t position_count,
     std::uint32_t alphabet_size,
+    std::uint32_t alphabet_code,
     std::uint32_t kmer_size,
     std::uint32_t window_size) noexcept {
     using layout = typename p_minimizer::layout_type;
@@ -1073,6 +1080,9 @@ make_gpu_mapped_fragment_sorted_dense_key(
         .position_count = position_count,
         .operation_identity = operation_identity,
         .alphabet_size = alphabet_size,
+        .alphabet_code = alphabet_code,
+        .seed_policy_id = gpu_source_direct_seed_policy_id(alphabet_code, kmer_size),
+        .packed_storage_bits = 32u,
         .kmer_size = kmer_size,
         .window_size = window_size,
         .minimizer_size = sizeof(p_minimizer),
@@ -1096,6 +1106,7 @@ make_gpu_runtime_built_sorted_dense_key(
     std::uint64_t distinct_count,
     std::uint64_t position_count,
     std::uint32_t alphabet_size,
+    std::uint32_t alphabet_code,
     std::uint32_t kmer_size,
     std::uint32_t window_size) noexcept {
     return make_gpu_mapped_fragment_sorted_dense_key<p_minimizer>(runtime,
@@ -1104,6 +1115,7 @@ make_gpu_runtime_built_sorted_dense_key(
                                                                   distinct_count,
                                                                   position_count,
                                                                   alphabet_size,
+        alphabet_code,
                                                                   kmer_size,
                                                                   window_size);
 }
@@ -1237,14 +1249,13 @@ materialize_sorted_dense_from_segmented_spill_replay(
     bioseq::storage::sequence_size_t target_len,
     std::uint64_t operation_identity,
     std::uint32_t alphabet_size,
+    std::uint32_t alphabet_code,
     std::uint32_t kmer_size,
     std::uint32_t window_size) {
     using layout = typename p_minimizer::layout_type;
     static_assert(std::is_unsigned_v<p_hash>);
     constexpr std::uint32_t selected_hash_bits =
-        layout::k_storage_bits == 128u
-            ? std::min<std::uint32_t>(layout::k_hash_bits, 56u)
-            : layout::k_hash_bits;
+        layout::k_hash_bits;
     constexpr std::uint64_t selected_hash_mask = []() noexcept {
         if constexpr (selected_hash_bits == 64u) {
             return (std::numeric_limits<std::uint64_t>::max)();
@@ -1274,7 +1285,7 @@ materialize_sorted_dense_from_segmented_spill_replay(
         replay.completed_scan_count() != 0u || replay.failed_scan_count() != 0u ||
         replay.illegal_span_transition_count() != 0u ||
         !gpu_source_direct_tuple_supported<p_minimizer>(
-            alphabet_size, kmer_size, window_size)) {
+            alphabet_size, alphabet_code, kmer_size, window_size)) {
         return std::unexpected{gpu_source_direct_materialization_failure{
             .error = gpu_source_direct_materialization_error::invalid_shape}};
     }
@@ -1483,7 +1494,6 @@ materialize_sorted_dense_from_segmented_spill_replay(
                         throw gpu_index_direct_fill_invariant{};
                     }
 
-                    std::uint64_t checksum = k_gpu_source_direct_checksum_seed;
                     std::uint64_t covered_positions = 0u;
                     for (std::size_t index = 0u; index < controls.size(); ++index) {
                         const gpu_minimizer_slot& control = controls[index];
@@ -1498,9 +1508,6 @@ materialize_sorted_dense_from_segmented_spill_replay(
                             (index != 0u && controls[index - 1u].hash >= control.hash)) {
                             throw gpu_index_direct_fill_invariant{};
                         }
-                        checksum = gpu_source_direct_checksum_word(checksum, control.hash);
-                        checksum = gpu_source_direct_checksum_word(
-                            checksum, control.pos_offset);
                         for (std::uint64_t position_index = control.pos_offset;
                              position_index < interval_end;
                              ++position_index) {
@@ -1512,18 +1519,17 @@ materialize_sorted_dense_from_segmented_spill_replay(
                                      encoded)) {
                                 throw gpu_index_direct_fill_invariant{};
                             }
-                            checksum = gpu_source_direct_checksum_word(checksum, encoded);
                         }
-                        checksum = gpu_source_direct_checksum_word(checksum, expected_count);
                         covered_positions += expected_count;
                     }
+                    const std::uint64_t checksum = gpu_sorted_dense_payload_checksum(controls, positions);
                     if (covered_positions != positions.size() || checksum == 0u) {
                         throw gpu_index_direct_fill_invariant{};
                     }
                     stats.source_checksum = checksum;
                     stats.mapped_checksum = checksum;
                     stats.complete_source_traversals = 2u;
-                    stats.complete_mapped_traversals = 1u;
+                    stats.complete_mapped_traversals = 2u;
                     return {
                         .actual_allocation_bytes = actual,
                         .fully_touched_bytes = actual,
@@ -1584,6 +1590,7 @@ materialize_sorted_dense_from_segmented_spill_replay(
         distinct_count,
         expected_event_count,
         alphabet_size,
+        alphabet_code,
         kmer_size,
         window_size);
     resident->gate_identity = gpu_index_gate_identity_from_key(resident->key);
@@ -2009,6 +2016,7 @@ materialize_sorted_dense_from_mapped_fragment_reader(
     bioseq::storage::sequence_size_t target_len,
     std::uint64_t operation_identity,
     std::uint32_t alphabet_size,
+    std::uint32_t alphabet_code,
     std::uint32_t kmer_size,
     std::uint32_t window_size) {
     using layout = typename p_minimizer::layout_type;
@@ -2016,9 +2024,12 @@ materialize_sorted_dense_from_mapped_fragment_reader(
     const std::uint64_t position_count = reader.fragment_source_position_count();
     const std::uint32_t source_hash_bits = reader.fragment_source_hash_bits();
     constexpr std::uint32_t selected_hash_bits =
-        layout::k_storage_bits == 128u
-            ? std::min<std::uint32_t>(layout::k_hash_bits, 56u)
-            : layout::k_hash_bits;
+        layout::k_hash_bits;
+    const auto exact_rank_bits = bioseq::minimizers::exact_rank_bits_for_alphabet_code(alphabet_code);
+    const std::uint32_t expected_source_hash_bits = exact_rank_bits &&
+        bioseq::minimizers::exact_minimizer_shape_fits(*exact_rank_bits, kmer_size)
+        ? static_cast<std::uint32_t>(*exact_rank_bits * kmer_size)
+        : std::numeric_limits<std::uint32_t>::digits;
     const bool device_uuid_bound = std::any_of(
         runtime.features().device_uuid.begin(),
         runtime.features().device_uuid.end(),
@@ -2037,8 +2048,8 @@ materialize_sorted_dense_from_mapped_fragment_reader(
         position_count == 0u || control_upper_bound > position_count ||
         source_hash_bits == 0u || source_hash_bits > selected_hash_bits ||
         !gpu_source_direct_tuple_supported<p_minimizer>(
-            alphabet_size, kmer_size, window_size) ||
-        source_hash_bits != 2u * kmer_size ||
+            alphabet_size, alphabet_code, kmer_size, window_size) ||
+        source_hash_bits != expected_source_hash_bits ||
         control_upper_bound > (std::numeric_limits<std::uint32_t>::max)() ||
         position_count > (std::numeric_limits<std::uint32_t>::max)()) {
         return std::unexpected{gpu_source_direct_materialization_failure{
@@ -2212,7 +2223,6 @@ materialize_sorted_dense_from_mapped_fragment_reader(
                     }
 
                     mapped_fragment_gpu_detail::membership_digest mapped_digest{};
-                    std::uint64_t checksum = k_gpu_source_direct_checksum_seed;
                     covered_positions = 0u;
                     for (std::size_t index = 0u; index < compact_controls.size(); ++index) {
                         gpu_minimizer_slot& control = compact_controls[index];
@@ -2228,8 +2238,6 @@ materialize_sorted_dense_from_mapped_fragment_reader(
                              compact_controls[index - 1u].hash >= control.hash)) {
                             throw gpu_index_direct_fill_invariant{};
                         }
-                        checksum = gpu_source_direct_checksum_word(checksum, control.hash);
-                        checksum = gpu_source_direct_checksum_word(checksum, control.pos_offset);
                         for (std::uint64_t offset = control.pos_offset;
                              offset < control.pos_offset + expected_count;
                              ++offset) {
@@ -2240,11 +2248,10 @@ materialize_sorted_dense_from_mapped_fragment_reader(
                                 throw gpu_index_direct_fill_invariant{};
                             }
                             mapped_digest.add(control.hash, encoded);
-                            checksum = gpu_source_direct_checksum_word(checksum, encoded);
                         }
-                        checksum = gpu_source_direct_checksum_word(checksum, expected_count);
                         covered_positions += expected_count;
                     }
+                    const std::uint64_t checksum = gpu_sorted_dense_payload_checksum(compact_controls, positions);
                     if (covered_positions != position_count ||
                         !(posting_state.source_digest == mapped_digest) || checksum == 0u) {
                         throw gpu_index_direct_fill_invariant{};
@@ -2274,7 +2281,7 @@ materialize_sorted_dense_from_mapped_fragment_reader(
                     stats.source_checksum = checksum;
                     stats.mapped_checksum = checksum;
                     stats.complete_source_traversals = 2u;
-                    stats.complete_mapped_traversals = 1u;
+                    stats.complete_mapped_traversals = 2u;
                     return {
                         .actual_allocation_bytes = actual,
                         .fully_touched_bytes = actual,
@@ -2334,6 +2341,7 @@ materialize_sorted_dense_from_mapped_fragment_reader(
         stats.shape.distinct_count,
         position_count,
         alphabet_size,
+        alphabet_code,
         kmer_size,
         window_size);
     resident->gate_identity = gpu_index_gate_identity_from_key(resident->key);
@@ -2367,6 +2375,7 @@ materialize_sorted_dense_from_mapped_fragment_query_union(
     bioseq::storage::sequence_size_t target_len,
     std::uint64_t operation_identity,
     std::uint32_t alphabet_size,
+    std::uint32_t alphabet_code,
     std::uint32_t kmer_size,
     std::uint32_t window_size) {
     static_assert(std::same_as<p_hash, std::uint32_t> ||
@@ -2423,6 +2432,7 @@ materialize_sorted_dense_from_mapped_fragment_query_union(
             target_len,
             operation_identity,
             alphabet_size,
+        alphabet_code,
             kmer_size,
             window_size);
     if (!materialized || !materialized->resident ||
@@ -2486,7 +2496,9 @@ adopt_gpu_built_index(
         || required_bucket_bytes > built.slots.bytes
         || built.slot_mask != 0u
         || built.occupied_slots > built.position_count
-        || built.position_count > built.target_len
+        // The built record carries neither k nor policy; retain the broad bound for both selectors.
+        || built.position_count > bioseq::gpu::vulkan::target_minimizer_count_upper_bound(
+               built.target_len, 1u, bioseq::minimizers::k_bounded_nthash_scheme_id)
         || (built.position_count == 0u) != (built.occupied_slots == 0u)) {
         return std::unexpected{gpu_built_index_adoption_error::invalid_build};
     }
@@ -2645,99 +2657,6 @@ adopt_gpu_built_index(
         : gpu_index_representation::open_addressed_70;
     built.valid = false;
     return resident;
-}
-
-/**
- * Prepare an adopted GPU-built index for CPU searches of its mapped buffers.
- *
- * Check the build record, then read each final control and posxtion once to
- * verify sorted hashes, contiguous intervals, and, target bounds. Save the
- * resulting checksum for the prefix-search consumer. The existing buffers
- * remain the index used by both CPU and GPU code.
- */
-[[nodiscard]] inline bool authenticate_gpu_built_sorted_dense_prefix(
-    const bioseq::gpu::vulkan::runtime& runtime,
-    gpu_resident_minimizer_index& resident) noexcept {
-    const auto& key = resident.key;
-    if (!runtime.is_usable() || !resident.slots.is_valid() ||
-        !resident.positions.is_valid() || resident.slots.owner != &runtime ||
-        resident.positions.owner != &runtime || resident.slots.mapped == nullptr ||
-        resident.positions.mapped == nullptr ||
-        !resident.slots.is_host_visible_coherent() ||
-        !resident.positions.is_host_visible_coherent() ||
-        resident.representation != gpu_index_representation::source_direct_sorted_dense ||
-        !key.source_direct_sorted_dense ||
-        key.representation != gpu_index_representation::source_direct_sorted_dense ||
-        key.sorted_dense_abi_revision != k_minimizer_sorted_dense_gpu_abi_revision ||
-        key.target_len != static_cast<std::uint64_t>(resident.target_len) ||
-        key.table_size != resident.bucket_count ||
-        key.position_count != resident.position_count || resident.bucket_count == 0u ||
-        resident.position_count == 0u || resident.bucket_count > resident.position_count ||
-        resident.slot_mask != 0u || resident.target_position_offset != 0u ||
-        resident.unique_key_count != resident.bucket_count ||
-        resident.slot_capacity != resident.bucket_count || resident.gate_identity.enabled ||
-        key.gate_enabled || key.gate_word_count != 0u || key.gate_mask != 0u ||
-        key.gate_digest_lo != 0u || key.gate_digest_hi != 0u ||
-        key.gate_canonical_words || key.device_uuid != runtime.features().device_uuid ||
-        resident.ownership.count_emit_parity_verified != 1u ||
-        resident.ownership.counted_minimizer_count != resident.position_count ||
-        resident.ownership.verified_emit_count != resident.position_count ||
-        resident.ownership.resident_transfers != 1u ||
-        resident.ownership.adoption_successes != 1u ||
-        resident.source_stream_checksum != 0u || resident.mapped_stream_checksum != 0u ||
-        resident.complete_source_traversals != 0u ||
-        resident.complete_mapped_traversals != 0u) {
-        return false;
-    }
-    const std::uint64_t control_bytes = bioseq::common::saturating_mul(
-        resident.bucket_count, sizeof(gpu_minimizer_slot));
-    const std::uint64_t position_bytes = bioseq::common::saturating_mul(
-        resident.position_count, sizeof(std::uint64_t));
-    if (control_bytes == (std::numeric_limits<std::uint64_t>::max)() ||
-        position_bytes == (std::numeric_limits<std::uint64_t>::max)() ||
-        control_bytes > resident.slots.bytes || position_bytes > resident.positions.bytes) {
-        return false;
-    }
-    const auto controls = std::span<const gpu_minimizer_slot>{
-        static_cast<const gpu_minimizer_slot*>(resident.slots.mapped),
-        resident.bucket_count};
-    const auto positions = std::span<const std::uint64_t>{
-        static_cast<const std::uint64_t*>(resident.positions.mapped),
-        resident.position_count};
-    std::uint64_t checksum = k_gpu_source_direct_checksum_seed;
-    std::uint64_t covered_positions = 0u;
-    std::uint64_t previous_hash = 0u;
-    bool have_previous_hash = false;
-    for (const gpu_minimizer_slot& control : controls) {
-        const std::uint64_t offset = control.pos_offset;
-        const std::uint64_t count = control.pos_count;
-        if (count == 0u || offset != covered_positions || offset > positions.size() ||
-            count > positions.size() - offset ||
-            (have_previous_hash && control.hash <= previous_hash)) {
-            return false;
-        }
-        checksum = gpu_source_direct_checksum_word(checksum, control.hash);
-        checksum = gpu_source_direct_checksum_word(checksum, offset);
-        for (std::uint64_t index = offset; index < offset + count; ++index) {
-            const std::uint64_t encoded = positions[static_cast<std::size_t>(index)];
-            if ((encoded >> 1u) >= static_cast<std::uint64_t>(resident.target_len)) {
-                return false;
-            }
-            checksum = gpu_source_direct_checksum_word(checksum, encoded);
-        }
-        checksum = gpu_source_direct_checksum_word(checksum, count);
-        covered_positions += count;
-        previous_hash = control.hash;
-        have_previous_hash = true;
-    }
-    if (covered_positions != positions.size() || checksum == 0u) {
-        return false;
-    }
-    resident.source_stream_checksum = checksum;
-    resident.mapped_stream_checksum = checksum;
-    resident.complete_source_traversals = 1u;
-    resident.complete_mapped_traversals = 1u;
-    return true;
 }
 
 } // namespace bioseq::indexing

@@ -13,6 +13,7 @@ module;
 export module bioseq.codegen.sql:tests.contract;
 
 import :policy;
+import bioseq.codegen.sql.collector;
 import bioseq.codegen.sql.graph;
 export import :tests.contract.guc;
 import bioseq.codegen.sql.renderer;
@@ -248,6 +249,101 @@ inline void require_failure(
         }},
         .companion = true,
     };
+}
+
+/** Exercise type-distinct SQL overloads with the same C++ name and SQL arity. */
+inline void check_same_arity_write_overloads() {
+    collected_program program;
+    program.entities.push_back(fixture_schema("fixture_types"));
+    for (const bool relation : {true, false}) {
+        auto function = fixture_function("write", "fixture_types", {
+            {.name = relation ? "source_table" : "query",
+             .cpp_type = relation ? "std::optional<Oid>" : "std::optional<std::string>",
+             .sql_type = relation ? "regclass" : "text", .nullable = true},
+            {.name = "file_path", .cpp_type = "std::optional<std::string>",
+             .sql_type = "text", .nullable = true}}, "bigint");
+        function.cpp_return_type = "std::int64_t";
+        program.entities.push_back(std::move(function));
+    }
+    std::vector<std::pair<std::string, std::string>> original_symbols;
+    for (const bool reverse_discovery : {false, true}) {
+        if (reverse_discovery) std::ranges::reverse(program.entities);
+        const auto graph = build_sql_graph(program);
+        const auto sql = render_sql_graph(graph);
+        const auto modules = render_fmgr_entrypoint_modules(graph,
+            {{"fixture_owner", "bioseq.postgres.fixture"}});
+        require(modules.size() == 1 && modules.front().wrappers.size() == 2,
+            "same-arity write overloads must have two independently linked wrappers");
+        const auto& module = modules.front();
+        const auto manifest = render_graph_manifest(graph, sql, modules, {}, {});
+        std::vector<std::pair<std::string, std::string>> symbols;
+        for (const auto& wrapper : module.wrappers) {
+            require(wrapper.overloads.size() == 1 && wrapper.overloads.front().sql_arity == 2,
+                "type-distinct overloads must not become an arity dispatcher");
+            const auto& identity = wrapper.overloads.front().sql_identity;
+            const auto& symbol = wrapper.public_symbol;
+            require(!symbol.empty() && !(symbol.front() >= '0' && symbol.front() <= '9')
+                && std::ranges::all_of(symbol, [](char value) {
+                    return (value >= 'a' && value <= 'z') || (value >= 'A' && value <= 'Z')
+                        || (value >= '0' && value <= '9') || value == '_';
+                }), "generated write entrypoints must be legal C identifiers");
+            require(identity == "fixture_types.write(regclass,text)"
+                    || identity == "fixture_types.write(text,text)",
+                "write overload lost its distinct SQL argument identity");
+            const auto statement = std::ranges::find(sql.statements,
+                "sql:function:" + identity, &rendered_statement::entity_identity);
+            require(statement != sql.statements.end()
+                    && statement->text.contains("AS 'MODULE_PATHNAME', '" + symbol + "'")
+                    && module.content.contains("PG_FUNCTION_INFO_V1(" + symbol + ");")
+                    && wrapper.finfo_symbol == "pg_finfo_" + symbol,
+                "DDL, entrypoint definition and finfo disagree for a write overload");
+            require(manifest.contains("{\"symbol\": \"" + symbol
+                    + "\", \"finfo_symbol\": \"" + wrapper.finfo_symbol
+                    + "\", \"overloads\": [\n        {\"sql_identity\": \"" + identity + "\""),
+                "manifest must bind each write SQL identity to its actual linked wrapper");
+            symbols.emplace_back(identity, symbol);
+        }
+        std::ranges::sort(symbols);
+        require(symbols[0].first != symbols[1].first && symbols[0].second != symbols[1].second,
+            "same-arity write overloads must not share an SQL identity or C symbol");
+        if (reverse_discovery) require(symbols == original_symbols,
+            "write overload symbol ownership must not depend on discovery order");
+        else original_symbols = std::move(symbols);
+    }
+    auto collision = fixture_function(original_symbols.front().second, "fixture_types", {}, "bigint");
+    collision.cpp_return_type = "std::int64_t";
+    program.entities.push_back(std::move(collision));
+    require_failure([&program] { static_cast<void>(render_sql_graph(build_sql_graph(program))); },
+        "derived fmgr symbol", "an authored routine may not collide with a generated write entrypoint");
+}
+
+/** Collect a literal enum authority and an intentionally earlier SQL consumer. */
+[[nodiscard]] inline collected_program enum_type_program(
+    std::string_view initializer = R"({"plain", "uniprot", "quote'd"})",
+    std::string_view extent = "3") {
+    std::string source =
+        "export module bioseq.postgres.fixture.sql_rows;\n"
+        "namespace bioseq::fixture {\n"
+        "inline constexpr std::array<std::string_view, ";
+    source += extent;
+    source += "> enum_names";
+    source += initializer;
+    source += R"CPP(;
+using header_format [[bioseq_sql::type({
+    .schema = bioseq::sql::fixed_schema<"fixture_types">,
+    .enum_labels = bioseq::fixture::enum_names,
+})]] = int;
+}
+)CPP";
+    collected_program result = collect_source_text(
+        "enum_labels_contract.cppm", source);
+    result.entities.insert(result.entities.begin(), fixture_function(
+        "consume_format", "fixture_types",
+        {{.name = "format", .cpp_type = "Datum",
+          .sql_type = "fixture_types.header_format"}},
+        "text"));
+    result.entities.push_back(fixture_schema("fixture_types"));
+    return result;
 }
 
 [[nodiscard]] inline collected_entity fixture_table(
@@ -685,6 +781,7 @@ inline void run_generator_contract_self_tests() {
     run_guc_generator_contract_self_tests();
     run_fmgr_renderer_contract_tests();
     run_compact_fmgr_contract_tests();
+    contract_test_detail::check_same_arity_write_overloads();
 
     sql_graph graph;
     contract_test_detail::require(
@@ -1232,6 +1329,75 @@ inline void run_generator_contract_self_tests() {
         },
         "must resolve one emitting table/composite owner",
         "SQL graph accepted an ordinary ownerless inline column");
+
+    const sql_graph enum_graph = build_sql_graph(
+        contract_test_detail::enum_type_program());
+    const rendered_sql_artifact enum_artifact = render_sql_graph(enum_graph);
+    const std::size_t enum_schema = contract_test_detail::statement_position(
+        enum_artifact, "CREATE SCHEMA fixture_types");
+    const std::size_t enum_definition = contract_test_detail::statement_position(
+        enum_artifact, "CREATE TYPE fixture_types.header_format AS ENUM");
+    const std::size_t enum_consumer = contract_test_detail::statement_position(
+        enum_artifact, "FUNCTION fixture_types.consume_format(");
+    contract_test_detail::require(
+        enum_artifact.statements[enum_definition].text
+            == "CREATE TYPE fixture_types.header_format AS ENUM "
+               "('plain', 'uniprot', 'quote''d');"
+            && enum_schema < enum_definition && enum_definition < enum_consumer
+            && !enum_artifact.sql.contains(
+                "CREATE TYPE fixture_types.header_format;"),
+        "native enum labels lost quoting/order or their schema/type dependency");
+    contract_test_detail::require(
+        render_row_codec_modules(enum_graph, {}).empty(),
+        "native enum incorrectly requires a composite row codec");
+    contract_test_detail::require_failure(
+        [] {
+            static_cast<void>(contract_test_detail::enum_type_program(
+                R"({"plain", "plain", "uniprot"})"));
+        },
+        "unique, nonempty labels",
+        "enum authority accepted repeated labels");
+    contract_test_detail::require_failure(
+        [] {
+            static_cast<void>(contract_test_detail::enum_type_program(
+                R"({"plain", "", "uniprot"})"));
+        },
+        "unique, nonempty labels",
+        "enum authority accepted an empty label");
+    contract_test_detail::require_failure(
+        [] {
+            static_cast<void>(contract_test_detail::enum_type_program(
+                R"({"plain", "bad\0label", "uniprot"})"));
+        },
+        "without NUL",
+        "enum authority accepted an embedded NUL");
+    contract_test_detail::require_failure(
+        [] {
+            static_cast<void>(contract_test_detail::enum_type_program(
+                R"({"plain", std::string_view{"uniprot"}, "last"})"));
+        },
+        "individual string literals only",
+        "enum authority accepted a nonliteral initializer");
+    contract_test_detail::require_failure(
+        [] {
+            static_cast<void>(contract_test_detail::enum_type_program(
+                R"({"plain", "uniprot"})"));
+        },
+        "extent matching every explicitly initialized label",
+        "enum authority silently accepted an implicit empty array element");
+    contract_test_detail::require_failure(
+        [] {
+            collected_program invalid = contract_test_detail::enum_type_program();
+            const auto enum_type = std::ranges::find(
+                invalid.entities, entity_kind::type, &collected_entity::kind);
+            contract_test_detail::require(
+                enum_type != invalid.entities.end(), "enum fixture type is absent");
+            enum_type->options.push_back({
+                .name = "internal_length", .expression = "4"});
+            static_cast<void>(render_sql_graph(build_sql_graph(std::move(invalid))));
+        },
+        "cannot declare base-type options",
+        "native enum accepted conflicting base-type storage options");
 
     const sql_graph annotated_type_graph = build_sql_graph(
         contract_test_detail::annotated_type_program());

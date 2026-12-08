@@ -65,6 +65,7 @@ enum class exact_simd_index_status : std::uint8_t {
     non_contiguous_range,
     arithmetic_overflow,
     collector_overflow,
+    admission_denied,
 };
 
 /// Return the stable diagnostic name for an exact SIMD indexing status.
@@ -101,6 +102,8 @@ exact_simd_index_status_name(exact_simd_index_status status) noexcept {
         return "arithmetic_overflow";
     case exact_simd_index_status::collector_overflow:
         return "collector_overflow";
+    case exact_simd_index_status::admission_denied:
+        return "admission_denied";
     }
     return "unknown";
 }
@@ -146,9 +149,11 @@ struct exact_simd_index_bridge_request {
     void* sequence_context = nullptr;
     exact_simd_index_read_fragment read_fragment = nullptr;
     exact_simd_index_release_fragment release_fragment = nullptr;
-    void* collector_context = nullptr;
-    exact_simd_index_append_records append_records = nullptr;
-    exact_simd_index_append_raw append_raw = nullptr;
+    bioseq::minimizers::minimizer_sink sink{};
+    bioseq::minimizers::minimizer_output_layout output_layout =
+        bioseq::minimizers::minimizer_output_layout::unsupported;
+    std::uint64_t output_hash_mask = 0u;
+    std::uint64_t output_position_mask = 0u;
     std::uint8_t alphabet_code = bioseq::minimizers::k_unbound_packed_alphabet_code;
     std::uint8_t bits_per_symbol = 0u;
     std::size_t storage_unit_bytes = 0;
@@ -299,9 +304,9 @@ struct reference_simd_index_execution_stats {
 
 namespace reference_index_detail {
 
-/// Receive the reference kernel's selected record type and pass each record
-/// to the caller's collector.
-template <class p_minimizer, class p_collector> struct reference_index_sink {
+/// Receive a selected physical record type and pass batches or records
+/// to the caller's collector without narrowing its hash or position fields.
+template <class p_minimizer, class p_collector> struct typed_index_sink {
     static constexpr std::size_t k_batch_capacity = 256u;
     static constexpr auto k_output_layout =
         bioseq::minimizers::k_minimizer_output_layout<p_minimizer>;
@@ -311,8 +316,12 @@ template <class p_minimizer, class p_collector> struct reference_index_sink {
     static_assert(std::is_trivially_copyable_v<p_minimizer>);
     static_assert(std::is_trivially_destructible_v<p_minimizer>);
 
+    /** Borrow the collector; the kernel initializes only the committed batch records. */
+    explicit typed_index_sink(p_collector& destination) noexcept
+        : collector(std::addressof(destination)) {}
+
     p_collector* collector = nullptr;
-    alignas(p_minimizer) std::array<std::byte, k_batch_capacity * sizeof(p_minimizer)> batch{};
+    alignas(p_minimizer) std::array<std::byte, k_batch_capacity * sizeof(p_minimizer)> batch;
     std::exception_ptr exception{};
     std::size_t committed = 0u;
     bool accepted = true;
@@ -322,7 +331,7 @@ template <class p_minimizer, class p_collector> struct reference_index_sink {
     /// alignment. Call commit() gefore borrowing again.
     [[nodiscard]] static bioseq::minimizers::minimizer_sink_batch_view
     acquire(void* opaque, std::size_t minimum) noexcept {
-        auto& self = *static_cast<reference_index_sink*>(opaque);
+        auto& self = *static_cast<typed_index_sink*>(opaque);
         if (!self.accepted || self.acquired || minimum > k_batch_capacity) {
             self.accepted = false;
             return {};
@@ -340,7 +349,7 @@ template <class p_minimizer, class p_collector> struct reference_index_sink {
     /// Pass initialized records to the collector and destroy them. Save collector
 /// exceptions for validate() to rethrow after the kernel returns.
     static void commit(void* opaque, std::size_t initialized) noexcept {
-        auto& self = *static_cast<reference_index_sink*>(opaque);
+        auto& self = *static_cast<typed_index_sink*>(opaque);
         if (!self.acquired || initialized > k_batch_capacity) {
             self.accepted = false;
             return;
@@ -349,8 +358,23 @@ template <class p_minimizer, class p_collector> struct reference_index_sink {
             static_cast<p_minimizer*>(static_cast<void*>(self.batch.data())));
         if (self.accepted && self.collector != nullptr) {
             try {
-                for (std::size_t index = 0u; index < initialized; ++index) {
-                    self.collector->collect(records[index]);
+                if constexpr (requires {
+                    { self.collector->append_records(
+                        std::span<const p_minimizer>{records, initialized}) }
+                        -> std::convertible_to<bool>;
+                }) {
+                    self.accepted = static_cast<bool>(self.collector->append_records(
+                        std::span<const p_minimizer>{records, initialized}));
+                } else {
+                    for (std::size_t index = 0u; index < initialized; ++index) {
+                        self.collector->collect(records[index]);
+                    }
+                    if constexpr (requires {
+                        { std::as_const(*self.collector).is_ok() }
+                            -> std::convertible_to<bool>;
+                    }) {
+                        self.accepted = static_cast<bool>(std::as_const(*self.collector).is_ok());
+                    }
                 }
             } catch (...) {
                 self.exception = std::current_exception();
@@ -377,7 +401,7 @@ template <class p_minimizer, class p_collector> struct reference_index_sink {
         bioseq::minimizers::minimizer_output_layout layout,
         const std::uint64_t* values,
         std::size_t count) noexcept {
-        auto& self = *static_cast<reference_index_sink*>(opaque);
+        auto& self = *static_cast<typed_index_sink*>(opaque);
         if (!self.accepted || self.acquired || self.collector == nullptr ||
             layout != k_output_layout || (count != 0u && values == nullptr)) {
             self.accepted = false;
@@ -388,9 +412,23 @@ template <class p_minimizer, class p_collector> struct reference_index_sink {
                           requires std::same_as<typename p_minimizer::storage_type, std::uint64_t>;
                       }) {
             try {
-                for (std::size_t index = 0u; index < count; ++index) {
-                    const p_minimizer record = p_minimizer::from_raw_storage(values[index]);
-                    self.collector->collect(record);
+                if constexpr (requires {
+                    { self.collector->append_raw_storage(values, count) }
+                        -> std::convertible_to<bool>;
+                }) {
+                    self.accepted = static_cast<bool>(
+                        self.collector->append_raw_storage(values, count));
+                } else {
+                    for (std::size_t index = 0u; index < count; ++index) {
+                        const p_minimizer record = p_minimizer::from_raw_storage(values[index]);
+                        self.collector->collect(record);
+                    }
+                    if constexpr (requires {
+                        { std::as_const(*self.collector).is_ok() }
+                            -> std::convertible_to<bool>;
+                    }) {
+                        self.accepted = static_cast<bool>(std::as_const(*self.collector).is_ok());
+                    }
                 }
             } catch (...) {
                 self.exception = std::current_exception();
@@ -421,11 +459,11 @@ template <class p_minimizer, class p_collector> struct reference_index_sink {
 
     /// Rethrow, collector failures and check that every borrowed batch was
 /// committed and the emitted record count agrees.
-    void validate(const bioseq::minimizers::minimizer_kernel_result& result) {
+    void validate(const std::uint64_t emitted) {
         if (exception != nullptr) {
             std::rethrow_exception(exception);
         }
-        if (acquired || result.emitted != committed) {
+        if (acquired || emitted != committed) {
             accepted = false;
         }
     }
@@ -513,10 +551,13 @@ collect_reference_simd_index_range_or_throw(
                 access.admission_bytes);
             if (!permit) {
                 throw exact_simd_index_runtime_error{
-                    exact_simd_index_status::non_contiguous_range, operation};
+                    exact_simd_index_status::admission_denied, operation};
             }
-            owner.emplace(bioseq::storage::materialize_packed_sequence(
-                sequence, lo_bp, hi_bp, packed_width, std::move(*permit)));
+            auto materialized = bioseq::storage::materialize_packed_sequence(
+                sequence, lo_bp, hi_bp, packed_width, std::move(*permit));
+            if (!materialized) throw exact_simd_index_runtime_error{
+                exact_simd_index_status::invalid_state, "reference SIMD source read failed"};
+            owner.emplace(std::move(*materialized));
             descriptor = owner->descriptor();
         }
         if (descriptor.logical_length != static_cast<std::size_t>(hi_bp - lo_bp) ||
@@ -532,9 +573,7 @@ collect_reference_simd_index_range_or_throw(
             throw exact_simd_index_runtime_error{exact_simd_index_status::invalid_range, operation};
         }
 
-        reference_index_detail::reference_index_sink<p_minimizer, p_collector> sink_adapter{
-            .collector = &collector,
-        };
+        reference_index_detail::typed_index_sink<p_minimizer, p_collector> sink_adapter{collector};
         bioseq::minimizers::minimizer_kernel_invocation invocation{
             .sequence = {
                 .storage = static_cast<const std::byte*>(descriptor.units),
@@ -557,7 +596,7 @@ collect_reference_simd_index_range_or_throw(
         };
         const bioseq::minimizers::minimizer_kernel_result result =
             kernels->minimap2_reference(invocation);
-        sink_adapter.validate(result);
+        sink_adapter.validate(result.emitted);
         const exact_simd_index_status status =
             reference_index_detail::reference_status_from_kernel(result, sink_adapter.accepted);
         const auto& stats = result.stats.reference;
@@ -589,19 +628,95 @@ collect_reference_simd_index_range_or_throw(
 struct exact_simd_index_bridge_result {
     exact_simd_index_status status = exact_simd_index_status::ok;
     exact_simd_index_execution_stats stats{};
+    std::uint64_t emitted = 0u;
 };
 
 /// Validate a callback request and  run its generated two-rtack ntHash kernel.
 [[nodiscard]] exact_simd_index_bridge_result
 collect_exact_simd_index_erased(const exact_simd_index_bridge_request& request);
 
-/// Run two-stack ntHash on [lo_bp, hi_bp), borrowing packed 32-bit storage or
-/// allocating a copy. Add emitted_position_base to the reported coordinates.
+namespace exact_simd_index_detail {
+
+/** Retain one admitted native fragment until the synchronous bridge releases it. */
+// BIOSEQ_PRIVATE_PACKED_ACCESS_BEGIN exact_simd_index_admitted_fragments
+template<sequence_alphabet Alphabet>
+struct admitted_fragment_source {
+    using view_type = bioseq::storage::lazy_sequence_view<Alphabet>;
+    using descriptor_type = typename view_type::resident_packed_sequence;
+    static constexpr std::size_t fragment_units = bioseq::storage::default_fragment_storage_units;
+
+    view_type sequence;
+    sequence_size_t source_begin;
+    std::size_t logical_length;
+    std::size_t total_units;
+    std::size_t letters_per_unit;
+    std::uint8_t packed_width;
+    std::optional<descriptor_type> resident;
+    std::optional<bioseq::storage::admitted_packed_sequence<Alphabet>> owner;
+    std::string_view operation;
+
+    /** Borrow a resident subspan or materialize one checked native-rank fragment. */
+    [[nodiscard]] static exact_simd_index_packed_fragment read_fragment(
+            void* opaque, const std::size_t fragment_no) {
+        constexpr auto bits_per_symbol =
+            bioseq::storage::lazy_sequence_traits<Alphabet>::k_logical_bits_per_symbol;
+        auto& context = *static_cast<admitted_fragment_source*>(opaque);
+        if (context.total_units == 0u || fragment_no >
+            (context.total_units - 1u) / fragment_units)
+            return {};
+        const std::size_t unit_begin = fragment_no * fragment_units;
+        const std::size_t unit_count = std::min(fragment_units, context.total_units - unit_begin);
+        if (context.resident) {
+            const auto& descriptor = *context.resident;
+            if (descriptor.logical_length != context.logical_length
+                || descriptor.unit_count != context.total_units
+                || descriptor.bits_per_symbol != bits_per_symbol
+                || descriptor.leading_symbol_offset != 0u
+                || descriptor.bit_order != view_type::packed_symbol_order::least_significant_symbol_first
+                || descriptor.units == nullptr)
+                throw exact_simd_index_runtime_error{exact_simd_index_status::invalid_range,
+                                                    context.operation};
+            return {.data = static_cast<const std::byte*>(descriptor.units)
+                        + unit_begin * context.packed_width,
+                    .storage_units = unit_count};
+        }
+        const std::size_t local_begin = unit_begin * context.letters_per_unit;
+        const std::size_t local_end = std::min(context.logical_length,
+            local_begin + unit_count * context.letters_per_unit);
+        const auto access = bioseq::storage::plan_sequence_access(
+            context.sequence, bioseq::storage::sequence_access_requirement::bounded_random_window,
+            context.source_begin + local_begin, context.source_begin + local_end, context.packed_width);
+        auto permit = bioseq::parallelism::memory_admission_controller::instance().try_reserve(
+            access.admission_bytes);
+        if (!permit)
+            throw exact_simd_index_runtime_error{exact_simd_index_status::admission_denied,
+                                                context.operation};
+        auto admitted = bioseq::storage::materialize_packed_sequence(
+            context.sequence, access.from, access.to, context.packed_width, std::move(*permit));
+        if (!admitted)
+            throw exact_simd_index_runtime_error{exact_simd_index_status::invalid_state, context.operation};
+        context.owner.emplace(std::move(*admitted));
+        const auto descriptor = context.owner->descriptor();
+        return {.data = descriptor.units, .storage_units = descriptor.unit_count};
+    }
+
+    /** Release only the fragment whose synchronous consumer has completed. */
+    static void release_fragment(void* opaque, std::size_t) noexcept {
+        static_cast<admitted_fragment_source*>(opaque)->owner.reset();
+    }
+};
+// BIOSEQ_PRIVATE_PACKED_ACCESS_END exact_simd_index_admitted_fragments
+
+} // namespace exact_simd_index_detail
+
+/// Run two-stack ntHash on [lo_bp, hi_bp), borrowing native packed storage or
+/// materializing only admitted input fragments. Add emitted_position_base to the reported coordinates.
 /// A rejected run throws exact_simd_index_runtime_error.
 ///
+/// @tparam p_minimizer Selected physical hash/position representation.
 /// @tparam p_collector Collector accepting batches or individual minimizer records.
-/// @tparam p_alphabet DNA4 or DNA5.
-template <class p_collector, sequence_alphabet p_alphabet>
+/// @tparam p_alphabet Registered biological alphabet.
+template <class p_minimizer, class p_collector, sequence_alphabet p_alphabet>
 [[nodiscard]] inline exact_simd_index_execution_stats
 collect_exact_simd_index_range_or_throw(p_collector& collector,
                                         bioseq::storage::lazy_sequence_view<p_alphabet> sequence,
@@ -613,9 +728,9 @@ collect_exact_simd_index_range_or_throw(p_collector& collector,
                                         std::size_t emitted_position_base,
                                         const bioseq::minimizers::minimizer_kernels* kernels,
                                         std::string_view operation) {
-    static_assert(std::same_as<typename minimap_sketch_data::storage_type, std::uint64_t>);
+    static_assert(bioseq::minimizers::two_stack_simd_minimizer_representation<p_minimizer>);
 
-    if constexpr (!std::same_as<p_alphabet, seq::dna4> && !std::same_as<p_alphabet, seq::dna5>) {
+    if constexpr (!bioseq::minimizers::minimizer_profile_has_alphabet<p_alphabet>()) {
         throw exact_simd_index_runtime_error{exact_simd_index_status::unsupported_alphabet,
                                              operation};
     } else {
@@ -627,143 +742,62 @@ collect_exact_simd_index_range_or_throw(p_collector& collector,
         if (kernels == nullptr || kernels->two_stack_nthash == nullptr) {
             throw exact_simd_index_runtime_error{exact_simd_index_status::invalid_state, operation};
         }
-        constexpr std::uint8_t packed_width = sizeof(std::uint32_t);
-        const auto access = bioseq::storage::plan_sequence_access(
-            sequence,
-            bioseq::storage::sequence_access_requirement::contiguous_resident,
-            lo_bp,
-            hi_bp,
-            packed_width);
-        std::optional<bioseq::storage::admitted_packed_sequence<p_alphabet>> owner;
-        typename bioseq::storage::lazy_sequence_view<p_alphabet>::resident_packed_sequence
-            descriptor{};
-        if (access.route == bioseq::storage::sequence_access_route::borrow_resident &&
-            access.resident.has_value()) {
-            descriptor = *access.resident;
-        } else {
-            auto permit = bioseq::parallelism::memory_admission_controller::instance().try_reserve(
-                access.admission_bytes);
-            if (!permit) {
-                throw exact_simd_index_runtime_error{exact_simd_index_status::non_contiguous_range,
-                                                     operation};
+        using view_type = bioseq::storage::lazy_sequence_view<p_alphabet>;
+        using descriptor_type = typename view_type::resident_packed_sequence;
+        constexpr auto bits_per_symbol =
+            bioseq::storage::lazy_sequence_traits<p_alphabet>::k_logical_bits_per_symbol;
+        const auto logical_length = static_cast<std::size_t>(hi_bp - lo_bp);
+        std::optional<descriptor_type> resident;
+        // Select an existing native word layout before considering any packing.
+        for (const std::uint8_t width : {sizeof(std::uint64_t), sizeof(std::uint32_t)}) {
+            auto candidate = sequence.try_resident_packed(lo_bp, hi_bp, width);
+            if (candidate && candidate->leading_symbol_offset == 0u) {
+                resident = *candidate;
+                break;
             }
-            owner.emplace(bioseq::storage::materialize_packed_sequence(
-                sequence, lo_bp, hi_bp, packed_width, std::move(*permit)));
-            descriptor = owner->descriptor();
         }
-        if (descriptor.logical_length != static_cast<std::size_t>(hi_bp - lo_bp) ||
-            descriptor.storage_unit_width != packed_width ||
-            descriptor.bits_per_symbol !=
-                bioseq::storage::lazy_sequence_traits<p_alphabet>::k_logical_bits_per_symbol ||
-            descriptor.leading_symbol_offset != 0u ||
-            descriptor.bit_order !=
-                bioseq::storage::lazy_sequence_view<
-                    p_alphabet>::packed_symbol_order::least_significant_symbol_first ||
-            (descriptor.logical_length != 0u && descriptor.units == nullptr)) {
-            throw exact_simd_index_runtime_error{exact_simd_index_status::invalid_range, operation};
-        }
-
-        /// Packed storage kept alive while the synchronous bridge borrows it.
-        struct sequence_context {
-            const void* data{};
-            std::size_t unit_count{};
-        } sequence_state{descriptor.units, descriptor.unit_count};
-
-        // Present the contiguous input as a single bridge fragment.
-        const auto read_fragment = +[](void* opaque, std::size_t fragment_no) {
-            const auto& context = *static_cast<sequence_context*>(opaque);
-            if (fragment_no != 0u || context.unit_count == 0u) {
-                return exact_simd_index_packed_fragment{};
-            }
-            return exact_simd_index_packed_fragment{
-                .data = context.data,
-                .storage_units = context.unit_count,
-            };
-        };
-        // The borrowed or allocated owner stays alive until this call returns.
-        const auto release_fragment = +[](void*, std::size_t) noexcept {};
-        // Prefer batch append when supported, otherwise collect each record.
-        const auto append_records =
-            +[](void* opaque, const minimap_sketch_data* records, std::size_t count) {
-                auto& collector = *static_cast<p_collector*>(opaque);
-                if constexpr (requires {
-                                  {
-                                      collector.append_records(
-                                          std::span<const minimap_sketch_data>{records, count})
-                                  } -> std::convertible_to<bool>;
-                              }) {
-                    return static_cast<bool>(collector.append_records(
-                        std::span<const minimap_sketch_data>{records, count}));
-                } else if constexpr (requires(const minimap_sketch_data& record) {
-                                         collector.collect(record);
-                                     }) {
-                    for (std::size_t index = 0u; index < count; ++index) {
-                        collector.collect(records[index]);
-                    }
-                    if constexpr (requires {
-                                      {
-                                          std::as_const(collector).is_ok()
-                                      } -> std::convertible_to<bool>;
-                                  }) {
-                        return static_cast<bool>(std::as_const(collector).is_ok());
-                    }
-                    return true;
-                } else {
-                    return false;
-                }
-            };
-        // Append packed words directly when supported, otherwise  construct
-        // minimizer records for collect().
-        const auto append_raw = +[](void* opaque, const std::uint64_t* raw, std::size_t count) {
-            auto& collector = *static_cast<p_collector*>(opaque);
-            if constexpr (requires {
-                              {
-                                  collector.append_raw_storage(raw, count)
-                              } -> std::convertible_to<bool>;
-                          }) {
-                return static_cast<bool>(collector.append_raw_storage(raw, count));
-            } else if constexpr (requires(const minimap_sketch_data& record) {
-                                     collector.collect(record);
-                                 }) {
-                for (std::size_t index = 0u; index < count; ++index) {
-                    collector.collect(minimap_sketch_data::from_raw_storage(raw[index]));
-                }
-                if constexpr (requires {
-                                  { std::as_const(collector).is_ok() } -> std::convertible_to<bool>;
-                              }) {
-                    return static_cast<bool>(std::as_const(collector).is_ok());
-                }
-                return true;
-            } else {
-                return false;
-            }
-        };
+        const std::uint8_t packed_width = resident
+            ? resident->storage_unit_width : sizeof(std::uint32_t);
+        const std::size_t letters_per_unit = packed_width * 8u / bits_per_symbol;
+        const std::size_t total_units = logical_length / letters_per_unit
+            + (logical_length % letters_per_unit != 0u);
+        using sequence_context = exact_simd_index_detail::admitted_fragment_source<p_alphabet>;
+        constexpr std::size_t fragment_units = sequence_context::fragment_units;
+        const std::size_t fragment_count = total_units / fragment_units
+            + (total_units % fragment_units != 0u);
+        sequence_context sequence_state{sequence, lo_bp, logical_length, total_units,
+            letters_per_unit, packed_width, resident, {}, operation};
+        reference_index_detail::typed_index_sink<p_minimizer, p_collector> sink_adapter{collector};
 
         const exact_simd_index_bridge_result result =
             collect_exact_simd_index_erased(exact_simd_index_bridge_request{
                 .kernels = kernels,
                 .sequence_context = &sequence_state,
-                .read_fragment = read_fragment,
-                .release_fragment = release_fragment,
-                .collector_context = &collector,
-                .append_records = append_records,
-                .append_raw = append_raw,
+                .read_fragment = &sequence_context::read_fragment,
+                .release_fragment = &sequence_context::release_fragment,
+                .sink = sink_adapter.sink(),
+                .output_layout = bioseq::minimizers::k_minimizer_output_layout<p_minimizer>,
+                .output_hash_mask = static_cast<std::uint64_t>(p_minimizer::k_hash_field_mask),
+                .output_position_mask = static_cast<std::uint64_t>(p_minimizer::k_position_field_mask),
                 .alphabet_code = alphabet_code,
-                .bits_per_symbol = descriptor.bits_per_symbol,
+                .bits_per_symbol = bits_per_symbol,
                 .storage_unit_bytes = packed_width,
-                .letters_per_unit =
-                    packed_width * 8u /
-                    bioseq::storage::lazy_sequence_traits<p_alphabet>::k_logical_bits_per_symbol,
-                .total_units = descriptor.unit_count,
+                .letters_per_unit = letters_per_unit,
+                .total_units = total_units,
                 .total_bp = static_cast<std::size_t>(hi_bp - lo_bp),
-                .fragment_units = std::max<std::size_t>(descriptor.unit_count, 1u),
-                .fragment_count = descriptor.unit_count == 0u ? 0u : 1u,
+                .fragment_units = fragment_units,
+                .fragment_count = fragment_count,
                 .lo_unit = 0u,
-                .hi_unit = descriptor.unit_count,
+                .hi_unit = total_units,
                 .window_size = runtime_w,
                 .kmer_size = runtime_k,
                 .emitted_position_base = emitted_position_base,
             });
+        sink_adapter.validate(result.emitted);
+        if (!sink_adapter.accepted) {
+            throw exact_simd_index_runtime_error{
+                exact_simd_index_status::collector_overflow, operation};
+        }
         if (result.status != exact_simd_index_status::ok) {
             throw exact_simd_index_runtime_error{result.status, operation};
         }
@@ -1088,12 +1122,6 @@ collect_packed_bounded_nthash_index_lazy(bioseq::storage::lazy_sequence_view<p_a
             return rejected_packed_bounded_nthash_index_result(
                 packed_bounded_nthash_index_status::unsupported_storage);
         }
-        if (expected_packed_storage_bits == 0u &&
-            !std::same_as<p_alphabet, seq::dna4> &&
-            !std::same_as<p_alphabet, seq::dna5>) {
-            return rejected_packed_bounded_nthash_index_result(
-                packed_bounded_nthash_index_status::unsupported_storage);
-        }
         if (lo_bp > hi_bp || hi_bp > sequence.bp_size() ||
             local_bp_size != static_cast<std::uint64_t>(hi_bp - lo_bp)) {
             return rejected_packed_bounded_nthash_index_result(
@@ -1133,9 +1161,6 @@ collect_packed_bounded_nthash_index_lazy(bioseq::storage::lazy_sequence_view<p_a
                     (expected_packed_storage_bits != 0u &&
                      descriptor.storage_unit_width * 8u !=
                          expected_packed_storage_bits) ||
-                    (std::same_as<p_alphabet, seq::dna4> &&
-                     expected_packed_storage_bits == 0u &&
-                     descriptor.storage_unit_width != sizeof(std::uint32_t)) ||
                     descriptor.bits_per_symbol !=
                         bioseq::storage::lazy_sequence_traits<
                             p_alphabet>::k_logical_bits_per_symbol ||
@@ -1205,8 +1230,11 @@ collect_packed_bounded_nthash_index_lazy(bioseq::storage::lazy_sequence_view<p_a
                     return rejected_packed_bounded_nthash_index_result(
                         packed_bounded_nthash_index_status::admission_denied);
                 }
-                owner.emplace(bioseq::storage::materialize_packed_sequence(
-                    sequence, lo_bp, hi_bp, packed_width, std::move(*permit)));
+                auto materialized = bioseq::storage::materialize_packed_sequence(
+                    sequence, lo_bp, hi_bp, packed_width, std::move(*permit));
+                if (!materialized) return rejected_packed_bounded_nthash_index_result(
+                    packed_bounded_nthash_index_status::invalid_state);
+                owner.emplace(std::move(*materialized));
                 descriptor = owner->descriptor();
             }
             return invoke_descriptor(descriptor, owner.has_value());
@@ -1216,9 +1244,8 @@ collect_packed_bounded_nthash_index_lazy(bioseq::storage::lazy_sequence_view<p_a
             return run_width_access(
                 static_cast<std::uint8_t>(expected_packed_storage_bits / 8u));
         }
-        if constexpr (std::same_as<p_alphabet, seq::dna5>) {
-            if (auto resident = sequence.try_resident_packed(
-                    lo_bp, hi_bp, sizeof(std::uint64_t));
+        for (const std::uint8_t width : {sizeof(std::uint64_t), sizeof(std::uint32_t)}) {
+            if (auto resident = sequence.try_resident_packed(lo_bp, hi_bp, width);
                 resident.has_value() && resident->leading_symbol_offset == 0u) {
                 return invoke_descriptor(*resident, /*materialized=*/false);
             }

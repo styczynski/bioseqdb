@@ -186,6 +186,95 @@ template <class p_storage, class p_result_owner> struct direct_minimizer_generat
     using generation_spill_result =
         typename generation_detail::generation_spill_result_for<p_storage, p_result_owner>::type;
 
+    /** Own both replay vectors and their shared allocation-peak reservation. */
+    struct replay_buffers {
+        // Free both collection buffers before releasing their memory reservation.
+        bioseq::parallelism::memory_permit permit;
+        std::vector<detail::sorted_pair_t> run;
+        sketch_collector collector;
+        bool append_admission_failed = false;
+
+        /** Reserve memory for collection buffers before growing them. */
+        [[nodiscard]] bool ensure_replay_capacity(
+                std::uint64_t expected_run, std::uint64_t expected_sketches) {
+            constexpr std::uint64_t max = (std::numeric_limits<std::uint64_t>::max)();
+            if (expected_run >
+                    static_cast<std::uint64_t>((std::numeric_limits<std::size_t>::max)()) ||
+                expected_sketches >
+                    static_cast<std::uint64_t>((std::numeric_limits<std::size_t>::max)())) {
+                return false;
+            }
+            const std::uint64_t run_bytes = bioseq::common::saturating_mul(
+                static_cast<std::uint64_t>(run.capacity()),
+                static_cast<std::uint64_t>(sizeof(detail::sorted_pair_t)));
+            const std::uint64_t sketch_bytes = bioseq::common::saturating_mul(
+                static_cast<std::uint64_t>(
+                    collector.extract_sketches_data().capacity()),
+                static_cast<std::uint64_t>(sizeof(minimap_sketch_data)));
+            const std::uint64_t retained_bytes =
+                bioseq::common::saturating_add(run_bytes, sketch_bytes);
+            const std::uint64_t run_headroom =
+                run.capacity() < expected_run
+                    ? bioseq::common::saturating_mul(
+                          bioseq::common::saturating_mul(
+                              expected_run,
+                              static_cast<std::uint64_t>(sizeof(detail::sorted_pair_t))),
+                          bioseq::parallelism::k_vector_preallocation_headroom_factor)
+                    : 0u;
+            const std::uint64_t sketch_headroom =
+                collector.extract_sketches_data().capacity() < expected_sketches
+                    ? bioseq::common::saturating_mul(
+                          bioseq::common::saturating_mul(
+                              expected_sketches,
+                              static_cast<std::uint64_t>(sizeof(minimap_sketch_data))),
+                          bioseq::parallelism::k_vector_preallocation_headroom_factor)
+                    : 0u;
+            const std::uint64_t allocation_peak = bioseq::common::saturating_add(
+                retained_bytes, bioseq::common::saturating_add(run_headroom, sketch_headroom));
+            if (run_bytes == max || sketch_bytes == max || retained_bytes == max ||
+                run_headroom == max || sketch_headroom == max || allocation_peak == max) {
+                return false;
+            }
+            if (permit) {
+                if (permit.bytes() < retained_bytes ||
+                    !permit.grow_to(allocation_peak)) {
+                    return false;
+                }
+            } else {
+                if (retained_bytes != 0u) {
+                    return false;
+                }
+                auto candidate_permit =
+                    bioseq::parallelism::memory_admission_controller::instance().try_reserve(
+                        allocation_peak);
+                if (!candidate_permit) {
+                    return false;
+                }
+                permit = std::move(*candidate_permit);
+            }
+            if (run.capacity() < expected_run) {
+                run.reserve(static_cast<std::size_t>(expected_run));
+            }
+            if (collector.extract_sketches_data().capacity() < expected_sketches) {
+                collector.reserve(static_cast<std::size_t>(expected_sketches));
+            }
+            const std::uint64_t exact_run = bioseq::common::saturating_mul(
+                static_cast<std::uint64_t>(run.capacity()),
+                static_cast<std::uint64_t>(sizeof(detail::sorted_pair_t)));
+            const std::uint64_t exact_sketch = bioseq::common::saturating_mul(
+                static_cast<std::uint64_t>(
+                    collector.extract_sketches_data().capacity()),
+                static_cast<std::uint64_t>(sizeof(minimap_sketch_data)));
+            const std::uint64_t exact = bioseq::common::saturating_add(exact_run, exact_sketch);
+            if (exact_run == max || exact_sketch == max || exact == max ||
+                exact > permit.bytes()) {
+                return false;
+            }
+            permit.shrink_to(exact);
+            return true;
+        }
+    };
+
     /**
      * Expand a core by the k-mer/window overlap needed on each side, clipping at
      * the sequence ends. Only positions inside the original core may be emitted.
@@ -240,6 +329,7 @@ template <class p_storage, class p_result_owner> struct direct_minimizer_generat
         const minimizer_generation_algorithm_identity* algorithm_identity,
         sketch_collector& collector,
         std::vector<detail::sorted_pair_t>& output,
+        replay_buffers* replay_owner,
         minimizer_sequence_generation_execution_receipt* execution_receipt = nullptr,
         bool allow_packed_bounded = false,
         direct_minimizer_bucket_build_stats* scalar_build_stats = nullptr) {
@@ -340,182 +430,146 @@ template <class p_storage, class p_result_owner> struct direct_minimizer_generat
 
         collector.clear();
         exact_simd_index_execution_stats exact_simd_stats{};
-        if (backend == minimizer_sketch_backend::scalar && algorithm_identity != nullptr) {
+        if (backend == minimizer_sketch_backend::scalar ||
+            backend == minimizer_sketch_backend::exact_simd) {
+            const auto requested_algorithm = algorithm_identity != nullptr
+                ? algorithm_identity->requested_algorithm
+                : backend == minimizer_sketch_backend::scalar
+                    ? bioseq::simd::minimizer_algorithm::scalar
+                    : bioseq::simd::minimizer_algorithm::two_stack_nthash;
+            const std::uint8_t packed_storage_bits = algorithm_identity != nullptr
+                ? algorithm_identity->packed_storage_bits
+                : static_cast<std::uint8_t>(std::numeric_limits<std::uint64_t>::digits);
             const auto selected_layout =
                 select_minimizer_generation_physical_layout<p_alphabet>(
-                    algorithm_identity->requested_algorithm,
-                    target_length,
-                    algorithm_identity->packed_storage_bits,
-                    kmer_size,
-                    window_size);
+                    requested_algorithm, target_length, packed_storage_bits,
+                    kmer_size, window_size);
             if (!selected_layout) {
                 return std::unexpected(
                     minimizer_generation_encoding_error::storage_contract_mismatch);
             }
             const auto selected_identity =
                 make_minimizer_generation_algorithm_identity(*selected_layout);
-            if (!selected_identity || *selected_identity != *algorithm_identity) {
+            if (!selected_identity ||
+                (algorithm_identity != nullptr && *selected_identity != *algorithm_identity)) {
                 return std::unexpected(
                     minimizer_generation_encoding_error::storage_contract_mismatch);
             }
-            add_route(&minimizer_sequence_generation_execution_receipt::scalar_core_runs);
+            const bool reference = selected_identity->effective_algorithm ==
+                bioseq::simd::minimizer_algorithm::simd_minimap2_reference;
+            if (reference && (replay_owner == nullptr ||
+                              std::addressof(replay_owner->run) != std::addressof(output) ||
+                              std::addressof(replay_owner->collector) != std::addressof(collector))) {
+                return std::unexpected(
+                    minimizer_generation_encoding_error::storage_contract_mismatch);
+            }
+            const bool scalar = backend == minimizer_sketch_backend::scalar;
+            add_route(scalar
+                ? &minimizer_sequence_generation_execution_receipt::scalar_core_runs
+                : &minimizer_sequence_generation_execution_receipt::exact_simd_core_runs);
             try {
-                (void)bioseq::minimizers::visit_minimizer_physical_layout(
+                exact_simd_stats = bioseq::minimizers::visit_minimizer_physical_layout(
                     *selected_layout,
-                    [&sequence,
-                     range,
-                     emit_base,
-                     window_size,
-                     kmer_size,
-                     &output]<class p_minimizer>() {
+                    [&sequence, alphabet_code, range, emit_base, window_size, kmer_size,
+                     packed_storage_bits, kernels, &output, execution_receipt,
+                     replay_owner = reference ? replay_owner : nullptr,
+                     effective_algorithm = selected_identity->effective_algorithm]<class p_minimizer>() {
                         struct canonical_pair_collector {
                             std::vector<detail::sorted_pair_t>* output = nullptr;
                             std::uint64_t emit_base = 0u;
                             std::uint64_t core_lo = 0u;
                             std::uint64_t core_hi = 0u;
+                            replay_buffers* replay_owner = nullptr;
 
-                            /** Append a scalar minimizer if its global position lies inside the core. */
-                            void collect(const p_minimizer& minimizer) {
-                                const std::uint64_t position =
-                                    emit_base +
-                                    static_cast<std::uint64_t>(minimizer.last_pos());
-                                if (position < core_lo || position >= core_hi) {
-                                    return;
-                                }
-                                output->emplace_back(
-                                    minimizer.kmer(),
-                                    (position << 1u) |
-                                        static_cast<std::uint64_t>(minimizer.strand()));
+                            /** Allow the existing typed sink to stop after admission refusal. */
+                            [[nodiscard]] bool is_ok() const noexcept {
+                                return replay_owner == nullptr || !replay_owner->append_admission_failed;
                             }
-                        } direct_collector{
-                            .output = &output,
-                            .emit_base = emit_base,
-                            .core_lo = range.core_lo_bp,
-                            .core_hi = range.core_hi_bp,
-                        };
-                        bioseq::simd::collect_minimizers_segment_scalar<p_minimizer>(
-                            direct_collector,
-                            sequence,
-                            range.cs_u,
-                            range.ce_u,
-                            window_size,
-                            kmer_size);
+
+                            /** Append full-width hashes with global positions inside this core. */
+                            void collect(const p_minimizer& minimizer) {
+                                const std::uint64_t position = emit_base + minimizer.last_pos();
+                                if (position >= core_lo && position < core_hi) {
+                                    if (!is_ok()) return;
+                                    if (replay_owner != nullptr && output->size() == output->capacity()) {
+                                        // Reference lanes overlap. Admit retained and replacement
+                                        // storage before an append can grow the raw-pair vector.
+                                        const std::uint64_t required = bioseq::common::saturating_add(
+                                            static_cast<std::uint64_t>(output->size()), 1u);
+                                        const std::uint64_t grown = std::max(required,
+                                            bioseq::common::saturating_mul(
+                                                static_cast<std::uint64_t>(output->capacity()), 2u));
+                                        if (!replay_owner->ensure_replay_capacity(grown, 0u)) {
+                                            replay_owner->append_admission_failed = true;
+                                            return;
+                                        }
+                                    }
+                                    output->emplace_back(minimizer.kmer(),
+                                        (position << 1u) | minimizer.strand());
+                                }
+                            }
+                        } direct_collector{&output, emit_base, range.core_lo_bp, range.core_hi_bp,
+                                           replay_owner};
+                        if (effective_algorithm == bioseq::simd::minimizer_algorithm::scalar) {
+                            bioseq::simd::collect_minimizers_segment_scalar<p_minimizer>(
+                                direct_collector, sequence, range.cs_u, range.ce_u,
+                                window_size, kmer_size);
+                            return exact_simd_index_execution_stats{};
+                        }
+                        if (effective_algorithm ==
+                            bioseq::simd::minimizer_algorithm::simd_minimap2_reference) {
+                            const auto stats = collect_reference_simd_index_range_or_throw<p_minimizer>(
+                                direct_collector, sequence, alphabet_code, range.cs_u, range.ce_u,
+                                window_size, kmer_size, packed_storage_bits, kernels,
+                                "minimizers_per_sequence build");
+                            if (execution_receipt != nullptr) {
+                                execution_receipt->reference_simd_stats.merge(stats);
+                                execution_receipt->reference_simd_stats_available = true;
+                                execution_receipt->saturated = execution_receipt->saturated ||
+                                    execution_receipt->reference_simd_stats.saturated;
+                            }
+                            return exact_simd_index_execution_stats{};
+                        }
+                        if constexpr (bioseq::minimizers::two_stack_simd_minimizer_representation<
+                                          p_minimizer>) {
+                            return collect_exact_simd_index_range_or_throw<p_minimizer>(
+                                direct_collector, sequence, alphabet_code, range.cs_u, range.ce_u,
+                                window_size, kmer_size, 0u, kernels,
+                                "minimizers_per_sequence build");
+                        } else {
+                            throw exact_simd_index_runtime_error{
+                                exact_simd_index_status::unsupported_representation,
+                                "minimizers_per_sequence build"};
+                            return exact_simd_index_execution_stats{};
+                        }
                     });
+            } catch (const exact_simd_index_runtime_error& error) {
+                if (error.status() == exact_simd_index_status::admission_denied) {
+                    return std::unexpected(minimizer_generation_encoding_error::admission);
+                }
+                if (reference && replay_owner->append_admission_failed &&
+                    error.status() == exact_simd_index_status::collector_overflow) {
+                    return std::unexpected(minimizer_generation_encoding_error::admission);
+                }
+                return std::unexpected(
+                    minimizer_generation_encoding_error::storage_contract_mismatch);
             } catch (const std::invalid_argument&) {
                 return std::unexpected(
                     minimizer_generation_encoding_error::storage_contract_mismatch);
             }
-            if (scalar_build_stats != nullptr) {
+            if (scalar && scalar_build_stats != nullptr) {
                 scalar_build_stats->record_scalar_collection(
                     range.ce_u - range.cs_u, range.ce_u - range.cs_u, 1u, 1u);
             }
-            return exact_simd_stats;
-        }
-        if (backend == minimizer_sketch_backend::exact_simd) {
-            add_route(&minimizer_sequence_generation_execution_receipt::exact_simd_core_runs);
-            if (algorithm_identity != nullptr &&
-                algorithm_identity->effective_algorithm ==
-                    bioseq::simd::minimizer_algorithm::simd_minimap2_reference) {
-                const auto selected_layout =
-                    select_minimizer_generation_physical_layout<p_alphabet>(
-                        algorithm_identity->requested_algorithm,
-                        target_length,
-                        algorithm_identity->packed_storage_bits,
-                        kmer_size,
-                        window_size);
-                if (!selected_layout) {
-                    return std::unexpected(
-                        minimizer_generation_encoding_error::storage_contract_mismatch);
-                }
-                const auto selected_identity =
-                    make_minimizer_generation_algorithm_identity(*selected_layout);
-                if (!selected_identity || *selected_identity != *algorithm_identity) {
-                    return std::unexpected(
-                        minimizer_generation_encoding_error::storage_contract_mismatch);
-                }
-                try {
-                    const auto reference_stats =
-                        bioseq::minimizers::visit_minimizer_physical_layout(
-                            *selected_layout,
-                            [&sequence,
-                             alphabet_code,
-                             range,
-                             emit_base,
-                             window_size,
-                             kmer_size,
-                             algorithm_identity,
-                             kernels,
-                             &output]<class p_minimizer>() {
-                                struct canonical_pair_collector {
-                                    std::vector<detail::sorted_pair_t>* output = nullptr;
-                                    std::uint64_t emit_base = 0u;
-                                    std::uint64_t core_lo = 0u;
-                                    std::uint64_t core_hi = 0u;
-
-                                    /// Append a reference-SIMD minimizer if its global position lies inside the core.
-                                    void collect(const p_minimizer& minimizer) {
-                                        const std::uint64_t position =
-                                            emit_base +
-                                            static_cast<std::uint64_t>(minimizer.last_pos());
-                                        if (position < core_lo || position >= core_hi) {
-                                            return;
-                                        }
-                                        output->emplace_back(
-                                            minimizer.kmer(),
-                                            (position << 1u) |
-                                                static_cast<std::uint64_t>(minimizer.strand()));
-                                    }
-                                } direct_collector{
-                                    .output = &output,
-                                    .emit_base = emit_base,
-                                    .core_lo = range.core_lo_bp,
-                                    .core_hi = range.core_hi_bp,
-                                };
-                                return collect_reference_simd_index_range_or_throw<p_minimizer>(
-                                    direct_collector,
-                                    sequence,
-                                    alphabet_code,
-                                    range.cs_u,
-                                    range.ce_u,
-                                    window_size,
-                                    kmer_size,
-                                    algorithm_identity->packed_storage_bits,
-                                    kernels,
-                                    "minimizers_per_sequence build");
-                            });
-                    if (execution_receipt != nullptr) {
-                        execution_receipt->reference_simd_stats.merge(reference_stats);
-                        execution_receipt->reference_simd_stats_available = true;
-                        execution_receipt->saturated =
-                            execution_receipt->saturated ||
-                            execution_receipt->reference_simd_stats.saturated;
-                    }
-                } catch (const exact_simd_index_runtime_error&) {
-                    return std::unexpected(
-                        minimizer_generation_encoding_error::storage_contract_mismatch);
-                } catch (const std::invalid_argument&) {
-                    return std::unexpected(
-                        minimizer_generation_encoding_error::storage_contract_mismatch);
-                }
-            } else {
-                exact_simd_stats =
-                    collect_exact_simd_index_range_or_throw(collector,
-                                                            sequence,
-                                                            alphabet_code,
-                                                            range.cs_u,
-                                                            range.ce_u,
-                                                            window_size,
-                                                            kmer_size,
-                                                            0u,
-                                                            kernels,
-                                                            "minimizers_per_sequence build");
-                if (execution_receipt != nullptr) {
-                    execution_receipt->exact_simd_stats.merge(exact_simd_stats);
-                    execution_receipt->exact_simd_stats_available = true;
-                    execution_receipt->saturated = execution_receipt->saturated ||
-                                                   execution_receipt->exact_simd_stats.saturated;
-                }
+            if (selected_identity->effective_algorithm ==
+                    bioseq::simd::minimizer_algorithm::two_stack_nthash &&
+                execution_receipt != nullptr) {
+                execution_receipt->exact_simd_stats.merge(exact_simd_stats);
+                execution_receipt->exact_simd_stats_available = true;
+                execution_receipt->saturated = execution_receipt->saturated ||
+                    execution_receipt->exact_simd_stats.saturated;
             }
+            return exact_simd_stats;
         } else if (backend == minimizer_sketch_backend::bounded_nthash_simd) {
             if (!allow_packed_bounded) {
                 return std::unexpected(
@@ -551,14 +605,10 @@ template <class p_storage, class p_result_owner> struct direct_minimizer_generat
                                                                 "minimizers_per_sequence build"};
             }
         } else {
-            add_route(&minimizer_sequence_generation_execution_receipt::scalar_core_runs);
-            bioseq::simd::collect_minimizers_segment_scalar<minimap_sketch_data>(
-                collector, sequence, range.cs_u, range.ce_u, window_size, kmer_size);
-            if (scalar_build_stats != nullptr) {
-                scalar_build_stats->record_scalar_collection(
-                    range.ce_u - range.cs_u, range.ce_u - range.cs_u, 1u, 1u);
-            }
+            return std::unexpected(
+                minimizer_generation_encoding_error::storage_contract_mismatch);
         }
+
         for (const minimap_sketch_data& minimizer : collector.extract_sketches_data()) {
             const std::uint64_t position =
                 emit_base + static_cast<std::uint64_t>(minimizer.last_pos());
@@ -612,7 +662,8 @@ template <class p_storage, class p_result_owner> struct direct_minimizer_generat
         receipt_guard.output = execution_receipt_out;
         minimizer_sequence_generation_execution_receipt& receipt = receipt_guard.receipt;
         receipt.selected_backend = backend;
-        receipt.minimizer_scheme = minimizer_scheme_identity_for_backend(backend);
+        receipt.minimizer_scheme = minimizer_scheme_identity_for_backend(
+            backend, algorithm_identity.alphabet_id, algorithm_identity.runtime_kmer_size);
         receipt.algorithm_identity = algorithm_identity;
         receipt.target_length = target_length;
         receipt.window_size = algorithm_identity.runtime_window_size;
@@ -620,12 +671,15 @@ template <class p_storage, class p_result_owner> struct direct_minimizer_generat
         receipt.configured_core_span_bp = core_span_bp == 0 ? default_core_span : core_span_bp;
         const bool unfiltered = selected_hash_width == 0u && selected_hashes_u32.empty() &&
                                 selected_hashes_u64.empty();
+        // Canonical query keys may widen a physical hash field (for example H16
+        // into uint64_t). Require enough value bits; the checked generated identity
+        // below still binds the original hash definition and physical record.
         const bool selected_u32 =
             selected_hash_width == sizeof(std::uint32_t) && selected_hashes_u64.empty() &&
-            algorithm_identity.hash_width == bioseq::minimizers::minimizer_scalar_width::u32;
+            algorithm_identity.hash_bits <= std::numeric_limits<std::uint32_t>::digits;
         const bool selected_u64 =
             selected_hash_width == sizeof(std::uint64_t) && selected_hashes_u32.empty() &&
-            algorithm_identity.hash_width == bioseq::minimizers::minimizer_scalar_width::u64;
+            algorithm_identity.hash_bits <= std::numeric_limits<std::uint64_t>::digits;
         const auto sorted_unique = []<class p_hash>(std::span<const p_hash> hashes) noexcept {
             return std::ranges::is_sorted(hashes) &&
                    std::adjacent_find(hashes.begin(), hashes.end()) == hashes.end();
@@ -663,7 +717,8 @@ template <class p_storage, class p_result_owner> struct direct_minimizer_generat
             return std::unexpected(minimizer_generation_encoding_error::segment_span);
         }
         const minimizer_scheme_identity minimizer_scheme =
-            minimizer_scheme_identity_for_backend(backend);
+            minimizer_scheme_identity_for_backend(
+                backend, algorithm_identity.alphabet_id, algorithm_identity.runtime_kmer_size);
         if (!is_supported_minimizer_scheme_identity(minimizer_scheme.id,
                                                     minimizer_scheme.revision)) {
             return std::unexpected(minimizer_generation_encoding_error::storage_contract_mismatch);
@@ -677,91 +732,7 @@ template <class p_storage, class p_result_owner> struct direct_minimizer_generat
         std::uint64_t segment_lo = 0;
         std::uint64_t segment_ordinal = 0;
         {
-            struct replay_buffers {
-                // Free both collection buffers before releasing their memory reservation.
-                bioseq::parallelism::memory_permit permit;
-                std::vector<detail::sorted_pair_t> run;
-                sketch_collector collector;
-            } buffers;
-            /** Reserve memory for collection buffers before growing them. */
-            const auto ensure_replay_capacity =
-                [&buffers](std::uint64_t expected_run, std::uint64_t expected_sketches) -> bool {
-                constexpr std::uint64_t max = (std::numeric_limits<std::uint64_t>::max)();
-                if (expected_run >
-                        static_cast<std::uint64_t>((std::numeric_limits<std::size_t>::max)()) ||
-                    expected_sketches >
-                        static_cast<std::uint64_t>((std::numeric_limits<std::size_t>::max)())) {
-                    return false;
-                }
-                const std::uint64_t run_bytes = bioseq::common::saturating_mul(
-                    static_cast<std::uint64_t>(buffers.run.capacity()),
-                    static_cast<std::uint64_t>(sizeof(detail::sorted_pair_t)));
-                const std::uint64_t sketch_bytes = bioseq::common::saturating_mul(
-                    static_cast<std::uint64_t>(
-                        buffers.collector.extract_sketches_data().capacity()),
-                    static_cast<std::uint64_t>(sizeof(minimap_sketch_data)));
-                const std::uint64_t retained_bytes =
-                    bioseq::common::saturating_add(run_bytes, sketch_bytes);
-                const std::uint64_t run_headroom =
-                    buffers.run.capacity() < expected_run
-                        ? bioseq::common::saturating_mul(
-                              bioseq::common::saturating_mul(
-                                  expected_run,
-                                  static_cast<std::uint64_t>(sizeof(detail::sorted_pair_t))),
-                              bioseq::parallelism::k_vector_preallocation_headroom_factor)
-                        : 0u;
-                const std::uint64_t sketch_headroom =
-                    buffers.collector.extract_sketches_data().capacity() < expected_sketches
-                        ? bioseq::common::saturating_mul(
-                              bioseq::common::saturating_mul(
-                                  expected_sketches,
-                                  static_cast<std::uint64_t>(sizeof(minimap_sketch_data))),
-                              bioseq::parallelism::k_vector_preallocation_headroom_factor)
-                        : 0u;
-                const std::uint64_t allocation_peak = bioseq::common::saturating_add(
-                    retained_bytes, bioseq::common::saturating_add(run_headroom, sketch_headroom));
-                if (run_bytes == max || sketch_bytes == max || retained_bytes == max ||
-                    run_headroom == max || sketch_headroom == max || allocation_peak == max) {
-                    return false;
-                }
-                if (buffers.permit) {
-                    if (buffers.permit.bytes() < retained_bytes ||
-                        !buffers.permit.grow_to(allocation_peak)) {
-                        return false;
-                    }
-                } else {
-                    if (retained_bytes != 0u) {
-                        return false;
-                    }
-                    auto permit =
-                        bioseq::parallelism::memory_admission_controller::instance().try_reserve(
-                            allocation_peak);
-                    if (!permit) {
-                        return false;
-                    }
-                    buffers.permit = std::move(*permit);
-                }
-                if (buffers.run.capacity() < expected_run) {
-                    buffers.run.reserve(static_cast<std::size_t>(expected_run));
-                }
-                if (buffers.collector.extract_sketches_data().capacity() < expected_sketches) {
-                    buffers.collector.reserve(static_cast<std::size_t>(expected_sketches));
-                }
-                const std::uint64_t exact_run = bioseq::common::saturating_mul(
-                    static_cast<std::uint64_t>(buffers.run.capacity()),
-                    static_cast<std::uint64_t>(sizeof(detail::sorted_pair_t)));
-                const std::uint64_t exact_sketch = bioseq::common::saturating_mul(
-                    static_cast<std::uint64_t>(
-                        buffers.collector.extract_sketches_data().capacity()),
-                    static_cast<std::uint64_t>(sizeof(minimap_sketch_data)));
-                const std::uint64_t exact = bioseq::common::saturating_add(exact_run, exact_sketch);
-                if (exact_run == max || exact_sketch == max || exact == max ||
-                    exact > buffers.permit.bytes()) {
-                    return false;
-                }
-                buffers.permit.shrink_to(exact);
-                return true;
-            };
+            replay_buffers buffers;
 
             /** Sort, a completed run, remove duplicates, apply the query  filter and spill it. */
             const auto spill_completed_core =
@@ -856,7 +827,6 @@ template <class p_storage, class p_result_owner> struct direct_minimizer_generat
                  &algorithm_identity,
                  &buffers,
                  &receipt,
-                 &ensure_replay_capacity,
                  &spill_completed_core](std::uint64_t completed_segment_ordinal,
                                         std::uint64_t core_lo,
                                         std::uint64_t core_hi)
@@ -872,6 +842,7 @@ template <class p_storage, class p_result_owner> struct direct_minimizer_generat
                 receipt.peak_core_span_bp =
                     std::max(receipt.peak_core_span_bp, core_hi - core_lo);
                 buffers.run.clear();
+                buffers.append_admission_failed = false;
                 const std::uint64_t collection_units =
                     static_cast<std::uint64_t>(range->ce_u - range->cs_u);
                 const std::uint64_t maximum_new_sketches =
@@ -879,14 +850,13 @@ template <class p_storage, class p_result_owner> struct direct_minimizer_generat
                 // Bounded ntHash can emit a selected  minmum and up to a window of tied
                 // records for each candidate. Reserve that raw output before
                 // collection. Sorting and deduplication reduce it before storage
-                // The other CPU paths reserve at most one record per input base.
+                // Scalar and two-stack exact output fit the collection span.
+                // Reference lanes can overlap; their owner admits growth before append.
                 const std::uint64_t maximum_bounded_records_per_candidate =
                     static_cast<std::uint64_t>(receipt.window_size) + 1u;
                 const bool direct_canonical_output =
                     backend == minimizer_sketch_backend::scalar ||
-                    (backend == minimizer_sketch_backend::exact_simd &&
-                     algorithm_identity.effective_algorithm ==
-                         bioseq::simd::minimizer_algorithm::simd_minimap2_reference);
+                    backend == minimizer_sketch_backend::exact_simd;
                 const std::uint64_t expected_sketches =
                     backend == minimizer_sketch_backend::vulkan_segment ||
                             direct_canonical_output
@@ -901,7 +871,7 @@ template <class p_storage, class p_result_owner> struct direct_minimizer_generat
                         ? core_hi - core_lo
                         : (direct_canonical_output ? maximum_new_sketches
                                                    : expected_sketches);
-                if (!ensure_replay_capacity(expected_run, expected_sketches)) {
+                if (!buffers.ensure_replay_capacity(expected_run, expected_sketches)) {
                     return std::unexpected(minimizer_generation_encoding_error::admission);
                 }
                 auto collected = collect_generation_core_run(sequence,
@@ -914,6 +884,7 @@ template <class p_storage, class p_result_owner> struct direct_minimizer_generat
                                                              &algorithm_identity,
                                                              buffers.collector,
                                                              buffers.run,
+                                                             &buffers,
                                                              &receipt,
                                                              true);
                 if (!collected) {
@@ -946,7 +917,6 @@ template <class p_storage, class p_result_owner> struct direct_minimizer_generat
                          &receipt,
                          &segment_lo,
                          &segment_ordinal,
-                         &ensure_replay_capacity,
                          &collect_and_spill_core,
                          &spill_completed_core]<class p_minimizer_type>()
                             -> std::expected<void, minimizer_generation_encoding_error> {
@@ -964,7 +934,9 @@ template <class p_storage, class p_result_owner> struct direct_minimizer_generat
                             };
 
                             const bioseq::gpu::vulkan::vulkan_rank_lut rank_lut =
-                                bioseq::gpu::vulkan::make_vulkan_rank_lut<upload_range>();
+                                bioseq::gpu::vulkan::make_vulkan_rank_lut<upload_range>(
+                                    bioseq::gpu::vulkan::vulkan_minimizer_seed_policy_id<typename upload_range::traits>(
+                                        receipt.kmer_size));
                             while (segment_lo < target_length) {
                                 if (!sql_integer_can_represent(segment_ordinal)) {
                                     return std::unexpected(
@@ -1040,7 +1012,7 @@ template <class p_storage, class p_result_owner> struct direct_minimizer_generat
                                             receipt.peak_core_span_bp = std::max(
                                                 receipt.peak_core_span_bp,
                                                 candidate_core_hi - candidate_core_lo);
-                                            if (!ensure_replay_capacity(
+                                            if (!buffers.ensure_replay_capacity(
                                                     candidate_core_hi - candidate_core_lo, 0u)) {
                                                 return std::unexpected(
                                                     minimizer_generation_encoding_error::
@@ -1061,6 +1033,11 @@ template <class p_storage, class p_result_owner> struct direct_minimizer_generat
                                                         range->ce_u,
                                                         &decline);
                                             if (!window) {
+                                                if (decline.reason == bioseq::gpu::vulkan::
+                                                        vulkan_sketch_decline_reason::source_read_failed) {
+                                                    bioseq::gpu::vulkan::throw_vulkan_strict_decline(
+                                                        "Vulkan spill batch source", decline);
+                                                }
                                                 break;
                                             }
                                             candidate_owner.emplace(std::move(*window));
@@ -1085,7 +1062,10 @@ template <class p_storage, class p_result_owner> struct direct_minimizer_generat
                                         source_owners.push_back(
                                             std::move(*candidate_owner));
                                         upload_batch.push_back(std::move(upload));
-                                        geometries.push_back(geometry);
+                                        // Clang 22.1.6/libc++ module instantiation miscompiled push_back's
+                                        // captured end pointer into global storage here. Count-insert bypasses
+                                        // that lambda while retaining vector growth and one geometry copy.
+                                        geometries.insert(geometries.end(), std::size_t{1}, geometry);
                                         if (geometry.range.core_hi_bp <= candidate_core_lo) {
                                             return std::unexpected(
                                                 minimizer_generation_encoding_error::
@@ -1117,7 +1097,12 @@ template <class p_storage, class p_result_owner> struct direct_minimizer_generat
                                         !plan->bind_accepted_uploads(upload_batch.view())) {
                                         throw bioseq::gpu::vulkan::vulkan_runtime_error{
                                             "Vulkan spill batch admission did not bind its "
-                                            "exact prefix"};
+                                            "exact prefix: accepted="
+                                            + std::to_string(accepted_count)
+                                            + ", geometries=" + std::to_string(geometries.size())
+                                            + ", uploads=" + std::to_string(upload_batch.size())
+                                            + ", source_owners="
+                                            + std::to_string(source_owners.size())};
                                     }
                                     std::uint64_t accepted_prefix_hi = core_lo;
                                     for (const auto& geometry : geometries) {

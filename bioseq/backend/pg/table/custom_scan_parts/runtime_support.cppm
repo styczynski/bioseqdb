@@ -25,14 +25,13 @@ export import :custom_scan_runtime_placeholder_contracts;
 export import :custom_scan_runtime_match_contracts;
 export import :custom_scan_scan_feature_contracts;
 export import :custom_scan_scan_runtime_state_contracts;
-export import :custom_scan_runtime_pipeline_contracts;
 export import :custom_scan_execution_stats_contracts;
 export import :custom_scan_batch_join_execution_runtime_state_contracts;
 export import :custom_scan_per_row_join_runtime_contracts;
 export import :custom_scan_aligner_options_codec_contracts;
 
 import bioseq.common.logging;
-import bioseq.postgres.storage.scanner;
+import bioseq.postgres.storage.scanner.source_provider_factory;
 import bioseq.postgres.table.scan_state;
 import bioseq.postgres.types.compact_sequence;
 

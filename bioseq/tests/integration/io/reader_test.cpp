@@ -8,7 +8,13 @@
  */
 #include <cstdio>
 #include <unistd.h>
+#if defined(__unix__) || defined(__APPLE__)
+#include <sys/mman.h>
+#endif
 #include <zlib.h>
+// Canonicalize Highway's internal-linkage templates before importing the batch
+// and streaming codec modules (Clang otherwise emits duplicate NEON helpers).
+#include <hwy/highway.h>
 
 #include <kseq++/seqio.hpp>
 
@@ -21,8 +27,13 @@ import bioseq.common.seqan_adapter;
 import bioseq.sequences;
 import bioseq.io.reader;
 import bioseq.io.options;
+import bioseq.io.errors;
+import bioseq.io.simd;
 import bioseq.io.sources;
 import bioseq.io.compression.parallel_gzip_source;
+import bioseq.parallelism.mode;
+import bioseq.parallelism.concepts;
+import bioseq.parallelism.pool;
 
 namespace {
 
@@ -232,6 +243,10 @@ TEST_CASE("bioseq_io: tiny FASTQ dna4 round-trip",
     std::vector<record> got;
     std::vector<std::string> errs;
 
+    reader_options opts;
+    // Deliver each record separately to exercise retained quality and sequence storage.
+    opts.concurrency.batch_target_record_count = 1;
+
     auto rc = read_sequences_file<seq::dna4, sequence_file_format::fastq>(
         path,
         [&got](batch_t&& batch) {
@@ -243,7 +258,8 @@ TEST_CASE("bioseq_io: tiny FASTQ dna4 round-trip",
                            std::string(reinterpret_cast<const char*>(qspan.data()), qspan.size())});
             }
         },
-        [&errs](std::string&& msg) { errs.push_back(std::move(msg)); });
+        [&errs](std::string&& msg) { errs.push_back(std::move(msg)); },
+        opts);
 
     REQUIRE(errs.empty());
     REQUIRE(rc.has_value());
@@ -480,6 +496,8 @@ TEST_CASE("bioseq_io: mmap path round-trip",
     const std::string path = write_tmp_file(corpus);
 
     reader_options opts;
+    // Reuse the same reader-owned buffers across completed record callbacks.
+    opts.concurrency.batch_target_record_count = 1;
     opts.io.gzip_auto_detect = false;
     opts.io.prefer_mmap = true;
 
@@ -516,6 +534,8 @@ TEST_CASE("bioseq_io: gzip path round-trip",
     const std::string path = write_tmp_gzip(corpus);
 
     reader_options opts;
+    // Reuse the same reader-owned buffers across completed record callbacks.
+    opts.concurrency.batch_target_record_count = 1;
     opts.io.gzip_auto_detect = true;
 
     std::vector<std::pair<std::string, std::string>> got;
@@ -570,6 +590,8 @@ TEST_CASE("bioseq_io: async pipeline (worker_count=2) round-trip",
     opts.io.prefer_mmap = false;
     opts.concurrency.worker_count = 2;
     opts.concurrency.batch_target_record_count = 8;
+    // Thirteen batches require several joined groups before the final partial batch.
+    opts.concurrency.ring_capacity = 2;
 
     std::mutex got_mutex;
     std::vector<std::pair<std::string, std::string>> got;
@@ -778,4 +800,441 @@ TEST_CASE("bioseq_io: pgzip multi-thread vs zlib first divergence",
 
     ::gzclose(ref);
     INFO("compared " << total_compared << " bytes successfully");
+}
+
+TEST_CASE("FASTQ streams quality spans with strict boundaries", "[component:bioseq][layer:integration][feature:quality][resource:filesystem]") {
+    using namespace bioseq::io;
+    // Compare every byte/position against scalar predicates. Guard both ends
+    // of the readable page so the exact bounded spans also catch overreads.
+#if defined(__unix__) || defined(__APPLE__)
+    const long page_result = ::sysconf(_SC_PAGESIZE);
+    REQUIRE(page_result > 0);
+    const auto page_size = static_cast<std::size_t>(page_result);
+    REQUIRE(page_size <= std::numeric_limits<std::size_t>::max() / 3u);
+#if defined(MAP_ANONYMOUS)
+    constexpr int anonymous_map_flag = MAP_ANONYMOUS;
+#else
+    constexpr int anonymous_map_flag = MAP_ANON;
+#endif
+    struct guarded_mapping {
+        void* address;
+        std::size_t bytes;
+        ~guarded_mapping() { if (address != MAP_FAILED) static_cast<void>(::munmap(address, bytes)); }
+    } mapping{::mmap(nullptr, 3u * page_size, PROT_NONE,
+        MAP_PRIVATE | anonymous_map_flag, -1, 0), 3u * page_size};
+    REQUIRE(mapping.address != MAP_FAILED);
+    auto* const readable = static_cast<std::uint8_t*>(mapping.address) + page_size;
+    REQUIRE(::mprotect(readable, page_size, PROT_READ | PROT_WRITE) == 0);
+    std::fill_n(readable, page_size, std::uint8_t{'I'});
+    const hwy::HWY_NAMESPACE::ScalableTag<std::uint8_t> tag;
+    const auto scan_size = 4u * hwy::HWY_NAMESPACE::Lanes(tag) + 3u;
+    REQUIRE(scan_size <= page_size);
+    auto* const tail = readable + page_size - scan_size;
+    for (unsigned value = 0; value < 256u; ++value) {
+        const auto byte = static_cast<std::uint8_t>(value);
+        for (std::size_t offset = 0; offset < scan_size; ++offset) {
+            CAPTURE(value, offset, scan_size);
+            tail[offset] = byte;
+            REQUIRE(simd::scan_fastq_quality_prefix(tail, scan_size)
+                == (value >= 33u && value <= 126u ? scan_size : offset));
+            REQUIRE(simd::scan_first_byte_pair('\n', '\r', tail, scan_size)
+                == (byte == '\n' || byte == '\r' ? offset : scan_size));
+            tail[offset] = 'I';
+        }
+    }
+    for (std::size_t size = 0; size <= scan_size; ++size) {
+        CAPTURE(size, scan_size);
+        // Vary every starting alignment and tail length through the unrolled
+        // scan. Empty input ends exactly at the inaccessible right-hand page.
+        auto* const end_aligned = readable + page_size - size;
+        REQUIRE(simd::scan_fastq_quality_prefix(end_aligned, size) == size);
+        REQUIRE(simd::scan_first_byte_pair('\n', '\r', end_aligned, size) == size);
+        REQUIRE(simd::scan_fastq_quality_prefix(readable, size) == size);
+        REQUIRE(simd::scan_first_byte_pair('\n', '\r', readable, size) == size);
+        if (size != 0) {
+            end_aligned[size - 1u] = 0;
+            REQUIRE(simd::scan_fastq_quality_prefix(end_aligned, size) == size - 1u);
+            end_aligned[size - 1u] = '\r';
+            REQUIRE(simd::scan_first_byte_pair('\n', '\r', end_aligned, size) == size - 1u);
+            end_aligned[size - 1u] = 'I';
+        }
+    }
+#endif
+    struct sink_type {
+        std::string quality;
+        std::size_t committed{}, chunks{}, largest{}, sequence_symbols{}, largest_sequence_chunk{};
+        void begin_record(std::string_view) { quality.clear(); }
+        void chunk(packed_sequence_chunk<std::uint64_t> chunk) {
+            sequence_symbols += chunk.logical_length;
+            largest_sequence_chunk = std::max(largest_sequence_chunk, static_cast<std::size_t>(chunk.logical_length));
+        }
+        void quality_chunk(std::span<const std::uint8_t> bytes, std::size_t offset) {
+            REQUIRE(offset == quality.size());
+            quality.append(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+            ++chunks; largest = std::max(largest, bytes.size());
+        }
+        void end_record() { ++committed; }
+    };
+    for (std::size_t buffer = 1; buffer <= 33; ++buffer) {
+        const auto path = write_tmp_file("@r\r\nACGTACGT\r\n+\r\n!@+;\r\n~I?J\r\n");
+        sink_type sink;
+        auto options = default_reader_options;
+        options.io.initial_buffer_size = buffer;
+        options.io.prefer_mmap = false;
+        std::vector<std::string> errors;
+        const auto result = stream_sequences_file<seq::dna4, std::uint64_t, sequence_file_format::fastq>(
+            path.c_str(), sink, [&](std::string&& message) { errors.push_back(std::move(message)); }, options);
+        REQUIRE(errors.empty()); REQUIRE(result.has_value());
+        REQUIRE(sink.committed == 1); REQUIRE(sink.quality == "!@+;~I?J");
+        fs::remove(path);
+    }
+    for (const auto& bad : std::vector<std::string>{"!!!", "!!!!!", "!! !!", "!!\t!", "!!\r!", "!!\x7f!", "!!\xff!", std::string{"!!\0!", 4}}) {
+        const auto path = write_tmp_file("@r\nACGT\n+\n" + bad + "\n");
+        sink_type sink;
+        auto kind = input_failure_kind::other;
+        std::string diagnostic;
+        const auto result = stream_sequences_file<seq::dna4, std::uint64_t, sequence_file_format::fastq>(
+            path.c_str(), sink, [&](std::string&& message, input_failure_kind failure_kind = input_failure_kind::other) {
+                diagnostic = std::move(message); kind = failure_kind;
+            });
+        REQUIRE_FALSE(result); REQUIRE(sink.committed == 0);
+        const bool bad_byte = std::ranges::any_of(bad, [](unsigned char byte) { return byte < 33 || byte > 126; });
+        REQUIRE(kind == (bad_byte ? input_failure_kind::invalid_quality_byte : input_failure_kind::other));
+        if (bad_byte) { REQUIRE(diagnostic.contains("quality offset 2")); REQUIRE(diagnostic.contains("record 'r'")); }
+        fs::remove(path);
+    }
+    {
+        auto& pool = bioseq::parallelism::global_pool::instance();
+        struct restore_separator_pool {
+            bioseq::parallelism::global_pool& pool;
+            bool active{pool.is_active()};
+            bioseq::parallelism::pool_config config{pool.maximum_concurrency(), pool.get_mode()};
+            ~restore_separator_pool() { if (active) pool.configure(config); else pool.shutdown(); }
+        } restore{pool};
+        pool.configure({2u, bioseq::parallelism::pipeline_concurrency_mode::dispatch_parallel});
+        // An ignored separator comment must stream through a fixed-size slab.
+        // This length places CR at the last byte of a 16-byte refill for CRLF.
+        const std::string long_separator = "@r\nACGT\n+" + std::string(4102u, 'x');
+        auto separator_options = default_reader_options;
+        separator_options.io.initial_buffer_size = 16u;
+        separator_options.io.max_buffer_size = 16u;
+        separator_options.io.prefer_mmap = false;
+        separator_options.io.gzip_auto_detect = false;
+        for (const std::string_view ending : {"\n", "\r\n", ""}) {
+            CAPTURE(ending);
+            const auto input = long_separator + std::string{ending}
+                + (ending.empty() ? "" : "!@+~\n");
+            const auto separator_path = write_tmp_file(input);
+            sink_type separator_sink;
+            std::string diagnostic;
+            auto kind = input_failure_kind::other;
+            const auto read = stream_sequences_file<seq::dna4, std::uint64_t, sequence_file_format::fastq>(
+                separator_path.c_str(), separator_sink,
+                [&diagnostic, &kind](std::string&& message, input_failure_kind failure_kind = input_failure_kind::other) {
+                    diagnostic = std::move(message); kind = failure_kind;
+                }, separator_options);
+            if (ending.empty()) {
+                REQUIRE_FALSE(read.has_value()); REQUIRE(separator_sink.committed == 0u);
+                REQUIRE(kind == input_failure_kind::other);
+                REQUIRE(diagnostic == fmt::format("truncated FASTQ record at file position {}", input.size()));
+                REQUIRE(read.error() == diagnostic);
+            } else {
+                REQUIRE(read.has_value()); REQUIRE(*read == 1u); REQUIRE(diagnostic.empty());
+                REQUIRE(separator_sink.committed == 1u); REQUIRE(separator_sink.quality == "!@+~");
+                REQUIRE(separator_sink.sequence_symbols == 4u);
+            }
+            for (const std::size_t workers : {0u, 2u}) {
+                CAPTURE(workers);
+                auto batch_options = separator_options;
+                batch_options.concurrency.worker_count = workers;
+                batch_options.concurrency.batch_target_record_count = 1u;
+                using batch_type = sequence_batch<sequence_custom_alphabet<seq::dna4, std::uint64_t>>;
+                std::vector<std::tuple<std::string, std::string, std::string>> records;
+                std::string batch_diagnostic;
+                // One input record schedules at most one handler; the pipeline joins
+                // it before the retained values are checked below.
+                const auto batch_read = read_sequences_file<seq::dna4, sequence_file_format::fastq>(
+                    separator_path, [&records](batch_type&& batch) {
+                        for (std::size_t index = 0; index < batch.size(); ++index) {
+                            const auto quality = batch.quality(index);
+                            records.emplace_back(batch.header(index), decode_to_ascii(batch.sequence(index)),
+                                std::string{reinterpret_cast<const char*>(quality.data()), quality.size()});
+                        }
+                    }, [&batch_diagnostic](std::string&& message) { batch_diagnostic = std::move(message); }, batch_options);
+                if (ending.empty()) {
+                    REQUIRE_FALSE(batch_read.has_value()); REQUIRE(records.empty());
+                    REQUIRE(batch_diagnostic == diagnostic); REQUIRE(batch_read.error() == diagnostic);
+                } else {
+                    REQUIRE(batch_read.has_value()); REQUIRE(*batch_read == 1u); REQUIRE(batch_diagnostic.empty());
+                    REQUIRE(records.size() == 1u);
+                    REQUIRE(std::get<0>(records.front()) == "r");
+                    REQUIRE(std::get<1>(records.front()) == "ACGT");
+                    REQUIRE(std::get<2>(records.front()) == "!@+~");
+                }
+            }
+            fs::remove(separator_path);
+        }
+        const auto bad_separator_path = write_tmp_file(long_separator + "\n!! !!\n");
+        sink_type bad_separator_sink;
+        std::string separator_diagnostic;
+        auto separator_kind = input_failure_kind::other;
+        const auto bad_separator = stream_sequences_file<seq::dna4, std::uint64_t, sequence_file_format::fastq>(
+            bad_separator_path.c_str(), bad_separator_sink,
+            [&separator_diagnostic, &separator_kind](std::string&& message, input_failure_kind kind = input_failure_kind::other) {
+                separator_diagnostic = std::move(message); separator_kind = kind;
+            }, separator_options);
+        REQUIRE_FALSE(bad_separator.has_value()); REQUIRE(bad_separator_sink.committed == 0u);
+        REQUIRE(separator_kind == input_failure_kind::invalid_quality_byte);
+        REQUIRE(separator_diagnostic == fmt::format(
+            "invalid FASTQ quality byte 32 at quality offset 2 in record 'r' (file position {})",
+            long_separator.size() + 3u));
+        REQUIRE(bad_separator.error() == separator_diagnostic);
+        fs::remove(bad_separator_path);
+    }
+    const std::string long_quality(200003, 'I');
+    const auto path = write_tmp_file("@r\n" + std::string(long_quality.size(), 'A') + "\n+\n" + long_quality);
+    sink_type sink;
+    auto options = default_reader_options;
+    options.io.initial_buffer_size = 1024;
+    options.io.max_buffer_size = 1024;
+    const auto result = stream_sequences_file<seq::dna4, std::uint64_t, sequence_file_format::fastq>(
+        path.c_str(), sink, [](std::string&&) {}, options);
+    REQUIRE(result.has_value()); REQUIRE(sink.quality == long_quality);
+    REQUIRE(sink.largest <= 65536); REQUIRE(sink.chunks >= 4); REQUIRE(sink.committed == 1);
+    REQUIRE(sink.sequence_symbols == long_quality.size());
+    REQUIRE(sink.largest_sequence_chunk <= 1024 + 32);
+    fs::remove(path);
+}
+
+TEST_CASE("FASTQ gzip readers preserve raw quality bytes across decoder boundaries",
+          "[component:bioseq][layer:integration][feature:quality][resource:filesystem]") {
+    using namespace bioseq::io;
+    using batch_type = sequence_batch<sequence_custom_alphabet<seq::dna4, std::uint64_t>>;
+    auto& pool = bioseq::parallelism::global_pool::instance();
+    struct restore_pool {
+        bioseq::parallelism::global_pool& pool;
+        bool active{pool.is_active()};
+        bioseq::parallelism::pool_config config{pool.maximum_concurrency(), pool.get_mode()};
+        ~restore_pool() { if (active) pool.configure(config); else pool.shutdown(); }
+    } restore{pool};
+    std::string quality;
+    for (std::size_t i = 0; i < 65539; ++i) quality.push_back(static_cast<char>(33 + i % 94));
+    quality[0] = '@'; quality[1] = '+';
+    const std::string sequence(quality.size(), 'A');
+    const auto path = write_tmp_gzip("@first\r\n" + sequence + "\r\n+\r\n" + quality +
+        "\r\n@second\n" + sequence + "\n+\n" + quality);
+    for (const unsigned concurrency : {0u, 1u, 5u}) {
+        if (concurrency == 0) pool.shutdown();
+        else pool.configure({concurrency, bioseq::parallelism::pipeline_concurrency_mode::dispatch_parallel});
+        auto options = default_reader_options;
+        options.io.parallel_gzip_enabled = true;
+        options.io.parallel_gzip_min_compressed_bytes = 1;
+        options.io.parallel_gzip_thread_count = 2;
+        options.io.parallel_gzip_chunk_bytes = 32768;
+        options.io.initial_buffer_size = 1024;
+        options.io.max_buffer_size = 1024;
+        options.concurrency.worker_count = 1;
+        options.concurrency.parser_count = 1;
+        reader_backend backend{};
+        std::vector<std::pair<std::string, std::string>> got;
+        const auto result = read_sequences_file<seq::dna4, sequence_file_format::fastq>(path,
+            [&](batch_type&& batch) {
+                for (std::size_t i = 0; i < batch.size(); ++i) {
+                    const auto bytes = batch.quality(i);
+                    got.emplace_back(decode_to_ascii(batch.sequence(i)),
+                        std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
+                }
+            }, [](std::string&&) {}, options, &backend);
+        REQUIRE(result.has_value()); REQUIRE(*result == 2);
+        REQUIRE(backend == (concurrency == 1 ? reader_backend::gzip : reader_backend::parallel_gzip));
+        REQUIRE(got.size() == 2);
+        for (const auto& value : got) { REQUIRE(value.first == sequence); REQUIRE(value.second == quality); }
+    }
+    fs::remove(path);
+}
+
+TEST_CASE("FASTQ mapped shards follow complete records through marker quality lines",
+          "[component:bioseq][layer:integration][feature:io][resource:filesystem]") {
+    using namespace bioseq::io;
+    using batch_type = sequence_batch<sequence_custom_alphabet<seq::dna4, std::uint64_t>>;
+    auto& pool = bioseq::parallelism::global_pool::instance();
+    struct restore_pool {
+        bioseq::parallelism::global_pool& pool;
+        bool active{pool.is_active()};
+        bioseq::parallelism::pool_config config{pool.maximum_concurrency(), pool.get_mode()};
+        ~restore_pool() { if (active) pool.configure(config); else pool.shutdown(); }
+    } restore{pool};
+    pool.configure({4u, bioseq::parallelism::pipeline_concurrency_mode::dispatch_parallel});
+    using record = std::tuple<std::string, std::string, std::string>;
+    const std::string witness = "@q\n" + std::string(32, 'A') + "\n+\nIIIIII\n@fake\nACGT\n+\n" + std::string(16, 'I') + "\n";
+    const std::string witnessed_quality = "IIIIII@fakeACGT+" + std::string(16, 'I');
+    const std::string multiline = "@multi\r\nAC\r\nGT\r\n+comment\r\nI@\r\n+!\r\n@empty\n+\n\n@last\nT\n+\n@";
+    const std::string lenient = "@first\nAC\n@second\nGT\n+\n!!\n";
+    struct fixture_type { std::string input; bool strict; std::vector<record> expected; };
+    const std::vector<fixture_type> fixtures{
+        {witness, true, {{"q", std::string(32, 'A'), witnessed_quality}}},
+        {witness + multiline, true, {{"q", std::string(32, 'A'), witnessed_quality},
+            {"multi", "ACGT", "I@+!"}, {"empty", "", ""}, {"last", "T", "@"}}},
+        {lenient, false, {{"first", "AC", ""}, {"second", "GT", "!!"}}},
+        {"@empty\n+\n", true, {{"empty", "", ""}}},
+        {"", true, {}}};
+    for (const auto& fixture : fixtures) {
+        const auto path = write_tmp_file(fixture.input);
+        std::vector<record> sequential;
+        for (const std::size_t parsers : {1u, 2u, 4u}) {
+            CAPTURE(parsers, fixture.input, fixture.strict);
+            auto options = default_reader_options;
+            options.concurrency.worker_count = 0;
+            options.concurrency.parser_count = parsers;
+            options.concurrency.mmap_parallel_min_bytes = 1;
+            options.concurrency.batch_target_record_count = 1;
+            options.encoder.strict_fastq = fixture.strict;
+            std::vector<batch_type> retained;
+            std::vector<std::string> errors;
+            const auto read = read_sequences_file<seq::dna4, sequence_file_format::fastq>(path,
+                [&retained](batch_type&& batch) { retained.push_back(std::move(batch)); },
+                [&errors](std::string&& error) { errors.push_back(std::move(error)); }, options);
+            REQUIRE(read.has_value()); REQUIRE(errors.empty()); REQUIRE(*read == fixture.expected.size());
+            std::vector<record> actual;
+            for (const auto& batch : retained)
+                for (std::size_t index = 0; index < batch.size(); ++index) {
+                    const auto quality = batch.quality(index);
+                    actual.emplace_back(batch.header(index), decode_to_ascii(batch.sequence(index)),
+                        quality.empty() ? std::string{} : std::string{reinterpret_cast<const char*>(quality.data()), quality.size()});
+                }
+            // Inter-shard delivery order is intentionally unspecified; names and multiplicities stay exact.
+            std::ranges::sort(actual);
+            auto expected = fixture.expected; std::ranges::sort(expected);
+            REQUIRE(actual == expected);
+            if (parsers == 1) sequential = actual;
+            else REQUIRE(actual == sequential);
+        }
+        fs::remove(path);
+    }
+    for (const auto& invalid : std::vector<std::string>{
+            "@bad\nAA\n+\n!\n", "@bad\nAA\n+\n!!!\n", "@bad\nAZ\n+\n!!\n",
+            "@bad\nAA\n+\n! \n", "@bad\nA\rA\n+\n!!\n", "@bad\nAA\n+\n!\r!\n",
+            "@bad\nAA\n", "@bad", "@bad\nAA\n+", "@bad\nAA\n+\n!!\r"}) {
+        const auto path = write_tmp_file(invalid);
+        for (const std::size_t parsers : {1u, 2u, 4u}) {
+            auto options = default_reader_options;
+            options.concurrency.worker_count = 0; options.concurrency.parser_count = parsers;
+            options.concurrency.mmap_parallel_min_bytes = 1;
+            std::vector<std::string> errors;
+            const auto read = read_sequences_file<seq::dna4, sequence_file_format::fastq>(path,
+                [](batch_type&&) {}, [&errors](std::string&& error) { errors.push_back(std::move(error)); }, options);
+            REQUIRE_FALSE(read.has_value()); REQUIRE(errors.size() == 1u);
+        }
+        fs::remove(path);
+    }
+}
+
+TEST_CASE("Text reader slab initialization refuses unavailable storage before delivery",
+          "[component:bioseq][layer:integration][feature:io][resource:filesystem]") {
+    using namespace bioseq::io;
+    using batch_type = sequence_batch<sequence_custom_alphabet<seq::dna4, std::uint64_t>>;
+    auto& pool = bioseq::parallelism::global_pool::instance();
+    struct restore_pool {
+        bioseq::parallelism::global_pool& pool;
+        bool active{pool.is_active()};
+        bioseq::parallelism::pool_config config{pool.maximum_concurrency(), pool.get_mode()};
+        ~restore_pool() { if (active) pool.configure(config); else pool.shutdown(); }
+    } restore{pool};
+    pool.configure({2u, bioseq::parallelism::pipeline_concurrency_mode::dispatch_parallel});
+    struct stream_sink {
+        std::size_t begun{}, chunks{}, committed{}, symbols{};
+        std::string header, sequence, quality;
+        void begin_record(std::string_view value) { ++begun; header = value; }
+        void chunk(packed_sequence_chunk<std::uint64_t> value) {
+            ++chunks; symbols += value.logical_length;
+            const auto capacity = value.words.size() * batch_type::sequence_view::traits::letters_per_unit;
+            sequence += decode_to_ascii(batch_type::sequence_view{value.words.data(), value.words.size(),
+                capacity - static_cast<std::size_t>(value.logical_length)});
+        }
+        void quality_chunk(std::span<const std::uint8_t> value, std::size_t) {
+            quality.append(reinterpret_cast<const char*>(value.data()), value.size());
+        }
+        void end_record() { ++committed; }
+    };
+    struct owning_stream_sink : stream_sink {
+        std::vector<std::vector<std::uint64_t>> retained;
+        void chunk_owned(std::vector<std::uint64_t>&& words, std::uint64_t length, bool final) {
+            stream_sink::chunk({std::span<const std::uint64_t>{words}, length, final});
+            retained.push_back(std::move(words));
+        }
+    };
+    struct initial_bounds { std::size_t initial{}, maximum{}; bool success{}; };
+    const std::array<initial_bounds, 4> cases{{
+        {16u, 0u, false},
+        {std::numeric_limits<std::size_t>::max(), std::numeric_limits<std::size_t>::max(), false},
+        {0u, 64u, true},
+        {std::numeric_limits<std::size_t>::max(), 64u, true}}};
+    for (const auto format : {sequence_file_format::fasta, sequence_file_format::fastq}) {
+        struct remove_file {
+            std::string path;
+            ~remove_file() { std::error_code ignored; fs::remove(path, ignored); }
+        } input{write_tmp_file(format == sequence_file_format::fasta ? ">r\nACGT\n" : "@r\nACGT\n+\nIIII\n")};
+        for (const bool mapped : {false, true})
+            for (const std::size_t workers : {0u, 2u})
+                for (const auto bounds : cases) {
+                    CAPTURE(format, mapped, workers, bounds.initial, bounds.maximum);
+                    auto options = default_reader_options;
+                    options.io.prefer_mmap = mapped; options.io.mmap_zero_copy = false;
+                    options.io.gzip_auto_detect = false;
+                    options.io.initial_buffer_size = bounds.initial; options.io.max_buffer_size = bounds.maximum;
+                    options.concurrency.worker_count = workers; options.concurrency.parser_count = 1;
+                    std::atomic<std::size_t> batches{}, rows{};
+                    std::atomic<bool> content_matches{true};
+                    std::vector<std::pair<std::string, input_failure_kind>> errors;
+                    const auto failure = [&errors](std::string&& message, input_failure_kind kind = input_failure_kind::other) {
+                        errors.emplace_back(std::move(message), kind);
+                    };
+                    const auto handler = [&batches, &rows, &content_matches](batch_type&& batch) {
+                        batches.fetch_add(1u); rows.fetch_add(batch.size());
+                        for (std::size_t ordinal{}; ordinal < batch.size(); ++ordinal)
+                            if (batch.header(ordinal) != "r" || decode_to_ascii(batch.sequence(ordinal)) != "ACGT")
+                                content_matches.store(false);
+                    };
+                    reader_backend backend{reader_backend::unknown};
+                    const auto read = format == sequence_file_format::fasta
+                        ? read_sequences_file<seq::dna4, sequence_file_format::fasta>(input.path, handler, failure, options, &backend)
+                        : read_sequences_file<seq::dna4, sequence_file_format::fastq>(input.path, handler, failure, options, &backend);
+                    REQUIRE(backend == (mapped ? reader_backend::memory_mapped : reader_backend::posix_read));
+                    if (bounds.success) {
+                        REQUIRE(read.has_value()); REQUIRE(*read == 1u); REQUIRE(errors.empty());
+                        REQUIRE(batches.load() == 1u); REQUIRE(rows.load() == 1u); REQUIRE(content_matches.load());
+                    } else {
+                        REQUIRE_FALSE(read.has_value()); REQUIRE(errors.size() == 1u);
+                        REQUIRE(errors.front().first == read.error()); REQUIRE(errors.front().second == input_failure_kind::other);
+                        REQUIRE(batches.load() == 0u); REQUIRE(rows.load() == 0u);
+                    }
+                    if (workers != 0u) continue;
+                    const auto check_stream = [&input, &options, &failure, &errors, format, bounds]<class Sink>() {
+                        Sink sink; errors.clear();
+                        const auto streamed = format == sequence_file_format::fasta
+                            ? stream_sequences_file<seq::dna4, std::uint64_t, sequence_file_format::fasta>(input.path.c_str(), sink, failure, options)
+                            : stream_sequences_file<seq::dna4, std::uint64_t, sequence_file_format::fastq>(input.path.c_str(), sink, failure, options);
+                        if (bounds.success) {
+                            REQUIRE(streamed.has_value()); REQUIRE(*streamed == 1u); REQUIRE(errors.empty());
+                            REQUIRE(sink.begun == 1u); REQUIRE(sink.committed == 1u); REQUIRE(sink.symbols == 4u);
+                            REQUIRE(sink.header == "r"); REQUIRE(sink.sequence == "ACGT");
+                            REQUIRE(sink.quality == (format == sequence_file_format::fastq ? "IIII" : ""));
+                            if constexpr (requires { sink.retained; }) {
+                                REQUIRE(sink.retained.size() == 1u);
+                                const auto& words = sink.retained.front();
+                                const auto padding = words.size() * batch_type::sequence_view::traits::letters_per_unit - 4u;
+                                REQUIRE(decode_to_ascii(batch_type::sequence_view{words.data(), words.size(), padding}) == "ACGT");
+                            }
+                        } else {
+                            REQUIRE_FALSE(streamed.has_value()); REQUIRE(errors.size() == 1u);
+                            REQUIRE(errors.front().first == streamed.error()); REQUIRE(errors.front().second == input_failure_kind::other);
+                            REQUIRE(sink.begun == 0u); REQUIRE(sink.chunks == 0u); REQUIRE(sink.committed == 0u);
+                            REQUIRE(sink.sequence.empty()); REQUIRE(sink.quality.empty());
+                            if constexpr (requires { sink.retained; }) REQUIRE(sink.retained.empty());
+                        }
+                    };
+                    check_stream.template operator()<stream_sink>();
+                    check_stream.template operator()<owning_stream_sink>();
+                }
+    }
 }

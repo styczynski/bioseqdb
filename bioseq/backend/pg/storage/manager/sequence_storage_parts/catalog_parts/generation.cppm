@@ -199,7 +199,8 @@ exact_default(Relation relation,
     case default_kind::empty_text: {
         if (constant->consttype != TEXTOID)
             return false;
-        const text* value = DatumGetTextPP(constant->constvalue);
+        const text* value = bioseq::postgres::support::invoke_pg_as_cpp(
+            [constant] { return DatumGetTextPP(constant->constvalue); });
         return VARSIZE_ANY_EXHDR(value) == 0;
     }
     }
@@ -275,16 +276,19 @@ validate_relation_shape(Relation relation,
     }
 }
 
-/// Parse  a required CHECK expression in the catalog's tablz context.
-/// @param relation_name Catalog table name.
-/// @param expression SQL expression to parse.
+/// Parse a frozen CHECK expectation in the private catalog's table context.
+/// Parsing resolves the private schema even though this SELECT is never executed.
+/// Limit the extension identity to the parser leaf; table scans and caller
+/// expressions are not evaluated here. Both arguments come from frozen contracts.
+/// @param relation_name Private catalog table name from the frozen contract.
+/// @param expression Required CHECK expression from the frozen contract.
 /// @return Expression node allocated in the current memory context.
 /// @throws A PostgreSQL error if parsing fails.
 [[nodiscard]] inline Node* analyze_expected_check_expression(const std::string_view relation_name,
                                                              const std::string_view expression) {
     const std::string sql =
         fmt::format("SELECT ({}) FROM ONLY bioseq_internal.{};", expression, relation_name);
-    return bioseq::postgres::support::invoke_pg_as_cpp([&sql] {
+    return bioseq::postgres::support::invoke_extension_internal_sql_as_cpp("bioseq", [&sql] {
         List* raw_statements = raw_parser(sql.c_str(), RAW_PARSE_DEFAULT);
         if (list_length(raw_statements) != 1) {
             ereport(
@@ -330,11 +334,15 @@ validate_check_expressions(Relation relation,
     }
     for (std::uint16_t actual_index = 0; actual_index < constraints->num_check; ++actual_index) {
         const ConstrCheck& check = constraints->check[actual_index];
-        Node* actual = static_cast<Node*>(stringToNode(check.ccbin));
+        Node* actual = bioseq::postgres::support::invoke_pg_as_cpp(
+            [expression = check.ccbin] { return static_cast<Node*>(stringToNode(expression)); });
         bool found = false;
         for (std::size_t expected_index = 0; expected_index < expected_nodes.size();
              ++expected_index) {
-            if (!matched[expected_index] && equal(actual, expected_nodes[expected_index])) {
+            if (!matched[expected_index] && bioseq::postgres::support::invoke_pg_as_cpp(
+                    [actual, expected = expected_nodes[expected_index]] {
+                        return equal(actual, expected);
+                    })) {
                 matched[expected_index] = true;
                 found = true;
                 break;
@@ -425,10 +433,12 @@ template <std::size_t p_key_count>
         const Oid expected_opclass = bioseq::postgres::support::invoke_pg_as_cpp(
             [&key_types, key] { return GetDefaultOpClass(key_types[key], BTREE_AM_OID); });
         if (!OidIsValid(expected_opclass) || shape->indkey.values[key] != keys[key] ||
-            get_index_column_opclass(RelationGetRelid(index), static_cast<int>(key + 1)) !=
-                expected_opclass ||
+            bioseq::postgres::support::invoke_pg_as_cpp([index, key] {
+                return get_index_column_opclass(RelationGetRelid(index), static_cast<int>(key + 1));
+            }) != expected_opclass ||
             index->rd_indcollation == nullptr ||
-            index->rd_indcollation[key] != get_typcollation(key_types[key]) ||
+            index->rd_indcollation[key] != bioseq::postgres::support::invoke_pg_as_cpp(
+                [type_oid = key_types[key]] { return get_typcollation(type_oid); }) ||
             index->rd_indoption == nullptr || index->rd_indoption[key] != 0 ||
             (index->rd_opcoptions != nullptr && index->rd_opcoptions[key] != nullptr)) {
             return false;

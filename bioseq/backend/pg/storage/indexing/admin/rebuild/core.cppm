@@ -9,6 +9,10 @@ extern "C" {
 
 #include "access/htup_details.h"
 #include "access/relation.h"
+#include "access/table.h"
+#include "catalog/pg_class.h"
+#include "miscadmin.h"
+#include "utils/acl.h"
 #include "executor/spi.h"
 #include "fmgr.h"
 #include "nodes/pg_list.h"
@@ -23,6 +27,7 @@ extern "C" {
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <exception>
 #include <fmt/format.h>
 #include <limits>
@@ -37,6 +42,7 @@ export module bioseq.postgres.storage.indexing.admin:rebuild_core;
 import bioseq.common.logging;
 import bioseq.pipeline.runtime_contract;
 import bioseq.postgres.support;
+import bioseq.postgres.storage.indexing.admin.policy_catalog;
 import bioseq.postgres.configuration.aligner;
 import bioseq.postgres.configuration.core;
 import bioseq.postgres.storage.manager; // seq_caches, sequence_locator, is_locator_stub, decode_locator_from_stub
@@ -48,6 +54,8 @@ import bioseq.postgres.storage.scanner;        // PostgreSQL sequence read sessi
 import bioseq.postgres.types.compact_sequence; // bioseq::pg_types::seq, dispatch_instance
 import bioseq.sequences;                       // compact_sequence_range
 import bioseq.indexing.type;
+import bioseq.indexing.symbol_counts;
+import bioseq.sequences.cigar;
 import bioseq.indexing.minimizer_hashmap;
 import bioseq.sequences.kmers.highway_minimizer_contract;
 import bioseq.postgres.storage.indexing.chunked_storage;
@@ -194,6 +202,9 @@ try_materialize_for_parallel_sequence_index_build(
 #endif
     auto owner = bioseq::storage::materialize_packed_sequence(
         seq, 0u, seq.bp_size(), requested_width, std::move(*permit));
+    if (!owner) bioseq::postgres::support::invoke_pg_as_cpp([] {
+        ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("bioseq rebuild source read failed during materialization")));
+    });
 #ifdef BIOSEQ_TEST_INDEXES
     note_pg_sequence_facade_materialization_complete();
 #endif
@@ -204,7 +215,7 @@ try_materialize_for_parallel_sequence_index_build(
         index_name,
         static_cast<unsigned long long>(seq.bp_size()),
         static_cast<unsigned long long>(access.admission_bytes));
-    return resident_index_build_target<p_alphabet>{std::move(owner)};
+    return resident_index_build_target<p_alphabet>{std::move(*owner)};
 }
 
 // Only scalar sequence-wide builds try copying the whole target into memory.
@@ -402,7 +413,7 @@ verify_grouped_soa_rebuild_sources_are_locators(Oid rel_oid,
  * @return Rows with a non-null sequence value, or the table row count for a table index.
  */
 template <class p_supported_indexes>
-inline std::int64_t update_index_impl(Oid rel_oid, std::string_view name) {
+inline std::int64_t update_index_impl(Oid rel_oid, std::string_view name, bool filter_incompatible = false) {
     if (!registered_index_name<p_supported_indexes>(name)) {
         bioseq::postgres::support::invoke_pg_as_cpp([name] {
             ereport(ERROR,
@@ -424,6 +435,122 @@ inline std::int64_t update_index_impl(Oid rel_oid, std::string_view name) {
     }
     const relation_identity rid = index_relation_identity(rel_oid);
     const sequence_index_layout layout = registered_index_layout<p_supported_indexes>(name);
+    // Include every sequence column because mmsearch can target any of them.
+    std::vector<std::int16_t> seq_attnos;
+    const std::string seq_attno_sql =
+        fmt::format("SELECT a.attnum, a.atttypmod FROM pg_attribute a JOIN pg_type t "
+                    "ON a.atttypid=t.oid JOIN pg_namespace n ON t.typnamespace=n.oid "
+                    "WHERE a.attrelid={}::oid AND t.typname='seq' "
+                    "AND n.nspname IN ('bioseq','bioseq_internal') "
+                    "AND a.attnum>0 AND NOT a.attisdropped ORDER BY a.attnum",
+                    static_cast<unsigned>(rel_oid));
+    struct sequence_attribute_number_spi_state {
+        int connect_status = 0;
+        int execute_status = 0;
+        int finish_status = 0;
+        std::uint64_t row_count = 0;
+        std::uint64_t null_row = (std::numeric_limits<std::uint64_t>::max)();
+        bool table_present = false;
+        bool overflow = false;
+        std::array<std::int16_t, MaxTupleAttributeNumber> values{};
+        std::array<std::int32_t, MaxTupleAttributeNumber> typmods{};
+    } state{};
+    const char* seq_attno_sql_data = seq_attno_sql.c_str();
+    bioseq::postgres::support::invoke_pg_as_cpp([&state, seq_attno_sql_data] noexcept {
+        state.connect_status = SPI_connect();
+        if (state.connect_status != SPI_OK_CONNECT)
+            return;
+        state.execute_status = SPI_execute(seq_attno_sql_data, true, 0);
+        state.row_count = SPI_processed;
+        state.table_present = SPI_tuptable != nullptr;
+        state.overflow = state.row_count > state.values.size();
+        if (state.execute_status == SPI_OK_SELECT && state.table_present && !state.overflow) {
+            for (std::uint64_t row = 0; row < state.row_count; ++row) {
+                bool is_null = false;
+                const Datum value =
+                    SPI_getbinval(SPI_tuptable->vals[row], SPI_tuptable->tupdesc, 1, &is_null);
+                if (is_null) {
+                    state.null_row = row;
+                    break;
+                }
+                state.values[static_cast<std::size_t>(row)] = DatumGetInt16(value);
+                const Datum typmod = SPI_getbinval(
+                    SPI_tuptable->vals[row], SPI_tuptable->tupdesc, 2, &is_null);
+                if (is_null) { state.null_row = row; break; }
+                state.typmods[static_cast<std::size_t>(row)] = DatumGetInt32(typmod);
+            }
+        }
+        state.finish_status = SPI_finish();
+    });
+    if (state.connect_status != SPI_OK_CONNECT || state.execute_status != SPI_OK_SELECT ||
+        !state.table_present || state.overflow ||
+        state.null_row != (std::numeric_limits<std::uint64_t>::max)() ||
+        state.finish_status != SPI_OK_FINISH) {
+        bioseq::postgres::support::invoke_pg_as_cpp([&state] {
+            ereport(ERROR,
+                    (errcode(ERRCODE_INTERNAL_ERROR),
+                     errmsg("bioseq.update_index sequence-column query failed"),
+                     errdetail("SPI_connect_status=%d SPI_execute_status=%d "
+                               "rows=%llu tuptable=%s overflow=%s null_row=%llu "
+                               "SPI_finish_status=%d",
+                               state.connect_status,
+                               state.execute_status,
+                               static_cast<unsigned long long>(state.row_count),
+                               state.table_present ? "present" : "null",
+                               state.overflow ? "true" : "false",
+                               static_cast<unsigned long long>(state.null_row),
+                               state.finish_status)));
+        });
+        pg_unreachable();
+    }
+    seq_attnos.assign(state.values.begin(),
+                      state.values.begin() + static_cast<std::ptrdiff_t>(state.row_count));
+    if (seq_attnos.empty()) {
+        bioseq::postgres::support::invoke_pg_as_cpp([] {
+            ereport(ERROR,
+                    (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+                     errmsg("bioseq.update_index relation has no bioseq.seq column")));
+        });
+        pg_unreachable();
+    }
+
+    // Generic table callbacks remain alphabet-independent. Reject unsupported
+    // per-sequence CIGAR indexes before kernel binding or GPU initialization.
+    if (name != bioseq::indexing::k_symbol_counts_index_name &&
+        layout != sequence_index_layout::table_chunks) {
+        for (std::size_t index = 0; index < state.row_count; ++index) {
+            const auto typmod = state.typmods[index];
+            if (typmod >= 0 && (pgseq_is_cigar_alphabet(
+                    compact_sequence_stdc_type_params::decode(typmod).alphabet_code)
+                    || is_quality_alphabet_code(compact_sequence_stdc_type_params::decode(typmod).alphabet_code))) {
+                if (filter_incompatible) {
+                    std::erase(seq_attnos, state.values[index]);
+                    continue;
+                }
+                bioseq::postgres::support::invoke_pg_as_cpp([name] {
+                    ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        errmsg("index %.*s is incompatible with CIGAR or quality sequences",
+                            static_cast<int>(name.size()), name.data()),
+                        errhint("CIGAR and quality sequences support the symbol_counts index.")));
+                });
+                pg_unreachable();
+            }
+        }
+    }
+    if (filter_incompatible) {
+        std::erase_if(seq_attnos, [&](std::int16_t attno) {
+            p_supported_indexes policy;
+            policy.apply_table_defaults();
+            policy.merge_overrides(load_table_policy(rel_oid, rid.relfilenode, attno));
+            const auto types = p_supported_indexes::list_types();
+            for (std::size_t i = 0; i < types.size(); ++i)
+                if (types[i].first == name)
+                    return !policy.enabled[i] || policy.policy[i] != bioseq::indexing::index_update_policy::update_on_insert;
+            return true;
+        });
+    }
+    if (seq_attnos.empty()) return 0;
+
     const auto frozen_minimizer_algorithm =
         static_cast<bioseq::simd::minimizer_algorithm>(
             static_cast<int>(bioseq::aligner::settings::minimizer::algorithm.get_value()));
@@ -446,10 +573,8 @@ inline std::int64_t update_index_impl(Oid rel_oid, std::string_view name) {
         });
         pg_unreachable();
     }
-    const bioseq::minimizers::minimizer_kernels* const minimizer_kernels =
-        is_minimizer_index
-            ? bind_selected_minimizer_kernels_for_operation(backend, "bioseq.update_index")
-            : nullptr;
+    const bioseq::minimizers::minimizer_kernels* minimizer_kernels = nullptr;
+    bool minimizer_runtime_ready = false;
     const int configured_kmer_size = bioseq::aligner::settings::minimizer::kmer_size;
     const int configured_window_size = bioseq::aligner::settings::minimizer::window_size;
     const bool runtime_profile_fields_encodable =
@@ -515,7 +640,6 @@ inline std::int64_t update_index_impl(Oid rel_oid, std::string_view name) {
         });
         pg_unreachable();
     }
-    ensure_vulkan_index_build_runtime_ready(backend);
     bioseq_log<logging_level::debug>(
         "[bioseq] index: update_index name={} backend={} vulkan_enabled={} "
         "vulkan_gpu_index_build={} minimizer_algorithm={} grouped-SoA={}",
@@ -525,80 +649,6 @@ inline std::int64_t update_index_impl(Oid rel_oid, std::string_view name) {
         bioseq::aligner::settings::vulkan::index_build::enabled,
         static_cast<int>(frozen_minimizer_algorithm),
         use_grouped_soa_generation);
-
-    // Include every sequence column because mmsearch can target any of them.
-    std::vector<std::int16_t> seq_attnos;
-    const std::string seq_attno_sql =
-        fmt::format("SELECT a.attnum FROM pg_attribute a JOIN pg_type t "
-                    "ON a.atttypid=t.oid JOIN pg_namespace n ON t.typnamespace=n.oid "
-                    "WHERE a.attrelid={}::oid AND t.typname='seq' "
-                    "AND n.nspname IN ('bioseq','bioseq_internal') "
-                    "AND a.attnum>0 AND NOT a.attisdropped ORDER BY a.attnum",
-                    static_cast<unsigned>(rel_oid));
-    struct sequence_attribute_number_spi_state {
-        int connect_status = 0;
-        int execute_status = 0;
-        int finish_status = 0;
-        std::uint64_t row_count = 0;
-        std::uint64_t null_row = (std::numeric_limits<std::uint64_t>::max)();
-        bool table_present = false;
-        bool overflow = false;
-        std::array<std::int16_t, MaxTupleAttributeNumber> values{};
-    } state{};
-    const char* seq_attno_sql_data = seq_attno_sql.c_str();
-    bioseq::postgres::support::invoke_pg_as_cpp([&state, seq_attno_sql_data] noexcept {
-        state.connect_status = SPI_connect();
-        if (state.connect_status != SPI_OK_CONNECT)
-            return;
-        state.execute_status = SPI_execute(seq_attno_sql_data, true, 0);
-        state.row_count = SPI_processed;
-        state.table_present = SPI_tuptable != nullptr;
-        state.overflow = state.row_count > state.values.size();
-        if (state.execute_status == SPI_OK_SELECT && state.table_present && !state.overflow) {
-            for (std::uint64_t row = 0; row < state.row_count; ++row) {
-                bool is_null = false;
-                const Datum value =
-                    SPI_getbinval(SPI_tuptable->vals[row], SPI_tuptable->tupdesc, 1, &is_null);
-                if (is_null) {
-                    state.null_row = row;
-                    break;
-                }
-                state.values[static_cast<std::size_t>(row)] = DatumGetInt16(value);
-            }
-        }
-        state.finish_status = SPI_finish();
-    });
-    if (state.connect_status != SPI_OK_CONNECT || state.execute_status != SPI_OK_SELECT ||
-        !state.table_present || state.overflow ||
-        state.null_row != (std::numeric_limits<std::uint64_t>::max)() ||
-        state.finish_status != SPI_OK_FINISH) {
-        bioseq::postgres::support::invoke_pg_as_cpp([&state] {
-            ereport(ERROR,
-                    (errcode(ERRCODE_INTERNAL_ERROR),
-                     errmsg("bioseq.update_index sequence-column query failed"),
-                     errdetail("SPI_connect_status=%d SPI_execute_status=%d "
-                               "rows=%llu tuptable=%s overflow=%s null_row=%llu "
-                               "SPI_finish_status=%d",
-                               state.connect_status,
-                               state.execute_status,
-                               static_cast<unsigned long long>(state.row_count),
-                               state.table_present ? "present" : "null",
-                               state.overflow ? "true" : "false",
-                               static_cast<unsigned long long>(state.null_row),
-                               state.finish_status)));
-        });
-        pg_unreachable();
-    }
-    seq_attnos.assign(state.values.begin(),
-                      state.values.begin() + static_cast<std::ptrdiff_t>(state.row_count));
-    if (seq_attnos.empty()) {
-        bioseq::postgres::support::invoke_pg_as_cpp([] {
-            ereport(ERROR,
-                    (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-                     errmsg("bioseq.update_index relation has no bioseq.seq column")));
-        });
-        pg_unreachable();
-    }
 
     const MemoryContext parent_context = CurrentMemoryContext;
     MemoryContext work = bioseq::postgres::support::invoke_pg_as_cpp([parent_context] {
@@ -775,10 +825,77 @@ inline std::int64_t update_index_impl(Oid rel_oid, std::string_view name) {
                     });
                 const std::uint8_t alpha = hdr->alphabet_code;
                 const std::uint8_t bw = logical_storage_unit_byte_width(hdr);
+                if (is_quality_alphabet_code(alpha)) {
+                    if (name != bioseq::indexing::k_symbol_counts_index_name)
+                        bioseq::postgres::support::invoke_pg_as_cpp([] {
+                            ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                                errmsg("quality sequences support only symbol_counts sequence indexes")));
+                        });
+                    if (!is_locator_stub(hdr)) continue; // Only immutable persisted sources have an epoch.
+                    const auto quality_locator = decode_locator_from_stub(hdr);
+                    const auto quality_datum = bioseq::storage::promote_pg_sequence_locator(
+                        source_provider, seq_attno, PointerGetDatum(hdr), inner);
+                    auto store = open_sequence_storage_handle(rel_oid, rid.db_oid,
+                        rid.tablespace_oid, rid.relfilenode, seq_attno, name,
+                        quality_locator, rowno, caches, work);
+                    run_pg_index_build_with_cleanup(store, [&store, quality_datum, quality_locator] {
+                        with_pg_sequence_view<bool>(quality_datum, [&store, quality_locator](auto view) {
+                            using alphabet = typename decltype(view)::alphabet_type;
+                            if constexpr (bioseq::sequences::quality_alphabet<alphabet>)
+                                bioseq::indexing::symbol_counts_index<sequence_index_storage>::build(
+                                    store, view, quality_locator.source_epoch);
+                            return true;
+                        });
+                    });
+                    any_col = true;
+                    continue;
+                }
+                if (pgseq_is_cigar_alphabet(alpha)) {
+                    if (name != bioseq::indexing::k_symbol_counts_index_name) {
+                        bioseq::postgres::support::invoke_pg_as_cpp([name] {
+                            ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                                errmsg("index %.*s is incompatible with CIGAR or quality sequences",
+                                    static_cast<int>(name.size()), name.data())));
+                        });
+                        pg_unreachable();
+                    }
+                    sequence_locator cigar_locator{};
+                    Datum cigar_datum = PointerGetDatum(hdr);
+                    if (is_locator_stub(hdr)) {
+                        cigar_locator = decode_locator_from_stub(hdr);
+                        cigar_datum = bioseq::storage::promote_pg_sequence_locator(
+                            source_provider, seq_attno, cigar_datum, inner);
+                    } else {
+                        cigar_locator.logical_length = hdr->bp_size;
+                        cigar_locator.bucket_index = static_cast<std::uint8_t>(
+                            bioseq::storage::sequence_bucket_index<bioseq::storage::sequence_size_t, 8, 42>(
+                                cigar_locator.logical_length));
+                    }
+                    auto store = open_sequence_storage_handle(rel_oid, rid.db_oid,
+                        rid.tablespace_oid, rid.relfilenode, seq_attno, name,
+                        cigar_locator, rowno, caches, work);
+                    run_pg_index_build_with_cleanup(store, [&store, cigar_datum] {
+                        const auto rebuilt = with_pg_cigar_sequence<std::expected<void, bioseq::cigar_error>>(
+                            cigar_datum, [&store](auto& cigar_backend, auto cigar_view) {
+                                auto cursor = cigar_backend.runs(cigar_view, 0u, cigar_backend.length(cigar_view));
+                                return bioseq::indexing::symbol_counts_index<sequence_index_storage>::rebuild(store, cursor);
+                            });
+                        if (!rebuilt) bioseq::postgres::support::invoke_pg_as_cpp(
+                            [error = rebuilt.error()] { pg_raise_cigar_error(error); });
+                    });
+                    any_col = true;
+                    continue;
+                }
                 if (is_minimizer_index && !use_grouped_soa_generation &&
-                    backend == bioseq::minimizers::minimizer_sketch_backend::bounded_nthash_simd) {
-                    reject_bounded_nthash_for_scheme_untagged_fragment_storage(
+                    !bioseq::indexing::ordinary_minimizer_index_backend_supported(backend)) {
+                    reject_unsupported_scheme_untagged_fragment_storage(
                         backend, "bioseq.update_index");
+                }
+                if (is_minimizer_index && !minimizer_runtime_ready) {
+                    minimizer_kernels = bind_selected_minimizer_kernels_for_operation(
+                        backend, "bioseq.update_index");
+                    ensure_vulkan_index_build_runtime_ready(backend);
+                    minimizer_runtime_ready = true;
                 }
                 if (is_locator_stub(hdr)) {
                     const sequence_locator loc = decode_locator_from_stub(hdr);
@@ -854,7 +971,7 @@ inline std::int64_t update_index_impl(Oid rel_oid, std::string_view name) {
                                 .algorithm_identity = *algorithm_identity,
                                 .kernels = generation_kernels});
                     } else {
-                        bioseq::pg_types::seq::dispatch_instance(
+                        pgseq_dispatch_biological_instance(
                             alpha,
                             bw,
                             [rid,
@@ -985,7 +1102,7 @@ inline std::int64_t update_index_impl(Oid rel_oid, std::string_view name) {
                     if (use_grouped_soa_generation) {
                         reject_grouped_soa_nonlocator_source_as_cpp(name);
                     }
-                    bioseq::pg_types::seq::dispatch_instance(
+                    pgseq_dispatch_biological_instance(
                         alpha,
                         hdr->storage_unit_byte_width,
                         [hdr,
@@ -1155,9 +1272,17 @@ inline std::int64_t update_index_impl(Oid rel_oid, std::string_view name) {
     return written;
 }
 
-/// Report an unsupported Exact SIMD build as a PostgreSQL error.
-[[noreturn]] inline void raise_exact_simd_index_pg_error(const char* operation,
-                                                         const char* detail) {
+/// Report Exact SIMD admission refusal or the existing unsupported-build diagnostic.
+[[noreturn]] inline void raise_exact_simd_index_pg_error(
+    bioseq::indexing::exact_simd_index_status status,
+    const char* operation,
+    const char* detail) {
+    if (status == bioseq::indexing::exact_simd_index_status::admission_denied) {
+        ereport(ERROR,
+                (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                 errmsg("Exact SIMD minimizer index build exceeded memory admission"),
+                 errdetail_internal("%s: %s", operation, detail)));
+    }
     ereport(ERROR,
             (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
              errmsg("Exact SIMD minimizer index build is unsupported for this source"),
@@ -1257,11 +1382,22 @@ update_index_pg_checked_for(Oid rel_oid, const char* name_data, std::size_t name
     std::array<char, 2048> detail{};
     auto packed_bounded_status =
         bioseq::indexing::packed_bounded_nthash_index_status::invalid_state;
+    auto exact_simd_status = bioseq::indexing::exact_simd_index_status::invalid_state;
     bool exact_simd_error = false;
     bool packed_bounded_error = false;
     bool cpp_error = false;
     bool unknown_cpp_error = false;
     try {
+        // Public rebuilds need their own authorization now that trusted private
+        // catalog operations do not rely on the caller owning extension tables.
+        // Automatic INSERT/LOAD maintenance calls the implementation only after
+        // its parent write checks, without changing the writer's identity.
+        bioseq::postgres::support::invoke_pg_as_cpp([rel_oid] {
+            Relation relation = table_open(rel_oid, AccessShareLock);
+            if (!object_ownercheck(RelationRelationId, rel_oid, GetUserId()))
+                aclcheck_error(ACLCHECK_NOT_OWNER, OBJECT_TABLE, RelationGetRelationName(relation));
+            table_close(relation, NoLock);
+        });
         const std::string name{name_data, name_size};
         return update_index_impl<p_supported_indexes>(rel_oid, name);
     } catch (bioseq::postgres::support::postgres_error& error) {
@@ -1270,6 +1406,7 @@ update_index_pg_checked_for(Oid rel_oid, const char* name_data, std::size_t name
         strlcpy(detail.data(),
                 err.what() == nullptr ? "Exact SIMD error without detail" : err.what(),
                 detail.size());
+        exact_simd_status = err.status();
         exact_simd_error = true;
     } catch (const bioseq::indexing::packed_bounded_nthash_index_runtime_error& err) {
         strlcpy(detail.data(),
@@ -1290,7 +1427,7 @@ update_index_pg_checked_for(Oid rel_oid, const char* name_data, std::size_t name
         ReThrowError(exact_error);
     }
     if (exact_simd_error) {
-        raise_exact_simd_index_pg_error("bioseq.update_index", detail.data());
+        raise_exact_simd_index_pg_error(exact_simd_status, "bioseq.update_index", detail.data());
     }
     if (packed_bounded_error) {
         raise_packed_bounded_nthash_index_pg_error(

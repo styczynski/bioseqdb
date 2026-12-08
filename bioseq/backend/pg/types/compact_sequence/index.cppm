@@ -1,6 +1,7 @@
 /**
  * @file index.cppm
- * Export the PostgreSQL sequence type and load its SQL operations.
+ * Export shared PostgreSQL sequence types and sequence operations.
+ * SQL-only interfaces remain separately owned to keep importer closures bounded.
  */
 export module bioseq.postgres.types.compact_sequence;
 
@@ -11,10 +12,8 @@ export import :tree_ops;
 export import :view_session;
 export import :packed_output;
 
-import :io;
-import :content;
+export import :conversion;
+export import :io;
 export import :letter;
-import :subscript;
-import :concat_reverse;
-import :array_string;
-import :sql_catalog;
+export import :quality;
+export import :cigar;

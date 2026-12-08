@@ -191,11 +191,11 @@ export {
                     std::abort();
                 }
             };
-        /// Check sketch statistics against the selected backend and add the query counts once
+        /// Finish the merged classification and add validated query sketch counts once.
         auto finalize_segmented_stats = [&query_sketch,
+                                         &params,
 #if defined(BIOSEQ_BENCHMARK_E2E_INTERVALS)
                                          execution_plan,
-                                     &params,
 #if defined(BIOSEQ_BENCHMARK_E2E_INTERVALS)
                                      benchmark_e2e_operation,
 #endif
@@ -204,6 +204,10 @@ export {
                                          bounded_nthash_segmented_route,
                                          scalar_segmented_route](
                                             match_result_collection collection) {
+            if (collection.failure) {
+                collection.results.clear();
+                return collection;
+            }
             if (exact_simd_segmented_route) {
                 if (!query_sketch.exact_simd_execution_stats_available ||
                     !query_sketch.exact_simd_execution_stats.is_internally_consistent(
@@ -266,6 +270,11 @@ export {
             collection.record_completed_minimizer_algorithm_identity(
                 scalar_segmented_route ? minimizer_algorithm::scalar : params.minimizer_algorithm);
 #endif
+            if (const auto classified = reconcile_match_result_classification(
+                    std::span<match_result>{collection.results.data(), collection.results.size()},
+                    params.mask_level, params.mask_len); !classified) {
+                collection.record_failure(classified.error());
+            }
             return collection;
         };
         boost::unordered_flat_set<std::uint64_t> query_kmer_filter;
@@ -511,6 +520,8 @@ export {
                         merged_collection.prepare_result_append(seg_res.results.size());
 #endif
                         merged_collection.combine_execution_stats(seg_res);
+
+                        if (merged_collection.failure) return finalize_segmented_stats(std::move(merged_collection));
                         for (auto& result : seg_res.results) {
                             if (result.target_start >= range.core_lo_bp &&
                                 result.target_start < range.core_hi_bp) {
@@ -567,6 +578,8 @@ export {
                     merged_collection.prepare_result_append(seg_res.results.size());
 #endif
                     merged_collection.combine_execution_stats(seg_res);
+
+                    if (merged_collection.failure) return finalize_segmented_stats(std::move(merged_collection));
                     seg_result_count = seg_res.results.size();
                     for (auto& result : seg_res.results) {
                         if (result.target_start >= range.core_lo_bp &&
@@ -613,6 +626,8 @@ export {
                     merged_collection.prepare_result_append(seg_res.results.size());
 #endif
                     merged_collection.combine_execution_stats(seg_res);
+
+                    if (merged_collection.failure) return finalize_segmented_stats(std::move(merged_collection));
                     seg_result_count = seg_res.results.size();
                     for (auto& result : seg_res.results) {
                         if (result.target_start >= range.core_lo_bp &&
@@ -644,6 +659,7 @@ export {
                                                     target_sketch_backend,
                                                     query_minimizers,
                                                     &query_gate,
+                                                    query_seq,
                                                     &target_seq,
                                                     w,
                                                     k,
@@ -692,14 +708,12 @@ export {
                     continue;
                 }
 
-                auto identity = segment_gpu_identity(segment_index);
-                bioseq::indexing::gpu_minimizer_index_cache_key key{
-                    .source_id = 0u,
-                    .caller_identity = identity.assembly_identity,
-                    .target_len = built->target_len,
-                    .table_size = built->occupied_slots,
-                    .position_count = built->position_count,
-                };
+                const auto identity = pipe::make_native_gpu_built_identity<p_minimizer, p_alphabet>(
+                    runtime, *built, segment_gpu_identity(segment_index),
+                    static_cast<std::uint32_t>(k), static_cast<std::uint32_t>(w));
+                bioseq::indexing::minimizer_hashmap_fragment_index native_index_identity;
+                native_index_identity.target_len = built->target_len;
+                auto key = bioseq::indexing::make_gpu_index_cache_key(native_index_identity, identity);
                 pipe::bind_verified_gpu_segment_gate_identity(
                     key, frozen_gate_identity, built->gate_identity);
                 auto adopted =
@@ -822,6 +836,9 @@ export {
         };
 
         constexpr std::uint64_t context_reserve = std::uint64_t{8} << 20;
+        const std::uint8_t bounded_storage_width = bounded_nthash_segmented_route
+            ? pipe::bounded_minimizer_storage_width(target_seq)
+            : sizeof(std::uint32_t);
         /// Bound the collected length by the  core, both overlaps and the target length.
         auto collected_bp_upper_bound = [target_len,
                                          overlap_bp](sequence_size_t core_bp) -> std::uint64_t {
@@ -838,12 +855,13 @@ export {
         /// Estimate the packed copy needed by bounded ntHash for a segment and its overap.
         auto packed_range_peak_for_segment_core_bp =
             [bounded_nthash_segmented_route,
+             bounded_storage_width,
              &collected_bp_upper_bound](sequence_size_t core_bp) -> std::uint64_t {
             if (!bounded_nthash_segmented_route) {
                 return 0u;
             }
             return bioseq::storage::packed_sequence_admission_bytes<p_alphabet>(
-                collected_bp_upper_bound(core_bp), sizeof(std::uint32_t));
+                collected_bp_upper_bound(core_bp), bounded_storage_width);
         };
 
         /// Estimate index and context memory, plus the, bounded ntHash packed copy.
@@ -999,7 +1017,8 @@ export {
         auto split_packed_range_permits = [&ranges,
                                            target_len,
                                            lpu,
-                                           bounded_nthash_segmented_route](
+                                           bounded_nthash_segmented_route,
+                                           bounded_storage_width](
                                               std::size_t wave_lo,
                                               std::size_t wave_count,
                                               bioseq::parallelism::memory_permit& wave_permit) {
@@ -1012,7 +1031,7 @@ export {
                     pipe::validated_segment_bp_bounds(ranges[wave_lo + rel], lpu, target_len);
                 const std::uint64_t exact_bytes =
                     bioseq::storage::packed_sequence_admission_bytes<p_alphabet>(
-                        segment_hi_bp - segment_lo_bp, sizeof(std::uint32_t));
+                        segment_hi_bp - segment_lo_bp, bounded_storage_width);
                 auto permit = wave_permit.split_off(exact_bytes);
                 if (!permit) {
                     throw std::logic_error(
@@ -1101,6 +1120,7 @@ export {
                     merged_collection.prepare_result_append(seg_res.results.size());
 #endif
                     merged_collection.combine_execution_stats(seg_res);
+                    if (merged_collection.failure) return;
                     for (auto& result : seg_res.results) {
                         if (result.target_start >= range.core_lo_bp &&
                             result.target_start < range.core_hi_bp) {
@@ -1128,6 +1148,8 @@ export {
                         for (std::size_t segment_index = wave_lo; segment_index < ranges.size();
                              ++segment_index) {
                             process_segment_serial(segment_index);
+                            if (merged_collection.failure)
+                                return finalize_segmented_stats(std::move(merged_collection));
                         }
                         wave_lo = ranges.size();
                         break;
@@ -1236,6 +1258,8 @@ export {
                             wave_seg_out[rel].results.size());
 #endif
                         merged_collection.combine_execution_stats(wave_seg_out[rel]);
+
+                        if (merged_collection.failure) return finalize_segmented_stats(std::move(merged_collection));
                         for (auto& result : wave_seg_out[rel].results) {
                             if (result.target_start >= range.core_lo_bp &&
                                 result.target_start < range.core_hi_bp) {
@@ -1484,6 +1508,8 @@ export {
             merged_collection.prepare_result_append(seg_out[segment_index].results.size());
 #endif
             merged_collection.combine_execution_stats(seg_out[segment_index]);
+
+            if (merged_collection.failure) return finalize_segmented_stats(std::move(merged_collection));
             for (auto& result : seg_out[segment_index].results) {
                 if (result.target_start >= range.core_lo_bp &&
                     result.target_start < range.core_hi_bp) {

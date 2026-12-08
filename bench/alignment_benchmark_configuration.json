@@ -1,10 +1,12 @@
 {
   "params": {
+    "native_packed_conversion": {"_": {"type": "integer", "default": 0, "description": "Production packed conversion, default scheduling; checked read counters included"}},
+    "scalar_packed_conversion_oracle": {"_": {"type": "integer", "default": 0, "description": "Benchmark-only bounded SeqAn scalar oracle and native checked packing"}},
     "sneakysnake_original": {
       "max_edits": {"type": "integer", "default": 8, "description": "Edit threshold passed to the bundled exact SneakySnake.c source"}
     },
     "sneakysnake_scalar": {
-      "max_edits": {"type": "integer", "default": 8, "description": "Edit threshold for the native rank-buffer scalar port"}
+      "max_edits": {"type": "integer", "default": 8, "description": "Edit threshold for the scalar port over native packed rank sources"}
     },
     "sneakysnake_simd": {
       "max_edits": {"type": "integer", "default": 8, "description": "Edit threshold for the Highway batch port"}
@@ -50,6 +52,141 @@
   },
 
   "test_cases": {
+    "PACKED_TRANSLATE_AA10LI": {"data": {"alphabet": "aa10li", "inverse": false, "residues": 1048577}, "description": "Packed DNA5 codon cycle including ambiguous codons and X; canonical translation"},
+    "PACKED_BACK_TRANSLATE_AA10LI": {"data": {"alphabet": "aa10li", "inverse": true, "residues": 1048577}, "description": "Packed DNA5 codon cycle including ambiguous codons and X; representative synthesis"},
+    "PACKED_TRANSLATE_AA10MURPHY": {"data": {"alphabet": "aa10murphy", "inverse": false, "residues": 1048577}, "description": "Packed DNA5 codon cycle including ambiguous codons and X; canonical translation"},
+    "PACKED_BACK_TRANSLATE_AA10MURPHY": {"data": {"alphabet": "aa10murphy", "inverse": true, "residues": 1048577}, "description": "Packed DNA5 codon cycle including ambiguous codons and X; representative synthesis"},
+    "PACKED_TRANSLATE_AA20": {"data": {"alphabet": "aa20", "inverse": false, "residues": 1048577}, "description": "Packed DNA5 codon cycle including ambiguous codons and X; canonical translation"},
+    "PACKED_BACK_TRANSLATE_AA20": {"data": {"alphabet": "aa20", "inverse": true, "residues": 1048577}, "description": "Packed DNA5 codon cycle including ambiguous codons and X; representative synthesis"},
+    "PACKED_TRANSLATE_AA27": {"data": {"alphabet": "aa27", "inverse": false, "residues": 1048577}, "description": "Packed DNA5 codon cycle including ambiguous codons and X; canonical translation"},
+    "PACKED_BACK_TRANSLATE_AA27": {"data": {"alphabet": "aa27", "inverse": true, "residues": 1048577}, "description": "Packed DNA5 codon cycle including ambiguous codons and X; representative synthesis"},
+    "NATIVE_DNA4_EXACT": {
+      "data": {
+        "alphabet": "dna4",
+        "kmer_size": 15,
+        "fragment_count": 1,
+        "fragment_length_mean": 5000,
+        "fragment_length_stddev": 0,
+        "reference_length": 30000,
+        "substitution_rate": 0,
+        "insertion_rate": 0,
+        "deletion_rate": 0,
+        "insertion_length_mean": 1,
+        "deletion_length_mean": 1,
+        "reverse_complement_rate": 0,
+        "seed": 7890123
+      },
+      "description": "Native dna4: one exact forward 5k-symbol query planted in a 30k-symbol reference"
+    },
+    "NATIVE_DNA5_EXACT": {
+      "data": {
+        "alphabet": "dna5",
+        "kmer_size": 15,
+        "fragment_count": 1,
+        "fragment_length_mean": 5000,
+        "fragment_length_stddev": 0,
+        "reference_length": 30000,
+        "substitution_rate": 0,
+        "insertion_rate": 0,
+        "deletion_rate": 0,
+        "insertion_length_mean": 1,
+        "deletion_length_mean": 1,
+        "reverse_complement_rate": 0,
+        "seed": 7890123
+      },
+      "description": "Native dna5: one exact forward 5k-symbol query planted in a 30k-symbol reference"
+    },
+    "NATIVE_DNA15_EXACT": {
+      "data": {
+        "alphabet": "dna15",
+        "kmer_size": 15,
+        "fragment_count": 1,
+        "fragment_length_mean": 5000,
+        "fragment_length_stddev": 0,
+        "reference_length": 30000,
+        "substitution_rate": 0,
+        "insertion_rate": 0,
+        "deletion_rate": 0,
+        "insertion_length_mean": 1,
+        "deletion_length_mean": 1,
+        "reverse_complement_rate": 0,
+        "seed": 7890123
+      },
+      "description": "Native dna15 (all IUPAC ranks): one exact forward 5k-symbol query planted in a 30k-symbol reference"
+    },
+    "NATIVE_AA10LI_EXACT": {
+      "data": {
+        "alphabet": "aa10li",
+        "kmer_size": 15,
+        "fragment_count": 1,
+        "fragment_length_mean": 5000,
+        "fragment_length_stddev": 0,
+        "reference_length": 30000,
+        "substitution_rate": 0,
+        "insertion_rate": 0,
+        "deletion_rate": 0,
+        "insertion_length_mean": 1,
+        "deletion_length_mean": 1,
+        "reverse_complement_rate": 0,
+        "seed": 7890123
+      },
+      "description": "Native aa10li: one exact forward 5k-symbol query planted in a 30k-symbol reference"
+    },
+    "NATIVE_AA10MURPHY_EXACT": {
+      "data": {
+        "alphabet": "aa10murphy",
+        "kmer_size": 15,
+        "fragment_count": 1,
+        "fragment_length_mean": 5000,
+        "fragment_length_stddev": 0,
+        "reference_length": 30000,
+        "substitution_rate": 0,
+        "insertion_rate": 0,
+        "deletion_rate": 0,
+        "insertion_length_mean": 1,
+        "deletion_length_mean": 1,
+        "reverse_complement_rate": 0,
+        "seed": 7890123
+      },
+      "description": "Native aa10murphy: one exact forward 5k-symbol query planted in a 30k-symbol reference"
+    },
+    "NATIVE_AA20_EXACT": {
+      "data": {
+        "alphabet": "aa20",
+        "kmer_size": 15,
+        "fragment_count": 1,
+        "fragment_length_mean": 5000,
+        "fragment_length_stddev": 0,
+        "reference_length": 30000,
+        "substitution_rate": 0,
+        "insertion_rate": 0,
+        "deletion_rate": 0,
+        "insertion_length_mean": 1,
+        "deletion_length_mean": 1,
+        "reverse_complement_rate": 0,
+        "seed": 7890123
+      },
+      "description": "Native aa20: one exact forward 5k-symbol query planted in a 30k-symbol reference"
+    },
+    "NATIVE_AA27_EXACT": {
+      "data": {
+        "alphabet": "aa27",
+        "kmer_size": 15,
+        "fragment_count": 1,
+        "fragment_length_mean": 5000,
+        "fragment_length_stddev": 0,
+        "reference_length": 30000,
+        "substitution_rate": 0,
+        "insertion_rate": 0,
+        "deletion_rate": 0,
+        "insertion_length_mean": 1,
+        "deletion_length_mean": 1,
+        "reverse_complement_rate": 0,
+        "seed": 7890123
+      },
+      "description": "Native aa27: one exact forward 5k-symbol query planted in a 30k-symbol reference"
+    }
+,
     "SNEAKYSNAKE_ERR_E2_100BP": {
       "concurrency": 1,
       "data": {"path": "tool_sneakysnake/Datasets/ERR240727_1_E2_30000Pairs.txt", "pair_limit": 1024, "sequence_length": 100},
@@ -137,7 +274,7 @@
   },
   "bench_prefilter_kernels": {
     "tags": ["prefilter", "sneakysnake", "simd", "vulkan"],
-    "description": "Separate prefilter microbenchmark inside bioseq_benchmark. One-time shared input preparation (dataset read, byte-rank flattening, jobs) and the untimed bundled-source/scalar/edit-distance oracles are reported separately. The measured backend_batch region is the complete selected batch API call; for Vulkan it includes upload, dispatch, synchronization, and result readback. callback_total additionally includes output materialization and separately reported runtime validation, while callback_non_backend is its difference from backend_batch. No per-row pseudo end-to-end number incorrectly adds the shared input setup. These <=250 bp fixtures use one complete maze (t=y=len), avoiding the source implementation's multi-maze tail quirks. CPU/source rows sweep E=2/8/40/100; Vulkan rows sweep only the kernel's evaluated E=2/8/16/31 domain. Every available row is validated after backend timing against source decisions and exact ED truth; available Vulkan rows additionally require status-0 execution and exact scalar lower-bound/status/decision parity. Vulkan-unavailable rows are nonblocking and never CPU-fallback. Reports 151/153/154 exposed the max_edits=2 SRR-E100 Vulkan P50 moving 0.410/0.512/0.694 ms with only three samples. All rows now retain 11 measured samples under the existing exclusive serial GPU schedule and fixed seeded interleaving; correctness and within-run performance gates are unchanged.",
+    "description": "Separate prefilter microbenchmark inside bioseq_benchmark. One-time shared input preparation (dataset read, native packed sequences, retained ASCII strings, jobs) and the untimed bundled-source/scalar/edit-distance oracles are reported separately. The measured backend_batch region is the complete selected batch API call. CPU ports include bounded rank decoding and rank validation; Vulkan includes native packed-window preparation/validation, upload, dispatch, synchronization, and result readback. The bundled-source control reads the retained ASCII strings. Historical reports using predecoded rank buffers exclude different work and are not equal-work timing comparisons. callback_total additionally includes output materialization and separately reported runtime validation, while callback_non_backend is its difference from backend_batch. No per-row pseudo end-to-end number incorrectly adds the shared input setup. These <=250 bp fixtures use one complete maze (t=y=len), avoiding the source implementation's multi-maze tail quirks. CPU/source rows sweep E=2/8/40/100; Vulkan rows sweep only the kernel's evaluated E=2/8/16/31 domain. Every available row is validated after backend timing against source decisions and exact ED truth; available Vulkan rows additionally require status-0 execution and exact scalar lower-bound/status/decision parity. Vulkan-unavailable rows are nonblocking and never CPU-fallback. Reports 151/153/154 exposed the max_edits=2 SRR-E100 Vulkan P50 moving 0.410/0.512/0.694 ms with only three samples. All rows now retain 11 measured samples under the existing exclusive serial GPU schedule and fixed seeded interleaving; correctness and within-run performance gates are unchanged.",
     "fast": true,
     "concurrency": {"bench_lock": true, "concurrency": false},
     "iteration_order": {"mode": "interleaved_seeded", "seed": 5121008},
@@ -195,7 +332,7 @@
   },
   "bench_prefilter_small_seeds": {
     "tags": ["prefilter", "gatekeeper", "sneakysnake", "vulkan", "small-seed"],
-    "description": "Blocking hardware-Vulkan comparison of GateKeeper and SneakySnake on deterministic 32/64-symbol prefixes. Each callback times a complete upload/dispatch/wait/readback batch, then requires full CPU-oracle parity, supported geometry, result-count parity, and zero false rejects. Every matched independent P50 GateKeeper cell must be more than 10% faster than SneakySnake.",
+    "description": "Blocking hardware-Vulkan comparison of GateKeeper and SneakySnake on deterministic 32/64-symbol prefixes. Each callback times the complete native packed-window preparation/validation and upload/dispatch/wait/readback batch, then requires full CPU-oracle parity, supported geometry, result-count parity, and zero false rejects. Every matched independent P50 GateKeeper cell must be more than 10% faster than SneakySnake.",
     "fast": true,
     "concurrency": {"bench_lock": true, "concurrency": false},
     "iteration_order": {"mode": "interleaved_seeded", "seed": 5123830},
@@ -2544,6 +2681,186 @@
           "type": "region",
           "region": "sort_run",
           "rules": []
+        }
+      }
+    }
+  },
+
+  "bench_native_packed_conversions": {
+    "tags": [
+      "sequence",
+      "conversion",
+      "protein"
+    ],
+    "description": "Actual native packed conversion against an independent bounded scalar SeqAn oracle. Source and expected packed fixtures are built untimed; fresh admitted destination allocation plus production conversion/default scheduling are timed. Both paths include checked read counter atomics. Conversion and packing time is combined. Payload bytes are not hardware DRAM traffic; admission highwater is sampled, not a complete stack/scratch peak. Rank-tile bytes are declared per-task buffers and exclude target-local packing scratch/registers. No nucleotide translation is inserted into alignment.",
+    "fast": true,
+    "concurrency": {
+      "bench_lock": true,
+      "concurrency": false
+    },
+    "iteration_order": {
+      "mode": "interleaved_seeded",
+      "seed": 1402
+    },
+    "matrix": {
+      "for": {
+        "PACKED_TRANSLATE_AA10LI": 3,
+        "PACKED_BACK_TRANSLATE_AA10LI": 3,
+        "PACKED_TRANSLATE_AA10MURPHY": 3,
+        "PACKED_BACK_TRANSLATE_AA10MURPHY": 3,
+        "PACKED_TRANSLATE_AA20": 3,
+        "PACKED_BACK_TRANSLATE_AA20": 3,
+        "PACKED_TRANSLATE_AA27": 3,
+        "PACKED_BACK_TRANSLATE_AA27": 3
+      },
+      "over": {
+        "native_packed_conversion": {},
+        "scalar_packed_conversion_oracle": {}
+      },
+      "by_regions": false,
+      "metrics": {
+        "wall_clock_ns": {},
+        "packed_equal": {
+          "type": "evaluation"
+        },
+        "input_symbols": {
+          "type": "evaluation"
+        },
+        "output_symbols": {
+          "type": "evaluation"
+        },
+        "packed_input_payload_bytes": {
+          "type": "evaluation"
+        },
+        "packed_output_payload_bytes": {
+          "type": "evaluation"
+        },
+        "decoded_read_bytes": {
+          "type": "evaluation"
+        },
+        "checked_read_calls": {
+          "type": "evaluation"
+        },
+        "maximum_read_symbols": {
+          "type": "evaluation"
+        },
+        "allocation_ns": {
+          "type": "evaluation"
+        },
+        "conversion_and_packing_ns": {
+          "type": "evaluation"
+        },
+        "output_symbols_per_second": {
+          "type": "evaluation"
+        },
+        "retained_output_admission_bytes": {
+          "type": "evaluation"
+        },
+        "sampled_admission_highwater_bytes": {
+          "type": "evaluation"
+        },
+        "declared_rank_tile_bytes_per_task": {
+          "type": "evaluation"
+        }
+      }
+    }
+  },
+
+  "bench_aligners_native_alphabets": {
+    "tags": [
+      "aligner",
+      "native-alphabet",
+      "protein",
+      "cpu"
+    ],
+    "description": "Native uint64 packed input with the existing native32 hash minimizer, checked native seed verification, SIMD chaining and KSW2/Block runners over every registered biological alphabet. Exact planted inputs require one primary with observed query and target endpoints equal to generated truth; external nucleotide aligners are excluded. DNA performance baselines remain in their unchanged groups.",
+    "fast": true,
+    "concurrency": {
+      "bench_lock": true,
+      "concurrency": false
+    },
+    "iteration_order": {
+      "mode": "interleaved_seeded",
+      "seed": 370371
+    },
+    "matrix": {
+      "for": {
+        "NATIVE_DNA4_EXACT": 5,
+        "NATIVE_DNA5_EXACT": 5,
+        "NATIVE_DNA15_EXACT": 5,
+        "NATIVE_AA10LI_EXACT": 5,
+        "NATIVE_AA10MURPHY_EXACT": 5,
+        "NATIVE_AA20_EXACT": 5,
+        "NATIVE_AA27_EXACT": 5
+      },
+      "over": {
+        "bioseq_ksw2_simd_dp_bounded_nthash": {},
+        "bioseq_block_simd_dp_bounded_nthash": {}
+      },
+      "by_regions": true,
+      "acceptance": {
+        "exact_algorithm_rows": [
+          "bioseq_ksw2_simd_dp_bounded_nthash",
+          "bioseq_block_simd_dp_bounded_nthash"
+        ],
+        "exact_test_case_iterations": {
+          "NATIVE_DNA4_EXACT": 5,
+          "NATIVE_DNA5_EXACT": 5,
+          "NATIVE_DNA15_EXACT": 5,
+          "NATIVE_AA10LI_EXACT": 5,
+          "NATIVE_AA10MURPHY_EXACT": 5,
+          "NATIVE_AA20_EXACT": 5,
+          "NATIVE_AA27_EXACT": 5
+        },
+        "require_named_region_iteration_coverage": false,
+        "exact_named_region_sample_multiplicities": []
+      },
+      "metrics": {
+        "wall_clock_ns": {},
+        "region_total_ns": {
+          "type": "region"
+        },
+        "region_visits": {
+          "type": "region"
+        },
+        "match_count": {
+          "type": "evaluation"
+        },
+        "primary_correct_fraction": {
+          "type": "evaluation"
+        },
+        "mean_position_offset_bp": {
+          "type": "evaluation"
+        },
+        "native_alphabet_code": {
+          "type": "evaluation"
+        },
+        "native_input_storage_bits": {
+          "type": "evaluation"
+        },
+        "native_primary_position_exact": {
+          "type": "evaluation"
+        },
+        "native_observed_query_start": {
+          "type": "evaluation"
+        },
+        "native_observed_query_end": {
+          "type": "evaluation"
+        },
+        "native_observed_target_start": {
+          "type": "evaluation"
+        },
+        "native_observed_target_end": {
+          "type": "evaluation"
+        },
+        "native_expected_query_end": {
+          "type": "evaluation"
+        },
+        "native_expected_target_start": {
+          "type": "evaluation"
+        },
+        "native_expected_target_end": {
+          "type": "evaluation"
         }
       }
     }

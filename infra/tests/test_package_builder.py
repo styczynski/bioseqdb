@@ -3821,7 +3821,7 @@ class ManifestTests(unittest.TestCase):
                         "six_artifacts": True,
                         "rpath_absent": True,
                         "compiler_runtime_safe": True,
-                        "template_flatten_profile": "dna4_uint64",
+                        "template_flatten_profile": "all_alphabets_uint64",
                         "binaries": [
                             {
                                 "path": "/tmp/bioseq.so",
@@ -3843,6 +3843,14 @@ class ManifestTests(unittest.TestCase):
                         "preload_active": True,
                         "bioseq_extension_created": True,
                         "bioseq_cache_extension_created": True,
+                        "external_api_enabled": True,
+                        "dna5_roundtrip": True,
+                        "release_defaults": True,
+                        "default_insert_search": True,
+                        "default_persisted_search": True,
+                        "search_after_insert": True,
+                        "column_defaults_and_vacuum": True,
+                        "backend_only_cache_autoload": True,
                         "nonempty_roundtrip": True,
                         "fresh_container": True,
                         "architecture": "x64",
@@ -3868,7 +3876,7 @@ class ManifestTests(unittest.TestCase):
                             "six_artifacts": True,
                             "rpath_absent": True,
                             "compiler_runtime_safe": True,
-                            "template_flatten_profile": "dna4_uint64",
+                            "template_flatten_profile": "all_alphabets_uint64",
                         },
                         "download_smoke": {
                             "passed": True,
@@ -3876,6 +3884,14 @@ class ManifestTests(unittest.TestCase):
                             "preload_active": True,
                             "bioseq_extension_created": True,
                             "bioseq_cache_extension_created": True,
+                            "external_api_enabled": True,
+                            "dna5_roundtrip": True,
+                            "release_defaults": True,
+                            "default_insert_search": True,
+                            "default_persisted_search": True,
+                            "search_after_insert": True,
+                            "column_defaults_and_vacuum": True,
+                            "backend_only_cache_autoload": True,
                             "nonempty_roundtrip": True,
                             "fresh_container": True,
                             "architecture": "x64",
@@ -3999,7 +4015,7 @@ class ManifestTests(unittest.TestCase):
                 python_environment=python_environment,
             )
         manifest["cells"][0]["validation"]["template_flatten_profile"] = (
-            "dna4_uint64"
+            "all_alphabets_uint64"
         )
         manifest["cells"][0]["upload"]["download_smoke"]["fresh_container"] = False
         with self.assertRaisesRegex(package_builder.PackageBuilderError, "S3-download smoke"):

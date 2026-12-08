@@ -347,13 +347,11 @@ inline void replace_all(
     }
     output << "\nnamespace bioseq::simd::"
            << coordinate.identity_namespace << " {\n\n";
-    for (const generic_reference_alphabet_spec& alphabet :
-         generic_reference_alphabets) {
-        output
-            << "static_assert(minimap2_reference_state_bits_per_rank<"
-            << alphabet.cpp_type << "> == "
-            << static_cast<unsigned>(alphabet.state_bits_per_rank)
-            << "u);\n";
+    for (const auto& alphabet : registry.alphabets) {
+        output << "static_assert(::seqan3::alphabet_size<" << alphabet.qualified_cpp_type
+               << "> == " << alphabet.cardinality << "u);\n"
+               << "static_assert(::std::bit_width(::seqan3::alphabet_size<" << alphabet.qualified_cpp_type
+               << "> - 1u) == " << static_cast<unsigned>(alphabet.rank_bits) << "u);\n";
     }
     output << '\n';
     for (const minimizer_highway_owner_spec& owner : registry.highway_owners) {
@@ -371,17 +369,9 @@ inline void replace_all(
                 << "{\n"
                 << "    static_assert(::bioseq::minimizers::minimizer_layout<"
                 << static_cast<unsigned>(record.position_log2) << "u,"
-                << static_cast<unsigned>(record.physical_kmer_size)
+                << static_cast<unsigned>(record.hash_bits)
                 << "u>::k_storage_bits == "
                 << static_cast<unsigned>(record.storage_bits) << "u);\n"
-                << "    static_assert(\n"
-                << "        ::bioseq::minimizers::minimizer_position_bucket("
-                << static_cast<unsigned>(record.position_log2) << "u,"
-                << static_cast<unsigned>(record.physical_kmer_size)
-                << "u) == " << static_cast<unsigned>(record.position_log2)
-                << "u\n        || ::bioseq::minimizers::minimizer_fixed_u32_position_bucket("
-                << static_cast<unsigned>(record.position_log2) << "u) == "
-                << static_cast<unsigned>(record.position_log2) << "u);\n"
                 << "    return ";
             if (owner.algorithm == "minimap2_reference") {
                 output << "minimizer_kernel_detail::run_reference<\n"
@@ -1145,6 +1135,8 @@ inline void render_minimizer_wrapper(
     if (owner == "ksw2") return "alignment_ksw2";
     if (owner == "ksw2_batched") return "alignment_ksw2_batched";
     if (owner == "block_aligner") return "alignment_block_aligner";
+    if (owner == "simd_utils") return "sequence_rank_equality";
+    if (owner == "sequence_ops") return "sequence_rank_transform";
     throw std::runtime_error(
         "Highway table slot owner '" + std::string{owner}
         + "' has no highway_kernel mapping");
@@ -1278,6 +1270,160 @@ collect_slot_owners(const source_manifest& inventory) {
     output << "}  // namespace " << source.enclosing_namespace << "::"
            << coordinate.identity_namespace << "\n";
     return output.str();
+}
+
+/** Scalar providers share no vector-bearing exported ABI with their native imports. */
+[[nodiscard]] inline std::string scalar_codec_fragment(const target_manifest& targets,
+        const bool zlib) {
+    std::string result = "module;\n\n" + scalar_codec_policy_fragment(targets)
+        + "#include <array>\n#include <cstdint>\n#include <hwy/highway.h>\n";
+    if (zlib) result += "#include <zlib.h>\n";
+    return result + '\n';
+}
+
+/** Distinct neutral ABI; existing native test_support/probe-contract bytes remain unchanged. */
+[[nodiscard]] inline std::string render_scalar_codec_primary() {
+    return R"CPP(// Generated scalar codec test ABI; not a runtime dispatch provider.
+export module bioseq.highway.codec_scalar_probe;
+import std;
+import bioseq.simd.utils;
+export namespace bioseq::highway::codec_scalar {
+enum class crc_path : std::uint8_t { existing_zlib_fallback };
+struct codec_binding {
+    std::int64_t target{};
+    std::size_t byte_lanes{}, rank_lanes{};
+    bioseq::simd::sequence_rank_transform_kernel transform{};
+    std::size_t (*first_byte)(std::uint8_t, const std::uint8_t*, std::size_t) noexcept = nullptr;
+    std::size_t (*first_pair)(std::uint8_t, std::uint8_t, const std::uint8_t*, std::size_t) noexcept = nullptr;
+    std::size_t (*first_triple)(std::uint8_t, std::uint8_t, std::uint8_t, const std::uint8_t*, std::size_t) noexcept = nullptr;
+    void (*each_delim4)(std::uint8_t, std::uint8_t, std::uint8_t, std::uint8_t,
+        const std::uint8_t*, std::size_t, void*, void (*)(void*, std::size_t)) noexcept = nullptr;
+    std::size_t (*json_prefix)(const char*, std::size_t) noexcept = nullptr;
+    std::size_t (*sam_aux_prefix)(const std::uint8_t*, std::size_t, bool) noexcept = nullptr;
+    std::size_t (*header_prefix)(const char*, std::size_t) noexcept = nullptr;
+    bool (*decode_hex)(std::span<const std::uint8_t>, std::span<std::uint8_t>, std::size_t) noexcept = nullptr;
+    bool (*encode_hex)(std::span<const std::uint8_t>, std::span<std::uint8_t>, std::size_t) noexcept = nullptr;
+    bool (*finite_f32)(std::span<const std::uint8_t>) noexcept = nullptr;
+    std::uint32_t (*crc32)(std::uint32_t, const std::uint8_t*, std::size_t) noexcept = nullptr;
+    crc_path crc_implementation{crc_path::existing_zlib_fallback};
+};
+/** Return actual scalar-owned entries and lane observations; no target override state. */
+[[nodiscard]] codec_binding codec_kernels();
+}
+)CPP";
+}
+
+/** Preserve complete authored declarations; only namespace and proven attributes change. */
+[[nodiscard]] inline std::string render_scalar_codec_partition(
+        const target_manifest& targets, const extracted_source& source) {
+    std::ostringstream output;
+    output << scalar_codec_fragment(targets, source.source.partition == "bytes")
+           << "module bioseq.highway.codec_scalar_probe:" << source.source.partition << ";\n"
+           << "import std;\nimport bioseq.simd.utils;\n"
+           << "namespace " << source.enclosing_namespace << " {\n"
+           << "namespace hn = hwy::N_SCALAR;\n"
+           << "using bioseq::simd::sequence_rank_transform;\n"
+           << "static_assert(HWY_TARGET == HWY_SCALAR && HWY_STATIC_TARGET == HWY_SCALAR);\n"
+           << "static_assert(hn::MaxLanes(hn::ScalableTag<std::uint8_t>{}) == 1u);\n"
+           << "static_assert(hn::MaxLanes(hn::ScalableTag<std::uint32_t>{}) == 1u);\n"
+           << body_with_highway_attributes(source)
+           << "}\n";
+    return output.str();
+}
+
+/** Ordinary implementation owns only tag/ABI adapters and the exact target receipt. */
+[[nodiscard]] inline std::string render_scalar_codec_implementation(const target_manifest& targets) {
+    return scalar_codec_fragment(targets, false) + R"CPP(module bioseq.highway.codec_scalar_probe;
+import :rank;
+import :bytes;
+import std;
+import bioseq.simd.utils;
+namespace bioseq::highway::codec_scalar {
+namespace hn = hwy::N_SCALAR;
+static_assert(HWY_TARGET == HWY_SCALAR && HWY_STATIC_TARGET == HWY_SCALAR);
+static_assert(hn::MaxLanes(hn::ScalableTag<std::uint8_t>{}) == 1u);
+static_assert(hn::MaxLanes(hn::ScalableTag<std::uint32_t>{}) == 1u);
+namespace adapters {
+/** Supply one scalar tag without reimplementing any scan loop. */
+HWY_ATTR std::size_t first_byte(std::uint8_t needle, const std::uint8_t* input, std::size_t size) noexcept {
+    return bytes::scan_for_first<1>(hn::ScalableTag<std::uint8_t>{}, std::array{needle}, input, size);
+}
+/** Exercise the existing two-needle specialization. */
+HWY_ATTR std::size_t first_pair(std::uint8_t first, std::uint8_t second,
+        const std::uint8_t* input, std::size_t size) noexcept {
+    return bytes::scan_for_first<2>(hn::ScalableTag<std::uint8_t>{}, std::array{first, second}, input, size);
+}
+/** Exercise the existing three-needle specialization. */
+HWY_ATTR std::size_t first_triple(std::uint8_t first, std::uint8_t second, std::uint8_t third,
+        const std::uint8_t* input, std::size_t size) noexcept {
+    return bytes::scan_for_first<3>(hn::ScalableTag<std::uint8_t>{}, std::array{first, second, third}, input, size);
+}
+/** Plain callback forwarding retains the scanner's noexcept contract without a lambda. */
+struct offset_visitor {
+    void* context;
+    void (*visit)(void*, std::size_t);
+    HWY_ATTR void operator()(std::size_t offset) const noexcept { visit(context, offset); }
+};
+/** Callback storage is caller-owned; the scanner retains its existing noexcept contract. */
+HWY_ATTR void each_delim4(std::uint8_t first, std::uint8_t second, std::uint8_t third,
+        std::uint8_t fourth, const std::uint8_t* input, std::size_t size,
+        void* context, void (*visit)(void*, std::size_t)) noexcept {
+    bytes::scan_for_each<4>(hn::ScalableTag<std::uint8_t>{},
+        std::array{first, second, third, fourth}, input, size, offset_visitor{context, visit});
+}
+/** Use the canonical JSON predicate in its actual shared scan. */
+HWY_ATTR std::size_t json_prefix(const char* input, std::size_t size) noexcept {
+    return bytes::scan_for_first<1, hn::ScalableTag<std::uint8_t>, bytes::byte_scan_kind::json_escape>(
+        hn::ScalableTag<std::uint8_t>{}, std::array<std::uint8_t, 1>{},
+        reinterpret_cast<const std::uint8_t*>(input), size);
+}
+/** Preserve SAM Z versus H validation using the shared predicates. */
+HWY_ATTR std::size_t sam_aux_prefix(const std::uint8_t* input, std::size_t size, bool hexadecimal) noexcept {
+    if (hexadecimal)
+        return bytes::scan_for_first<1, hn::ScalableTag<std::uint8_t>, bytes::byte_scan_kind::upper_hex>(
+            hn::ScalableTag<std::uint8_t>{}, std::array<std::uint8_t, 1>{}, input, size);
+    return bytes::scan_for_first<1, hn::ScalableTag<std::uint8_t>, bytes::byte_scan_kind::printable_ascii>(
+        hn::ScalableTag<std::uint8_t>{}, std::array<std::uint8_t, 1>{}, input, size);
+}
+/** Preserve the canonical header URI-unreserved predicate. */
+HWY_ATTR std::size_t header_prefix(const char* input, std::size_t size) noexcept {
+    return bytes::scan_for_first<1, hn::ScalableTag<std::uint8_t>, bytes::byte_scan_kind::header_unreserved>(
+        hn::ScalableTag<std::uint8_t>{}, std::array<std::uint8_t, 1>{},
+        reinterpret_cast<const std::uint8_t*>(input), size);
+}
+/** Decode exact uppercase hexadecimal pairs with the actual scalar byte tag. */
+HWY_ATTR bool decode_hex(std::span<const std::uint8_t> input,
+        std::span<std::uint8_t> output, std::size_t cardinality) noexcept {
+    return bytes::decode_upper_hex_pairs_for(hn::ScalableTag<std::uint8_t>{}, input, output, cardinality);
+}
+/** Encode exact uppercase hexadecimal pairs with the actual scalar byte tag. */
+HWY_ATTR bool encode_hex(std::span<const std::uint8_t> input,
+        std::span<std::uint8_t> output, std::size_t cardinality) noexcept {
+    return bytes::encode_upper_hex_bytes_for(hn::ScalableTag<std::uint8_t>{}, input, output, cardinality);
+}
+/** Check little-endian float bytes through the existing interleaved scalar path. */
+HWY_ATTR bool finite_f32(std::span<const std::uint8_t> input) noexcept {
+    return bytes::finite_float_bytes_for(hn::ScalableTag<std::uint8_t>{}, input);
+}
+}
+/** Report the executed scalar target and return real shared-code function pointers. */
+HWY_ATTR codec_binding codec_kernels() {
+    return {
+        .target = static_cast<std::int64_t>(HWY_TARGET),
+        .byte_lanes = hn::Lanes(hn::ScalableTag<std::uint8_t>{}),
+        .rank_lanes = hn::Lanes(hn::ScalableTag<std::uint32_t>{}),
+        .transform = &rank::transform_sequence_rank_chunk,
+        .first_byte = &adapters::first_byte, .first_pair = &adapters::first_pair,
+        .first_triple = &adapters::first_triple, .each_delim4 = &adapters::each_delim4,
+        .json_prefix = &adapters::json_prefix, .sam_aux_prefix = &adapters::sam_aux_prefix,
+        .header_prefix = &adapters::header_prefix, .decode_hex = &adapters::decode_hex,
+        .encode_hex = &adapters::encode_hex, .finite_f32 = &adapters::finite_f32,
+        .crc32 = &bytes::crc32_z_scalar,
+        .crc_implementation = crc_path::existing_zlib_fallback,
+    };
+}
+}
+)CPP";
 }
 
 [[nodiscard]] inline std::string render_kernel_instantiation(
@@ -1770,6 +1916,42 @@ inline void validate_rendered_artifact(
                 + std::string{spelling} + "'");
         }
     }
+    const bool scalar_primary = artifact.kind == artifact_kind::scalar_codec_primary;
+    const bool scalar_partition = artifact.kind == artifact_kind::scalar_codec_partition;
+    const bool scalar_implementation = artifact.kind == artifact_kind::scalar_codec_implementation;
+    if (scalar_primary || scalar_partition || scalar_implementation) {
+        if (!plan.source_inventory.scalar_codec || artifact.target_token != "HWY_SCALAR")
+            throw std::runtime_error("scalar codec artifact lacks its separate target role");
+        const std::filesystem::path root{"tests/codec_scalar"};
+        constexpr std::string_view primary = "bioseq.highway.codec_scalar_probe";
+        std::string expected;
+        if (scalar_primary) {
+            if (artifact.relative_path != root / "index.cppm" || artifact.module_name != primary
+                || !artifact.source_key.empty())
+                throw std::runtime_error("scalar codec neutral primary has an unexpected identity");
+            expected = render_scalar_codec_primary();
+        } else if (scalar_implementation) {
+            if (artifact.relative_path != root / "probe.cppm" || artifact.module_name != primary
+                || !artifact.source_key.empty())
+                throw std::runtime_error("scalar codec implementation has an unexpected identity");
+            expected = render_scalar_codec_implementation(plan.target_inventory);
+        } else {
+            const auto source = std::ranges::find_if(plan.scalar_codec_sources, [&artifact](const auto& candidate) {
+                return candidate.source.key == artifact.source_key;
+            });
+            if (source == plan.scalar_codec_sources.end()
+                || (source->source.partition != "rank" && source->source.partition != "bytes")
+                || artifact.relative_path != root / (source->source.partition + ".cppm")
+                || artifact.module_name != std::string{primary} + ":" + source->source.partition)
+                throw std::runtime_error("scalar codec private provider escaped its exact owner");
+            expected = render_scalar_codec_partition(plan.target_inventory, *source);
+            if (count_text(expected, "HWY_ATTR ") != source->callables.size())
+                throw std::runtime_error("scalar codec callable attribution is incomplete");
+        }
+        if (artifact.content != expected)
+            throw std::runtime_error("scalar codec artifact differs from its exact reviewed role rendering");
+        return;
+    }
     if (artifact.kind == artifact_kind::dispatch_registry_partition) {
         if (count_text(artifact.content, "HWY_EXPORT(") != 1
             || count_text(artifact.content, "HWY_DYNAMIC_DISPATCH(") != 1
@@ -1857,6 +2039,79 @@ inline void validate_rendered_artifact(
 
 }  // namespace detail
 
+/** Emit public overloads from the authored owner heads before their module is scanned. */
+[[nodiscard]] inline std::string render_pipeline_owned_entries_module(
+    const minimizer_registry_spec& registry,
+    const std::filesystem::path& source_path,
+    const std::string_view source) {
+    const auto sliced = structural_analysis::scan_token_slice(source_path, source);
+    std::vector<const structural_analysis::declaration_record*> entries;
+    std::set<std::string> names;
+    for (const auto& declaration : sliced.declarations) {
+        const bool marked = std::ranges::any_of(declaration.attributes, [](const auto& attribute) {
+            return attribute.vendor_namespace == "bioseq" && attribute.name == "template_flatten_when";
+        });
+        if (!marked) continue;
+        if (declaration.kind != structural_analysis::declaration_kind::function
+            || declaration.enclosing_qualified_name != "bioseq::simd"
+            || !declaration.specifiers.is_definition || declaration.specifiers.is_static
+            || declaration.specifiers.is_template || declaration.specifiers.has_default_arguments
+            || declaration.specifiers.has_deduced_type || !names.insert(declaration.name).second) {
+            throw std::runtime_error("pipeline owned-entry bootstrap requires distinct ordinary function definitions without defaults");
+        }
+        entries.push_back(&declaration);
+    }
+    if (entries.empty()) throw std::runtime_error("pipeline owner source has no marked public entries");
+    std::ostringstream output;
+    output << "// Generated from the biological registry and authored pipeline owner heads.\n"
+           << "export module bioseq.pipeline.pipe:owned_entries;\n\n"
+           << "import std;\nimport :stage_graph;\n"
+           << "import bioseq.common.seqan_adapter;\n"
+           << "import bioseq.pipeline.minimap_port;\n"
+           << "import bioseq.pipeline.minimap_parameters_contract;\n"
+           << "import bioseq.storage.lazy_sequence;\n"
+           << "import bioseq.sequences.kmers;\n"
+           << "import bioseq.sequences.kmers.highway_minimizer_contract;\n"
+           << "import bioseq.indexing.minimizer_hashmap;\n"
+           << "import bioseq.indexing.gpu_minimizer_index;\n\n"
+           << "export namespace bioseq::simd {\n\n";
+    for (const auto& alphabet : registry.alphabets) {
+        for (const auto* declaration : entries) {
+            const auto& head = declaration->declaration_head_range;
+            std::vector<namespace_materialization::source_edit> edits;
+            for (const auto& attribute : declaration->attributes) {
+                if (attribute.vendor_namespace == "bioseq") {
+                    if (attribute.name != "template_flatten_when") {
+                        throw std::runtime_error("unsupported pipeline owned-entry bootstrap attribute");
+                    }
+                    edits.push_back({.begin_byte = attribute.removal_range.begin.byte_offset,
+                        .end_byte = attribute.removal_range.end.byte_offset,
+                        .source_identity = declaration->source_identity,
+                        .purpose = "remove owner route marker"});
+                }
+            }
+            std::size_t alphabet_references{};
+            for (const auto& token : sliced.tokens) {
+                if (token.range.begin.byte_offset < head.begin.byte_offset
+                    || token.range.end.byte_offset > head.end.byte_offset
+                    || token.spelling != "owner_alphabet") continue;
+                edits.push_back({.begin_byte = token.range.begin.byte_offset,
+                    .end_byte = token.range.end.byte_offset,
+                    .replacement = alphabet.qualified_cpp_type,
+                    .source_identity = declaration->source_identity,
+                    .purpose = "bind public owner alphabet"});
+                ++alphabet_references;
+            }
+            if (alphabet_references == 0u) throw std::runtime_error("owned entry does not expose its registry alphabet");
+            output << namespace_materialization::apply_exact_edits(
+                std::string{source.substr(head.begin.byte_offset, head.end.byte_offset - head.begin.byte_offset)},
+                std::move(edits), head.begin.byte_offset) << ";\n\n";
+        }
+    }
+    output << "} // namespace bioseq::simd\n";
+    return output.str();
+}
+
 /** Generates minimizer layout IDs and runtime bindings shared by all CPU targets. */
 [[nodiscard]] inline std::string render_minimizer_physical_records_module(
     const minimizer_registry_spec& registry,
@@ -1908,7 +2163,7 @@ inline void validate_rendered_artifact(
         << "    minimizer_physical_record_id record_id;\n"
         << "    ::std::string_view record_key;\n"
         << "    ::std::uint8_t position_log2;\n"
-        << "    ::std::uint8_t physical_kmer_size;\n"
+        << "    ::std::uint8_t hash_bits;\n"
         << "    ::std::uint8_t storage_bits;\n"
         << "    ::std::uint8_t available_hash_bits;\n"
         << "    ::std::uint8_t record_bytes;\n"
@@ -1943,8 +2198,8 @@ inline void validate_rendered_artifact(
         << minimizer_registry_profile_name(registry.profile) << "\";\n"
         << "inline constexpr ::std::string_view minimizer_runtime_profile_manifest_identity = \""
         << manifest_identity << "\";\n"
-        << "inline constexpr ::std::uint16_t minimizer_profile_payload_layout_abi_revision = 1u;\n"
-        << "inline constexpr ::std::uint16_t minimizer_profile_producer_identity_revision = 1u;\n\n"
+        << "inline constexpr ::std::uint16_t minimizer_profile_payload_layout_abi_revision = 2u;\n"
+        << "inline constexpr ::std::uint16_t minimizer_profile_producer_identity_revision = 2u;\n\n"
         << "namespace minimizer_registry_detail {\n"
         << "template <class> inline constexpr bool dependent_false = false;\n"
         << "}\n\n"
@@ -1989,7 +2244,7 @@ inline void validate_rendered_artifact(
             << "minimizer_physical_record_id::" << record.key << ", \""
             << record.key << "\", "
             << static_cast<unsigned>(record.position_log2) << "u, "
-            << static_cast<unsigned>(record.physical_kmer_size) << "u, "
+            << static_cast<unsigned>(record.hash_bits) << "u, "
             << static_cast<unsigned>(record.storage_bits) << "u, "
             << static_cast<unsigned>(record.available_hash_bits) << "u, "
             << static_cast<unsigned>(record.storage_bits / 8u) << "u},\n";
@@ -2091,11 +2346,18 @@ inline void validate_rendered_artifact(
         output << "static_assert(minimizer_profile_has_alphabet<"
                << alphabet_cpp_type << ">());\n"
                << "static_assert(minimizer_profile_alphabet_id<"
+               << alphabet_cpp_type << ">() == " << alphabet_id << "u);\n"
+               << "static_assert(::supported_biological_alphabets::index_of<"
                << alphabet_cpp_type << ">() == " << alphabet_id << "u);\n";
     }
+    for (const auto& alphabet : registry.alphabets) {
+        output << "static_assert(::supported_biological_alphabets::name_of<"
+               << alphabet.qualified_cpp_type << ">().view() == ::std::string_view{\""
+               << alphabet.literal_name << "\"});\n";
+    }
     output
-        << "static_assert(minimizer_profile_payload_layout_abi_revision == 1u);\n"
-        << "static_assert(minimizer_profile_producer_identity_revision == 1u);\n\n"
+        << "static_assert(minimizer_profile_payload_layout_abi_revision == 2u);\n"
+        << "static_assert(minimizer_profile_producer_identity_revision == 2u);\n\n"
         << "} // namespace bioseq::minimizers\n";
     return output.str();
 }
@@ -2124,7 +2386,7 @@ inline void validate_rendered_artifact(
         << "        selection.record_position_log2, selection.packed_storage_bits);\n"
         << "    if (descriptor == nullptr || binding == nullptr\n"
         << "        || descriptor->position_log2 != selection.record_position_log2\n"
-        << "        || descriptor->physical_kmer_size != selection.physical_kmer_size\n"
+        << "        || descriptor->hash_bits != selection.hash_bits\n"
         << "        || binding->requested_algorithm != selection.requested_algorithm\n"
         << "        || binding->effective_algorithm != selection.effective_algorithm\n"
         << "        || binding->alphabet_id != selection.alphabet_id\n"
@@ -2151,7 +2413,17 @@ inline void validate_rendered_artifact(
         << "    }\n"
         << "    throw ::std::invalid_argument(\"unregistered minimizer physical record\");\n"
         << "}\n\n"
-        << "} // namespace bioseq::minimizers\n";
+        << "/** Visit one registered physical output geometry; false means unavailable. */\n"
+        << "template<class p_callable>\n[[nodiscard]] inline bool visit_minimizer_output_layout(\n"
+        << "    const minimizer_output_layout layout, p_callable&& callable) {\n"
+        << "    switch (layout) {\n";
+    for (const auto& record : registry.records) {
+        output << "        case k_minimizer_output_layout<" << record.representation_type << ">:\n"
+               << "            ::std::forward<p_callable>(callable).template operator()<"
+               << record.representation_type << ">();\n            return true;\n";
+    }
+    output << "        default: return false;\n    }\n}\n\n"
+           << "} // namespace bioseq::minimizers\n";
     return output.str();
 }
 
@@ -2274,6 +2546,33 @@ inline void validate_rendered_artifact(
         .kind = artifact_kind::test_support,
         .content = detail::render_test_support(plan, coordinates),
     });
+    if (plan.source_inventory.scalar_codec) {
+        if (plan.scalar_codec_sources.size() != 2u
+            || plan.source_inventory.scalar_codec->policy_digest != bioseq::common::sha256_hex(
+                scalar_codec_policy_fragment(plan.target_inventory)))
+            throw std::runtime_error("scalar codec source/policy closure is incomplete");
+        constexpr std::string_view primary = "bioseq.highway.codec_scalar_probe";
+        const std::filesystem::path root{"tests/codec_scalar"};
+        result.artifacts.push_back(generated_artifact{
+            .relative_path = root / "index.cppm", .module_name = std::string{primary},
+            .target_token = "HWY_SCALAR", .kind = artifact_kind::scalar_codec_primary,
+            .content = detail::render_scalar_codec_primary(),
+        });
+        for (const auto& source : plan.scalar_codec_sources) {
+            result.artifacts.push_back(generated_artifact{
+                .relative_path = root / (source.source.partition + ".cppm"),
+                .module_name = std::string{primary} + ":" + source.source.partition,
+                .target_token = "HWY_SCALAR", .source_key = source.source.key,
+                .kind = artifact_kind::scalar_codec_partition,
+                .content = detail::render_scalar_codec_partition(plan.target_inventory, source),
+            });
+        }
+        result.artifacts.push_back(generated_artifact{
+            .relative_path = root / "probe.cppm", .module_name = std::string{primary},
+            .target_token = "HWY_SCALAR", .kind = artifact_kind::scalar_codec_implementation,
+            .content = detail::render_scalar_codec_implementation(plan.target_inventory),
+        });
+    }
     std::ranges::sort(
         result.artifacts,
         {},
@@ -2292,7 +2591,9 @@ inline void validate_rendered_artifact(
             || artifact.kind == artifact_kind::partition
             || artifact.kind
                 == artifact_kind::dispatch_registry_partition
-            || artifact.kind == artifact_kind::test_support) {
+            || artifact.kind == artifact_kind::test_support
+            || artifact.kind == artifact_kind::scalar_codec_primary
+            || artifact.kind == artifact_kind::scalar_codec_partition) {
             if (!providers.insert(artifact.module_name).second) {
                 throw std::runtime_error(
                     "duplicate generated Highway module provider: "

@@ -574,6 +574,65 @@ export {
             base_operand_sources.target_leaf_support_vars =
                 lappend(base_operand_sources.target_leaf_support_vars, variable);
         };
+        // Scalar conversions can occur only in a qual, without a SliceProject
+        // output owner. Bind their physical inputs before ExecQual/ExecProject
+        // so the existing provider serves bounded reads instead of hydrating
+        // the complete source or exposing a raw locator to the conversion.
+        /** @brief Registers only opaque conversion consumers at the base scan. */
+        const auto register_scalar_conversion = [](pg_expression_walk_cursor,
+                                                   pg_node_view node,
+                                                   slice_project_ir_builder& builder) {
+            if (!slice_project_is_sequence_conversion(node.get(), *builder.oids))
+                return pg_walk_step::descend;
+            if (!contain_volatile_functions(node.get())) {
+                (void)slice_project_build_ir_node(builder, node.get());
+            }
+            return pg_walk_step::skip_subtree;
+        };
+        walk_pg_expression_including_root(reinterpret_cast<Node*>(path->pathtarget->exprs),
+                                          base_operand_sources,
+                                          register_scalar_conversion);
+        // Scalar consumers in predicates execute before projection placeholders
+        // are filled. Bind text conversion inputs as well as statistics so a
+        // predicate-only column never exposes a raw locator to either consumer.
+        const auto register_qual_source = [&register_scalar_conversion](
+                pg_expression_walk_cursor cursor, pg_node_view node,
+                slice_project_ir_builder& builder) {
+            if (FuncExpr* function = node.try_cast<FuncExpr>(); function != nullptr &&
+                (builder.oids->quality_statistic_kind(function->funcid) != 0 ||
+                 function->funcid == builder.oids->seq_to_text_oid) &&
+                list_length(function->args) == 1 &&
+                per_row_function_signature_is_exact(function)) {
+                if (!contain_volatile_functions(node.get())) {
+                    Node* source = reinterpret_cast<Node*>(linitial(function->args));
+                    const auto producer = slice_project_build_ir_node(builder, source);
+                    slice_project_note_source_binding(builder, source, producer);
+                }
+                return pg_walk_step::skip_subtree;
+            }
+            return register_scalar_conversion(cursor, node, builder);
+        };
+        for (RestrictInfo* restriction : postgres_list<RestrictInfo>(clause_references.get())) {
+            if (restriction != nullptr && restriction->clause != nullptr) {
+                walk_pg_expression_including_root(reinterpret_cast<Node*>(restriction->clause),
+                                                  base_operand_sources,
+                                                  register_qual_source);
+            }
+        }
+        const bool needs_scalar_source_bindings = !base_operand_sources.source_bindings.empty();
+        if (needs_scalar_source_bindings) {
+            // Once ordinary hydration is skipped, every projected sequence column
+            // must retain source ownership, including columns beside the conversion.
+            base_operand_sources.source_bindings_only = false;
+            for (auto const& binding : base_operand_sources.source_bindings) {
+                Var* source = try_cast_pg_node<Var>(binding.first);
+                if (source != nullptr && source->varno == rel->relid &&
+                    source->varattno > 0 && source->varlevelsup == 0 &&
+                    bms_is_empty(source->varnullingrels)) {
+                    append_support_var(source);
+                }
+            }
+        }
         if (needs_evaluated_operands) {
             // Records the operand expression and the source columns that keep its data alive.
             auto register_operand = [&base_operand_sources, &append_support_var](
@@ -590,6 +649,8 @@ export {
             if (owned_mmsearch_resolution->local_query.has_value()) {
                 register_operand(*owned_mmsearch_resolution->local_query);
             }
+        }
+        if (needs_evaluated_operands || needs_scalar_source_bindings) {
             /* Remaining filters run before operand evaluation. Collect their
              * sequence columns from the full restriction list, including filters
              * that storage pushdown rejected. */
@@ -664,12 +725,19 @@ export {
             RTEPermissionInfo* perminfo = getRTEPermissionInfo(root->parse->rteperminfos, rte);
             number_of_columns_read = bms_num_members(perminfo->selectedCols);
         } else {
-            /* An inheritance child uses its top parent's permission record. Map
-             * the selected columns to the child before estimating its read cost. */
-            Assert(rel->top_parent);
-            RangeTblEntry* parent_rte = rt_fetch(rel->top_parent->relid, root->parse->rtable);
+            /* A flattened UNION can be the top append parent without owning
+             * permissions. Find the queried table below that wrapper, then map
+             * its selected columns to this physical inheritance child. */
+            RangeTblEntry* permission_rte = rte;
+            for (const auto* parent = rel->parent; parent != nullptr; parent = parent->parent) {
+                auto* candidate = rt_fetch(parent->relid, root->parse->rtable);
+                if (candidate->perminfoindex == 0) continue;
+                permission_rte = candidate;
+                break;
+            }
+            /* Keep PostgreSQL's invalid-index error if no ancestor owns permissions. */
             RTEPermissionInfo* perminfo =
-                getRTEPermissionInfo(root->parse->rteperminfos, parent_rte);
+                getRTEPermissionInfo(root->parse->rteperminfos, permission_rte);
             number_of_columns_read = bms_num_members(
                 fixup_inherited_columns(perminfo->relid, rte->relid, perminfo->selectedCols));
         }
@@ -737,7 +805,7 @@ export {
                                  number_of_clauses_pushed);
             });
 
-        if (needs_evaluated_operands) {
+        if (needs_evaluated_operands || needs_scalar_source_bindings) {
             Path* private_path = slice_project_clone_mutable_path_spine(path);
             bool tagged_source = false;
             private_path = slice_project_tag_owned_path_tree(
@@ -745,7 +813,7 @@ export {
             if (!tagged_source) {
                 ereport(ERROR,
                         (errcode(ERRCODE_INTERNAL_ERROR),
-                         errmsg("BioseqScan evaluated mmsearch operand has no source provider")));
+                         errmsg("BioseqScan sequence expression has no source provider")));
             }
             return private_path;
         }

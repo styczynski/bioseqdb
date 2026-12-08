@@ -34,6 +34,7 @@ import bioseq.postgres.scheduler.dispatch_processor.typed_support.transient_stor
 import bioseq.postgres.scheduler.dispatch_processor.typed_support.resident_targets;
 import bioseq.highway.dispatch_contract;
 import bioseq.common.checked_arithmetic;
+import bioseq.common.heap_allocation;
 import bioseq.common.logging;
 import bioseq.common.seqan_adapter;
 import bioseq.postgres.scheduler.dispatch_processor.hash_major_diagnostic_identity;
@@ -258,20 +259,23 @@ template <class p_sequence,
                 const auto requested_target_backend =
                     target_backend_from_params_for_recompute(params);
                 const bool stored_minimizer_scheme_compatible =
-                    requested_target_backend !=
-                    bioseq::minimizers::minimizer_sketch_backend::bounded_nthash_simd;
+                    bioseq::indexing::ordinary_minimizer_index_backend_supported(
+                        requested_target_backend);
+                const bool ordinary_index_parameters_compatible =
+                    bioseq::indexing::ordinary_minimizer_index_parameters_match(
+                        alphabet_code, params.kmer_size, params.window_size);
                 if (scanner_pg_ctx->read_index_active && !stored_minimizer_scheme_compatible) {
                     bioseq_log<logging_level::debug>(
                         "[bioseq] index: persisted read skipped for inapplicable storage profile "
                         "row={} "
-                        "backend=bounded_nthash_simd reason=payload_has_no_scheme_identity",
+                        "reason=payload_has_no_scheme_identity",
                         static_cast<unsigned long long>(scanner_pg_ctx->target_rownos[row_index]));
                 }
                 const bool opportunistic_minimizer_fragment_recompute_requested =
                     !scanner_pg_ctx->read_index_active &&
                     scanner_pg_ctx->recompute_async_persist_active &&
                     scanner_pg_ctx->index_async_persist_active &&
-                    stored_minimizer_scheme_compatible &&
+                    stored_minimizer_scheme_compatible && ordinary_index_parameters_compatible &&
                     scanner_pg_ctx->active_index == minimizers_per_fragment_index_name;
                 const bool transient_minimizer_generation_requested =
                     !persisted_required &&
@@ -480,8 +484,8 @@ template <class p_sequence,
                             prepared_layout.effective_algorithm ==
                                 query_execution_layout.effective_algorithm &&
                             prepared_layout.alphabet_id == query_execution_layout.alphabet_id &&
-                            prepared_layout.physical_kmer_size ==
-                                query_execution_layout.physical_kmer_size &&
+                            prepared_layout.hash_bits ==
+                                query_execution_layout.hash_bits &&
                             prepared_layout.hash_width == query_execution_layout.hash_width &&
                             prepared_layout.packed_storage_bits ==
                                 query_execution_layout.packed_storage_bits &&
@@ -507,7 +511,7 @@ template <class p_sequence,
                         transient_minimizer_generation_requested;
                     const bool legacy_optional_index_read_active =
                         scanner_pg_ctx->read_index_active &&
-                        stored_minimizer_scheme_compatible &&
+                        stored_minimizer_scheme_compatible && ordinary_index_parameters_compatible &&
                         legacy_query_destination_selected &&
                         !prepared_physical_query_destination;
                     if (prepared_generated_query_route) {
@@ -539,7 +543,97 @@ template <class p_sequence,
                                 "no-index retained query owner does not match its generated "
                                 "layout");
                         }
-                        if (want_seq) {
+                        if (scanner_pg_ctx->read_index_active &&
+                            stored_minimizer_scheme_compatible && ordinary_index_parameters_compatible &&
+                            ((!prepared_group->target_index &&
+                              !prepared_group->transient_grouped_soa_reader.has_value()) ||
+                             prepared_group->target_index_source ==
+                                 ::bioseq::pipeline_stats::target_index_source::persisted)) {
+                            with_fragment_storage(scanner_pg_ctx->active_index,
+                                [&assembled, &collection, prepared_group, cpu_prepared_target,
+                                 retained_prepared_query_sketch, fq_pg_view, ft_pg_view,
+                                 execution_plan, &loc_opt, want_fragment](
+                                    typed_dispatch_fragment_read_view& storage) {
+                                    if (prepared_group->target_index == nullptr) {
+                                        if (storage.number_of_chunks(bioseq::indexing::k_directory_sub_key) == 0u)
+                                            return;
+                                        if (prepared_group->target_index_permit.has_value() ||
+                                            prepared_group->target_index_builds != 0u ||
+                                            prepared_group->transient_grouped_soa_reader.has_value()) {
+                                            raise_typed_dispatch_pg_error_as_cpp(ERRCODE_DATA_CORRUPTED,
+                                                "ordinary prepared reader already owns another target");
+                                        }
+                                        const auto directory_bytes = storage.chunk_byte_size(
+                                            bioseq::indexing::k_directory_sub_key, 0u);
+                                        const bool fragment_layout = want_fragment || directory_bytes == sizeof(std::int64_t);
+                                        bioseq::parallelism::memory_permit permit;
+                                        std::uint64_t shared_owner_bytes = 0u;
+                                        auto retained_index = make_admitted_transient_target_owner<
+                                            bioseq::indexing::minimizer_hashmap_fragment_index>(permit,
+                                                shared_owner_bytes,
+                                                bioseq::indexing::minimizer_hashmap_fragment_index::defer_table_allocation);
+                                        const auto peak = bioseq::common::saturating_add(shared_owner_bytes,
+                                            ordinary_minimizer_assembly_peak_bytes(loc_opt->logical_length,
+                                                loc_opt->logical_length, prepared_group->canonical_query_hash_view().size(),
+                                                directory_bytes, fragment_layout,
+                                                execution_plan->frozen_parameters.max_occ));
+                                        if (!permit.grow_to(peak)) raise_typed_dispatch_pg_error_as_cpp(ERRCODE_OUT_OF_MEMORY,
+                                            "ordinary prepared index cannot be admitted");
+                                        {
+                                            bioseq::indexing::minimizer_assembly_scratch scratch;
+                                            auto index = assemble_ordinary_minimizer_index(storage,
+                                                prepared_group->canonical_query_hash_view(), fragment_layout,
+                                                loc_opt->logical_length, 0u, loc_opt->logical_length,
+                                                execution_plan->frozen_parameters.max_occ, scratch);
+                                            *retained_index = std::move(index);
+                                        }
+                                        const auto positions_bytes = static_cast<std::uint64_t>(
+                                            bioseq::common::heap_allocation_detail::allocator_reported_bytes(
+                                                retained_index->positions.data()));
+                                        const auto retained_bytes = bioseq::common::saturating_add(shared_owner_bytes,
+                                            bioseq::common::saturating_add(positions_bytes,
+                                                bioseq::common::saturating_add(
+                                                    retained_index->table_owner_allocation_bytes(),
+                                                    retained_index->table_allocation_bytes())));
+                                        if (retained_bytes > permit.bytes() ||
+                                            positions_bytes < retained_index->positions.size() * sizeof(std::uint64_t)) {
+                                            raise_typed_dispatch_pg_error_as_cpp(ERRCODE_DATA_CORRUPTED,
+                                                "ordinary prepared index exceeded its allocation plan");
+                                        }
+                                        permit.shrink_to(retained_bytes);
+                                        prepared_group->target_index = std::move(retained_index);
+                                        prepared_group->target_index_permit.emplace(std::move(permit));
+                                        if (!cpu_prepared_target->release_group_canonical_query_hashes_noexcept(
+                                                *prepared_group)) {
+                                            raise_typed_dispatch_pg_error_as_cpp(ERRCODE_DATA_CORRUPTED,
+                                                "ordinary prepared reader could not release its query union");
+                                        }
+                                        prepared_group->target_index_source =
+                                            ::bioseq::pipeline_stats::target_index_source::persisted;
+                                        prepared_group->target_index_builds = 1u;
+                                        prepared_group->build_set_checksum = prepared_group->key_set_checksum;
+                                        prepared_group->build_set_checksum_present = true;
+                                        ++cpu_prepared_target->physical_target_index_reads;
+                                    } else {
+                                        if (!prepared_group->target_index_permit.has_value() ||
+                                            prepared_group->target_index_source !=
+                                                ::bioseq::pipeline_stats::target_index_source::persisted ||
+                                            !prepared_group->build_set_checksum_present ||
+                                            prepared_group->build_set_checksum != prepared_group->key_set_checksum) {
+                                            raise_typed_dispatch_pg_error_as_cpp(ERRCODE_DATA_CORRUPTED,
+                                                "ordinary prepared reader ownership changed");
+                                        }
+                                        ++prepared_group->target_index_reuses;
+                                    }
+                                    collection = minimap_port_fragment_index_physical_pg_checked(
+                                        fq_pg_view, ft_pg_view, retained_prepared_query_sketch->minimizers,
+                                        *prepared_group->target_index, execution_plan, nullptr,
+                                        bioseq::indexing::gpu_index_cache_identity{
+                                            .assembly_identity = prepared_group->key_set_checksum}, false);
+                                    assembled = true;
+                                });
+                        }
+                        if (!assembled && want_seq) {
                             collection =
                                 build_and_align_prepared_transient_minimizer_sequence(
                                     fq_pg_view,
@@ -552,7 +646,7 @@ template <class p_sequence,
                                     *retained_prepared_query_sketch,
                                     *prepared_group,
                                     *cpu_prepared_target);
-                        } else {
+                        } else if (!assembled) {
                             collection =
                                 build_and_align_prepared_transient_minimizer_fragment(
                                     fq_pg_view,
@@ -568,7 +662,7 @@ template <class p_sequence,
                         row_consumed_prepared_query_sketch = true;
                         assembled = true;
                         scanner_pg_ctx->target_index_sources[row_index] =
-                            ::bioseq::pipeline_stats::target_index_source::recomputed;
+                            prepared_group->target_index_source;
                     }
                     if (persisted_required) {
                         const bool has_fragment_reader =
@@ -697,7 +791,8 @@ template <class p_sequence,
                                 *prepared_group->persisted_hash_major_reader,
                                 execution_plan,
                                 /*gpu_index_cache=*/nullptr,
-                                bioseq::indexing::gpu_index_cache_identity{});
+                                bioseq::indexing::gpu_index_cache_identity{},
+                                /*allow_gpu_target_index_build=*/false);
                         } else if (has_fragment_reader) {
                             collection = run_aligner_pg_checked(
                                 "fragment-native single-query anchor preparation",
@@ -752,7 +847,8 @@ template <class p_sequence,
                                             prepared_query_index,
                                             execution_plan,
                                             /*gpu_index_cache=*/nullptr,
-                                            bioseq::indexing::gpu_index_cache_identity{});
+                                            bioseq::indexing::gpu_index_cache_identity{},
+                                            /*allow_gpu_target_index_build=*/false);
                                     match_collection.record_seed_lookup_host_time(
                                         prepare_host_wall_ns);
                                     match_collection.record_fragment_native_query_stats(
@@ -767,7 +863,8 @@ template <class p_sequence,
                                 *prepared_group->persisted_grouped_soa_reader,
                                 execution_plan,
                                 /*gpu_index_cache=*/nullptr,
-                                bioseq::indexing::gpu_index_cache_identity{});
+                                bioseq::indexing::gpu_index_cache_identity{},
+                                /*allow_gpu_target_index_build=*/false);
                         }
                         if (prepared_group->persisted_reader_queries == 0u &&
                             prepared_group->persisted_reader_load_host_wall_ns != 0u) {
@@ -783,6 +880,44 @@ template <class p_sequence,
                         scanner_pg_ctx->persisted_source_identities[row_index] =
                             prepared_group->persisted_source_identity;
                     }
+                    if (!assembled && !persisted_required && prepared_group == nullptr &&
+                        scanner_pg_ctx->read_index_active && stored_minimizer_scheme_compatible &&
+                        ordinary_index_parameters_compatible && !legacy_query_destination_selected) {
+                        with_fragment_storage(scanner_pg_ctx->active_index,
+                            [&assembled, &collection, fq_pg_view, ft_pg_view, execution_plan,
+                             query_storage_unit_byte_width = static_cast<std::uint8_t>(sizeof(query_storage_unit)),
+                             scanner_pg_ctx, row_index, &loc_opt, want_fragment,
+                             target_letters_per_unit, selected_query_backend, alphabet_code](
+                                typed_dispatch_fragment_read_view& storage) {
+                                if (storage.number_of_chunks(bioseq::indexing::k_directory_sub_key) == 0u)
+                                    return;
+                                auto query = prepare_transient_physical_query(fq_pg_view,
+                                    execution_plan->frozen_parameters, query_storage_unit_byte_width, true);
+                                const bool fragment_layout = want_fragment ||
+                                    storage.chunk_byte_size(bioseq::indexing::k_directory_sub_key, 0u)
+                                        == sizeof(std::int64_t);
+                                const auto backend = *selected_query_backend;
+                                const bioseq::storage::indexing::assembled_index_key cache_identity{
+                                    .db_oid = scanner_pg_ctx->db_oid,
+                                    .user_relid = scanner_pg_ctx->user_relid,
+                                    .tablespace_oid = scanner_pg_ctx->tablespace_oid,
+                                    .main_relfilenode = scanner_pg_ctx->main_relfilenode,
+                                    .column_attno = scanner_pg_ctx->mmsearch_seq_attno,
+                                    .index_name_hash = bioseq::storage::indexing::index_name_hash(
+                                        scanner_pg_ctx->db_oid, scanner_pg_ctx->tablespace_oid,
+                                        scanner_pg_ctx->main_relfilenode, scanner_pg_ctx->mmsearch_seq_attno,
+                                        scanner_pg_ctx->active_index),
+                                    .sketch_backend = backend,
+                                    .minimizer_scheme = bioseq::indexing::minimizer_scheme_identity_for_backend(
+                                        backend, alphabet_code, execution_plan->frozen_parameters.kmer_size),
+                                    .query_key = static_cast<std::uint64_t>(scanner_pg_ctx->target_rownos[row_index]),
+                                };
+                                collection = read_and_align_ordinary_minimizer_index(
+                                    fq_pg_view, ft_pg_view, query, storage, fragment_layout,
+                                    execution_plan, target_letters_per_unit, cache_identity);
+                                assembled = true;
+                            });
+                    }
                     if (legacy_optional_index_read_active && !persisted_required &&
                         prepared_group != nullptr && prepared_group->target_index) {
                         ensure_q();
@@ -794,7 +929,8 @@ template <class p_sequence,
                             execution_plan,
                             /*gpu_index_cache=*/nullptr,
                             bioseq::indexing::gpu_index_cache_identity{
-                                .assembly_identity = prepared_group->key_set_checksum});
+                                .assembly_identity = prepared_group->key_set_checksum},
+                            /*allow_gpu_target_index_build=*/false);
                         ++prepared_group->target_index_reuses;
                         assembled = true;
                         scanner_pg_ctx->target_index_sources[row_index] =
@@ -804,7 +940,7 @@ template <class p_sequence,
                                            &query_minimizers,
                                            selected_query_backend,
                                            &idx_params,
-                                           row_index](std::string_view index_name,
+                                           row_index, alphabet_code](std::string_view index_name,
                                                       sequence_size_t clip_lo_bp,
                                                       sequence_size_t clip_hi_bp) {
                         const auto query_span = std::span<const minimap_sketch_data>(
@@ -825,7 +961,7 @@ template <class p_sequence,
                             .sketch_backend = sketch_backend,
                             .minimizer_scheme =
                                 bioseq::indexing::minimizer_scheme_identity_for_backend(
-                                    sketch_backend),
+                                    sketch_backend, alphabet_code, idx_params.kmer_size),
                             .query_key = static_cast<std::uint64_t>(
                                 scanner_pg_ctx->target_rownos[row_index]),
                             .query_signature = bioseq::storage::indexing::query_minimizer_signature(
@@ -858,9 +994,10 @@ template <class p_sequence,
                         ensure_q();
                         const sequence_size_t total_bp = loc_opt->logical_length;
                         const std::size_t a_lpu = target_letters_per_unit;
-                        constexpr sequence_size_t frag_bp = static_cast<sequence_size_t>(
-                            bioseq::storage::postgres_lazy_sequence_binding<
-                                p_sequence>::fragment_bp_capacity());
+                        // Ordinary index fragments have a fixed logical base span,
+                        // independent of the sequence's packed storage-fragment geometry.
+                        constexpr sequence_size_t frag_bp =
+                            bioseq::indexing::k_minimizer_fragment_algorithm_position_extent_bp;
                         static_assert(frag_bp != 0u);
                         const std::size_t size_u =
                             static_cast<std::size_t>((total_bp + a_lpu - 1) / a_lpu);
@@ -922,7 +1059,8 @@ template <class p_sequence,
                                         *cached_index_entry->index,
                                         execution_plan,
                                         pg_gpu_index_cache_ptr,
-                                        gpu_identity);
+                                        gpu_identity,
+                                        /*allow_gpu_target_index_build=*/false);
                                 }
                             if (prepared_group != nullptr &&
                                 !prepared_group->target_index_permit.has_value()) {
@@ -964,7 +1102,8 @@ template <class p_sequence,
                                     execution_plan,
                                     /*gpu_index_cache=*/nullptr,
                                     bioseq::indexing::gpu_index_cache_identity{
-                                        .assembly_identity = prepared_group->key_set_checksum});
+                                        .assembly_identity = prepared_group->key_set_checksum},
+                                    /*allow_gpu_target_index_build=*/false);
                             }
                             match_result_collection match_collection =
                                 minimap_port_fragment_index_vector_pg_checked(
@@ -974,7 +1113,8 @@ template <class p_sequence,
                                     assembled_index,
                                     execution_plan,
                                     pg_gpu_index_cache_ptr,
-                                    gpu_identity);
+                                    gpu_identity,
+                                    /*allow_gpu_target_index_build=*/false);
                             bioseq::storage::indexing::store_assembled_index(
                                 cache_key, std::move(assembled_index));
                             return match_collection;
@@ -1010,7 +1150,15 @@ template <class p_sequence,
                                     }
                                 }
                             }
-                            collection = std::move(merged_collection);
+                            if (const auto classified = reconcile_match_result_classification(
+                                    std::span<match_result>{merged.data(), merged.size()},
+                                    idx_params.mask_level, idx_params.mask_len); !classified) {
+                                merged_collection.record_failure(classified.error());
+                            }
+                            collection = run_aligner_pg_checked("segmented index classification",
+                                [&merged_collection]() -> match_result_collection {
+                                    return std::move(merged_collection);
+                                });
                         }
                         assembled = true;
                     };
@@ -1104,7 +1252,8 @@ template <class p_sequence,
                                                             *cached_index_entry->index,
                                                             execution_plan,
                                                             pg_gpu_index_cache_ptr,
-                                                            gpu_identity);
+                                                            gpu_identity,
+                                                            /*allow_gpu_target_index_build=*/false);
                                                     }
                                                 if (prepared_group != nullptr &&
                                                     !prepared_group->target_index_permit
@@ -1166,7 +1315,8 @@ template <class p_sequence,
                                                         /*gpu_index_cache=*/nullptr,
                                                         bioseq::indexing::gpu_index_cache_identity{
                                                             .assembly_identity =
-                                                                prepared_group->key_set_checksum});
+                                                                prepared_group->key_set_checksum},
+                                                        /*allow_gpu_target_index_build=*/false);
                                                 }
                                                 match_result_collection match_collection =
                                                     minimap_port_fragment_index_vector_pg_checked(
@@ -1176,7 +1326,8 @@ template <class p_sequence,
                                                         assembled_index,
                                                         execution_plan,
                                                         pg_gpu_index_cache_ptr,
-                                                        gpu_identity);
+                                                        gpu_identity,
+                                                        /*allow_gpu_target_index_build=*/false);
                                                 bioseq::storage::indexing::store_assembled_index(
                                                     cache_key, std::move(assembled_index));
                                                 return match_collection;
@@ -1222,7 +1373,15 @@ template <class p_sequence,
                                                         }
                                                     }
                                                 }
-                                                collection = std::move(merged_collection);
+                                                if (const auto classified = reconcile_match_result_classification(
+                                                        std::span<match_result>{merged.data(), merged.size()},
+                                                        idx_params.mask_level, idx_params.mask_len); !classified) {
+                                                    merged_collection.record_failure(classified.error());
+                                                }
+                                                collection = run_aligner_pg_checked("segmented index classification",
+                                                    [&merged_collection]() -> match_result_collection {
+                                                        return std::move(merged_collection);
+                                                    });
                                             }
                                             assembled = true;
                                         }
@@ -1339,7 +1498,7 @@ template <class p_sequence,
                             const auto resident_target_view = resident->owner.view();
                             const bool can_defer_recompute_persist =
                                 !generic_raw_optional_scalar &&
-                                can_defer_recompute_minimizer_persist(*scanner_pg_ctx, params);
+                                can_defer_recompute_minimizer_persist(*scanner_pg_ctx, params, alphabet_code);
                             const auto deferred_persist_choice =
                                 can_defer_recompute_persist
                                     ? choose_deferred_minimizer_persist_index(*scanner_pg_ctx)
@@ -1363,11 +1522,11 @@ template <class p_sequence,
                                 collection = minimap_port_segmented_pg_checked(
                                     lazy_query_view, resident_target_view, execution_plan);
                                 if (scanner_pg_ctx->recompute_async_persist_active &&
-                                    (params.kmer_size != 15 || params.window_size != 10)) {
+                                    !ordinary_index_parameters_compatible) {
                                     bioseq_log<logging_level::debug>(
                                         "[bioseq] index: recompute async-persist skipped row={} "
                                         "target_bp={} because active params are k={} w={} but "
-                                        "persisted minimizer indexes are pinned to k=15 w=10",
+                                        "persisted minimizer indexes require the alphabet's fixed exact profile",
                                         static_cast<unsigned long long>(
                                             scanner_pg_ctx->target_rownos[row_index]),
                                         static_cast<unsigned long long>(loc_opt->logical_length),

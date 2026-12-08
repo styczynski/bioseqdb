@@ -73,7 +73,7 @@ uint64_t minimizer_fragment_hash(uint index) {
     }
     uint64_t high = uint64_t(minimizer_words[base + 2u])
                   | (uint64_t(minimizer_words[base + 3u]) << 32);
-    return high >> 8;
+    return high;
 }
 
 uint64_t minimizer_fragment_position(uint index) {
@@ -152,7 +152,7 @@ void main() {
         minimizer_fragment_position(physical_minimizer_index);
     uint64_t query_position_bp = query_encoded >> 1;
     uint query_strand = uint(query_encoded & uint64_t(1));
-    uint64_t reverse_base = uint64_t(pc.query_length - 2u + pc.kmer_size);
+    uint64_t reverse_base = uint64_t(pc.query_length) + uint64_t(pc.kmer_size) - uint64_t(2u);
     uint span_flags_segment = pc.kmer_size & 0xffu;
 
     for (uint occurrence_index = 0u;
@@ -333,7 +333,7 @@ uint64_t minimizer_fragment_hash(uint index) {
     }
     uint64_t high = uint64_t(minimizer_words[base + 2u])
         | (uint64_t(minimizer_words[base + 3u]) << 32);
-    return high >> 8;
+    return high;
 }
 uint64_t minimizer_fragment_position(uint index) {
     if (pc.word_kind == 0u) {
@@ -399,8 +399,7 @@ void main() {
     // while counts and prefix offsets remain local to that problem.
     if (pc.query_record_count == 1u) {
         minimizer_fragment_query_record record = query_records[0];
-        uint64_t reverse_base = uint64_t(
-            record.query_length - 2u + pc.kmer_size);
+        uint64_t reverse_base = uint64_t(record.query_length) + uint64_t(pc.kmer_size) - uint64_t(2u);
         uint stride = gl_NumWorkGroups.x * gl_WorkGroupSize.x;
         for (uint local_index = gl_GlobalInvocationID.x;
              local_index < record.minimizer_count;
@@ -454,8 +453,7 @@ void main() {
     uint record_index = gl_WorkGroupID.x;
     if (record_index >= pc.query_record_count) return;
     minimizer_fragment_query_record record = query_records[record_index];
-    uint64_t reverse_base = uint64_t(
-        record.query_length - 2u + pc.kmer_size);
+    uint64_t reverse_base = uint64_t(record.query_length) + uint64_t(pc.kmer_size) - uint64_t(2u);
     for (uint local_index = gl_LocalInvocationID.x;
          local_index < record.minimizer_count;
          local_index += gl_WorkGroupSize.x) {
@@ -764,7 +762,7 @@ uint64_t minimizer_fragment_hash(uint index) {
     }
     uint64_t high = uint64_t(minimizer_words[base + 2u])
         | (uint64_t(minimizer_words[base + 3u]) << 32u);
-    return high >> 8u;
+    return high;
 }
 
 uint64_t minimizer_fragment_position(uint index) {
@@ -794,7 +792,8 @@ uint64_t minimizer_fragment_position(uint index) {
 }
 
 uint64_t grouped_soa_expected_minimizer_word_count() {
-    if (pc.word_kind > 3u || pc.words32_per_minimizer == 0u) {
+    if (pc.word_kind > 3u || (pc.word_kind == 0u
+        ? pc.words32_per_minimizer != 0u : pc.words32_per_minimizer == 0u)) {
         return uint64_t(0);
     }
     if (pc.word_kind == 0u) {
@@ -806,7 +805,8 @@ uint64_t grouped_soa_expected_minimizer_word_count() {
 }
 
 bool minimizer_fragment_words_valid(uint index) {
-    if (pc.word_kind > 3u || pc.words32_per_minimizer == 0u) return false;
+    if (pc.word_kind > 3u || (pc.word_kind == 0u
+        ? pc.words32_per_minimizer != 0u : pc.words32_per_minimizer == 0u)) return false;
     if (index >= pc.query_minimizer_count) return false;
     if (pc.word_kind == 0u) {
         return uint64_t(index >> 1u)
@@ -1796,7 +1796,9 @@ bool shape_v5_group_dispatch_valid(uint expected_phase) {
         && shape_v5_pc.query_record_count <= shape_v5_pc.query_record_extent
         && shape_v5_pc.query_wire_kind <= 1u
         && ((shape_v5_pc.query_wire_kind == 0u
-                && shape_v5_pc.words32_per_minimizer != 0u
+                && (shape_v5_pc.word_kind == 0u
+                    ? shape_v5_pc.words32_per_minimizer == 0u
+                    : shape_v5_pc.words32_per_minimizer != 0u)
                 && shape_v5_pc.word_kind <= 3u)
             || (shape_v5_pc.query_wire_kind == 1u
                 && shape_v5_pc.query_minimizer_count <= shape_v5_pc.h64_query_extent))
@@ -1892,7 +1894,7 @@ uint64_t shape_v5_minimizer_hash(uint index) {
     }
     uint64_t high = uint64_t(shape_v5_minimizer_words[base + 2u])
         | (uint64_t(shape_v5_minimizer_words[base + 3u]) << 32u);
-    return high >> 8u;
+    return high;
 }
 
 uint64_t shape_v5_minimizer_position(uint index) {

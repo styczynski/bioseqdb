@@ -15,15 +15,22 @@
 import std;
 import bioseq.common.logging;
 import bioseq.common.context;
+import bioseq.common.seqan_adapter;
+import bioseq.sequences;
 import bioseq.sequences.kmers;
-import bioseq.pipeline.minimap_port;         // collect_seed_hits
+import bioseq.pipeline.pipe;                 // collect_seed_hits
+import bioseq.pipeline.minimap_port;         // canonical_seed_batch
 import bioseq.chaining.core;                 // anchor / arena_slab / make_arena_slab
 import bioseq.indexing.minimizer_hashmap;
 import bioseq.indexing.gpu_minimizer_index;
+import bioseq.indexing.storage;
 import bioseq.seeding.vulkan;
 import bioseq.gpu.vulkan.runtime;
 import bioseq.parallelism.memory_admission;
 import bioseq.storage.size;
+import bioseq.storage.lazy_sequence;
+import bioseq.highway.dispatch_contract;
+import bioseq.highway.test_support;
 
 namespace {
 
@@ -34,6 +41,39 @@ namespace ch = bioseq::chaining;
 namespace seed = bioseq::seeding;
 namespace vk = bioseq::gpu::vulkan;
 namespace idx_ns = bioseq::indexing;
+
+/** Generates source letters only when a bounded seed window is requested. */
+struct fixture_seed_letter {
+    bool reverse_target_regions = false;
+
+    /** Supplies exact forward or reverse-complement source content for the fixed postings. */
+    [[nodiscard]] seq::dna4 operator()(std::uint64_t position) const noexcept {
+        const bool reverse_region = reverse_target_regions &&
+            ((position >= 35u && position < 50u) || (position >= 106u && position < 121u));
+        return seqan3::assign_char_to(reverse_region ? 'T' : 'A', seq::dna4{});
+    }
+};
+
+/** Owns a virtual source so large-coordinate fixtures never allocate a whole target. */
+struct fixture_seed_source {
+    using symbols_type = std::ranges::transform_view<
+        std::ranges::iota_view<std::uint64_t, std::uint64_t>, fixture_seed_letter>;
+    using sequence_type = compact_sequence_range<symbols_type>;
+    static_assert(std::random_access_iterator<typename sequence_type::iterator>);
+    static_assert(!sequence_type::traits::is_bit_packed);
+    symbols_type symbols;
+    sequence_type sequence;
+
+    /** Binds the virtual interval; only the seed-window packer materializes requested letters. */
+    explicit fixture_seed_source(std::uint64_t length, bool reverse_target_regions = false)
+        : symbols(std::views::iota(std::uint64_t{}, length),
+                  fixture_seed_letter{reverse_target_regions}), sequence(symbols) {}
+
+    /** Borrows this fixture for synchronous GPU source-window preparation. */
+    [[nodiscard]] auto view() const noexcept {
+        return bioseq::storage::make_lazy_sequence_view(sequence);
+    }
+};
 
 /**
  * @brief Pack a target position with its strand in the low bit.
@@ -49,11 +89,11 @@ namespace idx_ns = bioseq::indexing;
 /** Build an index with repeated hashes on both strands and a position above 2^32. */
 [[nodiscard]] static minimizer_hashmap_fragment_index build_target() {
     std::vector<std::pair<std::uint64_t, std::uint64_t>> pairs;
-    pairs.emplace_back(0x111ULL, encode_position_strand(5u, 0u));
-    pairs.emplace_back(0x222ULL, encode_position_strand(9u, 1u));
-    pairs.emplace_back(0x222ULL, encode_position_strand(40u, 0u));
-    pairs.emplace_back(0x222ULL, encode_position_strand(100u, 1u));
-    pairs.emplace_back(0x333ULL, encode_position_strand(13u, 0u));
+    pairs.emplace_back(0x111ULL, encode_position_strand(25u, 0u));
+    pairs.emplace_back(0x222ULL, encode_position_strand(49u, 1u));
+    pairs.emplace_back(0x222ULL, encode_position_strand(80u, 0u));
+    pairs.emplace_back(0x222ULL, encode_position_strand(120u, 1u));
+    pairs.emplace_back(0x333ULL, encode_position_strand(145u, 0u));
     pairs.emplace_back(0x444ULL, encode_position_strand(std::uint64_t{0x1'0000'0005ULL}, 1u));
     minimizer_hashmap_fragment_index target_index;
     target_index.build_from_pairs(
@@ -272,9 +312,9 @@ TEST_CASE("vulkan seeding: MPF readback authenticates before canonical publicati
     constexpr std::uint64_t query_length = 64u;
     constexpr std::uint32_t query_span = 15u;
     const std::vector<vk::seed_anchor_wire> valid_wires{
-        {.ref_position = 101u, .query_position = 14u, .is_reverse = 0u,
+        {.ref_position = 114u, .query_position = 14u, .is_reverse = 0u,
          .query_span = 15u, .flags = 0u, .segment_id = 0u},
-        {.ref_position = 105u, .query_position = 40u, .is_reverse = 1u,
+        {.ref_position = 118u, .query_position = 40u, .is_reverse = 1u,
          .query_span = 15u, .flags = 0u, .segment_id = 0u},
     };
 
@@ -296,10 +336,10 @@ TEST_CASE("vulkan seeding: MPF readback authenticates before canonical publicati
     REQUIRE(batch.jobs.front().offset == 0u);
     REQUIRE(batch.jobs.front().count == valid_wires.size());
     const auto expected_anchors = std::vector{
-        std::tuple{std::uint64_t{101u}, std::uint64_t{14u},
+        std::tuple{std::uint64_t{114u}, std::uint64_t{14u},
                    std::uint32_t{0u}, std::uint8_t{15u},
                    std::uint8_t{0u}, std::uint16_t{0u}},
-        std::tuple{std::uint64_t{105u}, std::uint64_t{40u},
+        std::tuple{std::uint64_t{118u}, std::uint64_t{40u},
                    std::uint32_t{1u}, std::uint8_t{15u},
                    std::uint8_t{0u}, std::uint16_t{0u}},
     };
@@ -398,20 +438,16 @@ TEST_CASE("vulkan seeding: mapped sorted-dense two-pass prefix is exact and immu
     std::vector<std::uint64_t> positions{encode_position_strand(3u, 0u),
                                          encode_position_strand(5u, 1u),
                                          encode_position_strand(8u, 0u)};
-    std::uint64_t checksum = idx_ns::k_gpu_source_direct_checksum_seed;
+    const std::uint64_t checksum = idx_ns::gpu_sorted_dense_payload_checksum(controls, positions);
+    // Independent field serialization pins the canonical byte stream and CRC concatenation.
+    idx_ns::crc64_ecma182_accumulator serialized_crc{idx_ns::k_gpu_source_direct_checksum_seed};
     for (const auto& control : controls) {
-        checksum = idx_ns::gpu_source_direct_checksum_word(
-            checksum, control.hash);
-        checksum = idx_ns::gpu_source_direct_checksum_word(
-            checksum, control.pos_offset);
-        for (std::uint64_t i = control.pos_offset;
-             i < control.pos_offset + control.pos_count; ++i) {
-            checksum = idx_ns::gpu_source_direct_checksum_word(
-                checksum, positions[static_cast<std::size_t>(i)]);
-        }
-        checksum = idx_ns::gpu_source_direct_checksum_word(
-            checksum, control.pos_count);
+        serialized_crc.update_little_endian(control.hash);
+        serialized_crc.update_little_endian(control.pos_offset);
+        serialized_crc.update_little_endian(control.pos_count);
     }
+    for (const auto encoded : positions) serialized_crc.update_little_endian(encoded);
+    REQUIRE(serialized_crc.checksum() == checksum);
     const auto validation = seed::validate_mapped_sorted_dense_payload(
         controls, positions, 100u, checksum);
     REQUIRE(validation.canonical_order_checked);
@@ -543,6 +579,47 @@ TEST_CASE("vulkan seeding: mapped sorted-dense two-pass prefix is exact and immu
     REQUIRE_FALSE(seed::validate_mapped_sorted_dense_payload(
         mutated_controls, positions, 100u, checksum).is_valid);
 
+    // Structurally valid payload mutations must still fail the saved CRC.
+    auto changed_hash = controls;
+    ++changed_hash.front().hash;
+    REQUIRE_FALSE(seed::validate_mapped_sorted_dense_payload(
+        changed_hash, positions, 100u, checksum).is_valid);
+    auto changed_strand = positions;
+    changed_strand.back() ^= 1u;
+    REQUIRE_FALSE(seed::validate_mapped_sorted_dense_payload(
+        controls, changed_strand, 100u, checksum).is_valid);
+
+    // A matching recomputed CRC never authorizes malformed structure.
+    const auto rejects_structure = [&positions](const auto& candidate_controls) {
+        return !seed::validate_mapped_sorted_dense_payload(candidate_controls, positions, 100u,
+            idx_ns::gpu_sorted_dense_payload_checksum(candidate_controls, positions)).is_valid;
+    };
+    auto duplicate_hash = controls;
+    duplicate_hash.back().hash = duplicate_hash.front().hash;
+    REQUIRE(rejects_structure(duplicate_hash));
+    auto zero_count = controls;
+    zero_count.front().pos_count = 0u;
+    REQUIRE(rejects_structure(zero_count));
+    auto uncovered_tail = controls;
+    uncovered_tail.pop_back();
+    REQUIRE(rejects_structure(uncovered_tail));
+    auto oversized_count = controls;
+    ++oversized_count.back().pos_count;
+    REQUIRE(rejects_structure(oversized_count));
+    auto out_of_bounds_position = positions;
+    out_of_bounds_position.back() = encode_position_strand(100u, 0u);
+    REQUIRE_FALSE(seed::validate_mapped_sorted_dense_payload(controls, out_of_bounds_position, 100u,
+        idx_ns::gpu_sorted_dense_payload_checksum(controls, out_of_bounds_position)).is_valid);
+
+    // Only active spans participate; capacity tails are not payload bytes.
+    auto extended_controls = controls;
+    extended_controls.push_back({.hash = ~std::uint64_t{0}, .pos_offset = 0u, .pos_count = 0u});
+    auto extended_positions = positions;
+    extended_positions.push_back(~std::uint64_t{0});
+    REQUIRE(idx_ns::gpu_sorted_dense_payload_checksum(
+        std::span<const idx_ns::gpu_minimizer_slot>{extended_controls}.first(controls.size()),
+        std::span<const std::uint64_t>{extended_positions}.first(positions.size())) == checksum);
+
     // Recheck the mapped target before building the prefix. A change after
     // counting must fail before any prefix is returned.
     const auto mutated_second_pass = [
@@ -646,6 +723,8 @@ TEST_CASE("vulkan seeding: anchors match CPU collect_seed_hits (fwd/rev, >2^32)"
     }
 
     const auto idx = build_target();
+    const fixture_seed_source query_source{200u};
+    const fixture_seed_source target_source{idx.target_len, true};
     const auto query = build_query();
     const bioseq::storage::sequence_size_t query_len = 200;
     constexpr std::int32_t max_occ = 500;
@@ -658,9 +737,11 @@ TEST_CASE("vulkan seeding: anchors match CPU collect_seed_hits (fwd/rev, >2^32)"
 
     auto cpu_slab = ch::make_arena_slab<anchor>();
     cpu_slab.reserve(64);
-    ::bioseq::simd::collect_seed_hits<minimap_sketch_data>(
+    const auto cpu_result = ::bioseq::simd::collect_seed_hits<minimap_sketch_data>(
         std::span<const minimap_sketch_data>{query.data(), query.size()},
-        idx, query_len, max_occ, kmer_size, cpu_slab);
+        idx, query_source.view(), target_source.view(),
+        max_occ, kmer_size, cpu_slab);
+    REQUIRE(cpu_result.has_value());
 
     idx_ns::gpu_minimizer_index_cache cache{std::uint64_t{64} << 20};
     const auto key = idx_ns::make_gpu_index_cache_key(idx, idx_ns::gpu_index_cache_identity{});
@@ -671,7 +752,8 @@ TEST_CASE("vulkan seeding: anchors match CPU collect_seed_hits (fwd/rev, >2^32)"
     seed::vulkan_seed_lookup_decline decline{};
     gpu_completion = seed::collect_seed_hits_vulkan<minimap_sketch_data>(
         std::span<const minimap_sketch_data>{query.data(), query.size()},
-        std::nullopt, std::addressof(idx), resident, /*vulkan_enabled=*/true,
+        std::nullopt, std::addressof(idx), resident,
+        /*vulkan_enabled=*/true,
         query_len, max_occ, kmer_size, /*submitted_ordinal=*/0u,
         gpu_batch, /*context_backing_is_admitted=*/false,
         /*fused_frontend=*/false, &decline);
@@ -710,7 +792,8 @@ TEST_CASE("vulkan seeding: anchors match CPU collect_seed_hits (fwd/rev, >2^32)"
     seed::vulkan_seed_lookup_decline fused_decline{};
     fused_completion = seed::collect_seed_hits_vulkan<minimap_sketch_data>(
         std::span<const minimap_sketch_data>{query.data(), query.size()},
-        std::nullopt, std::addressof(idx), resident, /*vulkan_enabled=*/true,
+        std::nullopt, std::addressof(idx), resident,
+        /*vulkan_enabled=*/true,
         query_len, max_occ, kmer_size, /*submitted_ordinal=*/0u,
         fused_batch, /*context_backing_is_admitted=*/false,
         /*fused_frontend=*/true, &fused_decline);
@@ -733,6 +816,8 @@ TEST_CASE("vulkan seeding: non-fused shader consumes sorted-dense resident with 
     }
 
     const auto idx = build_target();
+    const fixture_seed_source query_source{200u};
+    const fixture_seed_source target_source{idx.target_len, true};
     const auto query = build_query();
     constexpr bioseq::storage::sequence_size_t query_len = 200u;
     constexpr std::int32_t max_occ = 500;
@@ -743,9 +828,11 @@ TEST_CASE("vulkan seeding: non-fused shader consumes sorted-dense resident with 
     context::installed_context_scope install{ctx};
     auto cpu_slab = ch::make_arena_slab<anchor>();
     cpu_slab.reserve(64u);
-    ::bioseq::simd::collect_seed_hits<minimap_sketch_data>(
+    const auto cpu_result = ::bioseq::simd::collect_seed_hits<minimap_sketch_data>(
         std::span<const minimap_sketch_data>{query.data(), query.size()},
-        idx, query_len, max_occ, kmer_size, cpu_slab);
+        idx, query_source.view(), target_source.view(),
+        max_occ, kmer_size, cpu_slab);
+    REQUIRE(cpu_result.has_value());
 
     const auto plan = idx_ns::plan_gpu_index_materialization(
         idx.table_size(), idx.positions.size(),
@@ -784,7 +871,8 @@ TEST_CASE("vulkan seeding: non-fused shader consumes sorted-dense resident with 
     seed::vulkan_seed_lookup_decline decline{};
     completion = seed::collect_seed_hits_vulkan<minimap_sketch_data>(
         std::span<const minimap_sketch_data>{query.data(), query.size()},
-        std::nullopt, std::addressof(idx), resident, /*vulkan_enabled=*/true,
+        std::nullopt, std::addressof(idx), resident,
+        /*vulkan_enabled=*/true,
         query_len, max_occ, kmer_size, /*submitted_ordinal=*/3u,
         gpu_batch, /*context_backing_is_admitted=*/false,
         /*fused_frontend=*/false, &decline);
@@ -825,7 +913,6 @@ TEST_CASE("vulkan seeding: capacity+1 radix is stable on real GPU for odd/even p
             std::span<std::pair<std::uint64_t, std::uint64_t>>{
                 pairs.data(), pairs.size()},
             target_length);
-
         std::vector<minimap_sketch_data> query;
         query.reserve(anchor_count);
         for (std::uint32_t ordinal = 0; ordinal < anchor_count; ++ordinal) {
@@ -918,7 +1005,8 @@ TEST_CASE("vulkan seeding: empty result when no query minimizer hits the target"
     seed::vulkan_seed_lookup_decline decline{};
     const bool ok = seed::collect_seed_hits_vulkan<minimap_sketch_data>(
         std::span<const minimap_sketch_data>{query.data(), query.size()},
-        std::nullopt, std::addressof(idx), resident, true, 200, 500, 15,
+        std::nullopt, std::addressof(idx), resident,
+        true, 200, 500, 15,
         /*submitted_ordinal=*/11u,
         gpu_batch, /*context_backing_is_admitted=*/false,
         /*fused_frontend=*/false, &decline);
@@ -949,7 +1037,8 @@ TEST_CASE("vulkan seeding: empty query succeeds without fabricated dispatch stat
 
     REQUIRE(seed::collect_seed_hits_vulkan<minimap_sketch_data>(
         std::span<const minimap_sketch_data>{empty.data(), empty.size()},
-        std::nullopt, std::addressof(idx), nullptr, /*vulkan_enabled=*/true,
+        std::nullopt, std::addressof(idx), nullptr,
+        /*vulkan_enabled=*/true,
         /*query_len=*/200u, /*max_occ=*/500, /*kmer_size=*/15,
         /*submitted_ordinal=*/12u,
         batch, /*context_backing_is_admitted=*/false,
@@ -1012,7 +1101,6 @@ TEST_CASE("vulkan seeding: typed decline maps pre-dispatch shape predicates",
         &decline));
     REQUIRE(decline.reason
             == seed::vulkan_seed_lookup_decline_reason::invalid_kmer_size);
-
     REQUIRE_FALSE(seed::collect_seed_hits_vulkan<minimap_sketch_data>(
         std::span<const minimap_sketch_data>{query.data(), query.size()},
         std::nullopt,
@@ -1175,5 +1263,6 @@ TEST_CASE("vulkan seeding: every typed decline reason has a stable metric name",
                 != "unknown");
     }
 }
+
 
 }  // namespace

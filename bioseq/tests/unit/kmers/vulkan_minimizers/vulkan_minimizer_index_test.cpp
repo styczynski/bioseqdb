@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 import std;
+import bioseq.seeding.vulkan;
 import bioseq.tests.unit.kmers.vulkan_minimizers_support;
 
 using namespace seq::literals;
@@ -155,14 +156,16 @@ TEST_CASE("vulkan minimizer: exact ungated count and seed arena trim preserve ad
         .char_mask = upload.char_mask,
         .padding_letters = upload.padding_letters,
     };
-    runtime.prepare_target_index_pipelines(target_index_params);
+    runtime.prepare_target_index_pipelines(
+        vk::make_vulkan_rank_lut<decltype(sequence)>(0u), target_index_params);
     const std::uint64_t target_index_pipeline_metadata =
         runtime.pipeline_cache_metadata_reserved_bytes();
     REQUIRE(target_index_pipeline_metadata >= cache_metadata_before);
-    runtime.prepare_target_index_pipelines(target_index_params);
+    runtime.prepare_target_index_pipelines(
+        vk::make_vulkan_rank_lut<decltype(sequence)>(0u), target_index_params);
     REQUIRE(runtime.pipeline_cache_metadata_reserved_bytes() == target_index_pipeline_metadata);
     const std::uint64_t pessimistic_capacity =
-        vk::estimate_vulkan_minimizer_capacity(sequence.bp_size(), 10u);
+        vk::estimate_vulkan_minimizer_capacity(sequence.bp_size(), 10u, 0u);
     vk::vulkan_sketch_decline decline{};
     auto built =
         vk::build_gpu_index_on_device<minimap_sketch_data>(sequence_view, 10u, 15u, {}, &decline);
@@ -226,7 +229,6 @@ TEST_CASE("vulkan minimizer: exact ungated count and seed arena trim preserve ad
     REQUIRE(resident->positions.buffer_handle == positions_handle);
     REQUIRE(resident->slots.allocation_bytes == slots_allocation);
     REQUIRE(resident->positions.allocation_bytes == positions_allocation);
-    const std::uint64_t adopted_reservation = admission.reserved_bytes();
     const std::uint64_t cache_metadata_at_adoption =
         runtime.pipeline_cache_metadata_reserved_bytes();
     REQUIRE(cache_metadata_at_adoption >= cache_metadata_before);
@@ -236,6 +238,7 @@ TEST_CASE("vulkan minimizer: exact ungated count and seed arena trim preserve ad
     // and position allocations for the next call.
     const auto query = cpu_sketch<minimap_sketch_data>(dna4_fixture, 10u, 15u);
     REQUIRE_FALSE(query.empty());
+    const std::uint64_t adopted_reservation = admission.reserved_bytes();
     const vk::gpu_seed_inputs inputs{
         .host_minimizer_bytes =
             std::as_bytes(std::span<const minimap_sketch_data>{query.data(), query.size()}),
@@ -286,7 +289,7 @@ TEST_CASE("vulkan minimizer: exact ungated count and seed arena trim preserve ad
         bioseq::common::saturating_add(baseline, steady_cache_metadata - cache_metadata_before));
 }
 
-TEST_CASE("vulkan minimizer: ungated all-N target publishes a validated empty index",
+TEST_CASE("vulkan minimizer: ungated incomplete window publishes a validated empty index",
           "[component:bioseq][layer:unit][feature:index][resource:gpu]") {
     if (!vulkan_ready()) {
         SUCCEED("no hardware Vulkan device; skipped");
@@ -294,13 +297,17 @@ TEST_CASE("vulkan minimizer: ungated all-N target publishes a validated empty in
     }
 
     using seq_type = sequence_custom_alphabet<seq::dna5, std::uint64_t>;
-    std::vector<seq::dna5> all_n = "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN"_dna5;
+    constexpr std::size_t window_size = 10u;
+    constexpr std::size_t kmer_size = 15u;
+    // Exact DNA5 excludes N; the ungated GPU count must still publish an empty index.
+    std::vector<seq::dna5> all_n(kmer_size + window_size - 2u, 'N'_dna5);
     auto sequence = compact_sequence_range<seq_type>(all_n);
     auto sequence_owner = bioseq::storage::make_resident_lazy_sequence(sequence);
     const auto sequence_view = bioseq::storage::make_lazy_sequence_view(sequence_owner);
     vk::vulkan_sketch_decline decline{};
     auto built =
-        vk::build_gpu_index_on_device<minimap_sketch_data>(sequence_view, 10u, 15u, {}, &decline);
+        vk::build_gpu_index_on_device<minimap_sketch_data>(
+            sequence_view, window_size, kmer_size, {}, &decline);
     INFO(vk::format_vulkan_sketch_decline(decline));
     REQUIRE(built.has_value());
     REQUIRE(built->valid);
@@ -357,10 +364,10 @@ TEST_CASE("vulkan minimizer: gated empty target retains count-dominant pretrim p
                                             true};
 
     using seq_type = sequence_custom_alphabet<seq::dna5, std::uint64_t>;
-    std::vector<seq::dna5> all_n(256u);
-    for (auto& letter : all_n)
-        letter.assign_rank(4u);
-    compact_sequence_range<seq_type> sequence{all_n};
+    std::vector<seq::dna5> all_t(256u);
+    for (auto& letter : all_t)
+        seqan3::assign_char_to('T', letter);
+    compact_sequence_range<seq_type> sequence{all_t};
     auto sequence_owner = bioseq::storage::make_resident_lazy_sequence(sequence);
     const auto sequence_view = bioseq::storage::make_lazy_sequence_view(sequence_owner);
     auto built = vk::build_gpu_index_on_device<minimap_sketch_data>(sequence_view, 10u, 15u, gate);
@@ -375,7 +382,7 @@ TEST_CASE("vulkan minimizer: gated empty target retains count-dominant pretrim p
     REQUIRE(built->ownership.arena_trimmed_before_permit_shrink == 1u);
 }
 
-TEST_CASE("vulkan minimizer: exact target count may exceed planning estimate",
+TEST_CASE("vulkan minimizer: tied endpoints exceed source length within the count bound",
           "[component:bioseq][layer:unit][feature:index][resource:gpu]") {
     if (!vulkan_ready()) {
         SUCCEED("no hardware Vulkan device; skipped");
@@ -385,15 +392,21 @@ TEST_CASE("vulkan minimizer: exact target count may exceed planning estimate",
     constexpr std::size_t dense_bp = 8'192u;
     constexpr std::size_t window_size = 10u;
     constexpr std::size_t kmer_size = 15u;
-    std::vector<seq::dna4> repeated_a(dense_bp);
+    std::vector<seq::aa27> repeated_a(dense_bp);
     for (auto& base : repeated_a) {
         base.assign_rank(0u);
     }
-    const std::uint64_t estimate = vk::estimate_vulkan_minimizer_capacity(dense_bp, window_size);
+    const std::uint64_t hard_bound = vk::target_minimizer_count_upper_bound(
+        dense_bp, static_cast<std::uint32_t>(kmer_size),
+        bioseq::minimizers::k_bounded_nthash_scheme_id);
+    const std::uint64_t estimate = std::min(
+        vk::estimate_vulkan_minimizer_capacity(dense_bp, window_size,
+            bioseq::minimizers::k_bounded_nthash_scheme_id), hard_bound);
     const auto scalar = cpu_sketch<minimap_sketch_data>(repeated_a, window_size, kmer_size);
-    REQUIRE(scalar.size() > estimate);
+    REQUIRE(scalar.size() > dense_bp);
+    REQUIRE(scalar.size() <= estimate);
 
-    using seq_type = sequence_custom_alphabet<seq::dna4, std::uint64_t>;
+    using seq_type = sequence_custom_alphabet<seq::aa27, std::uint64_t>;
     auto sequence = compact_sequence_range<seq_type>(repeated_a);
     auto sequence_owner = bioseq::storage::make_resident_lazy_sequence(sequence);
     const auto sequence_view = bioseq::storage::make_lazy_sequence_view(sequence_owner);
@@ -403,10 +416,11 @@ TEST_CASE("vulkan minimizer: exact target count may exceed planning estimate",
     INFO(vk::format_vulkan_sketch_decline(decline));
     REQUIRE(built.has_value());
     REQUIRE(built->valid);
-    REQUIRE(built->position_count > estimate);
+    REQUIRE(built->position_count > dense_bp);
+    REQUIRE(built->position_count <= hard_bound);
     REQUIRE(built->position_count == scalar.size());
     REQUIRE(built->ownership.target_minimizer_capacity_estimate == estimate);
-    REQUIRE(built->ownership.capacity_estimate_underestimated == 1u);
+    REQUIRE(built->ownership.capacity_estimate_underestimated == 0u);
     REQUIRE(built->ownership.counted_minimizer_count == built->position_count);
     REQUIRE(built->ownership.verified_emit_count == built->position_count);
     REQUIRE(built->ownership.count_emit_parity_verified == 1u);
@@ -416,11 +430,14 @@ TEST_CASE("vulkan minimizer: exact target count may exceed planning estimate",
         .target_len = built->target_len,
         .table_size = built->occupied_slots,
         .position_count = built->position_count,
+        .alphabet_size = seqan3::alphabet_size<seq::aa27>,
+        .alphabet_code = supported_biological_alphabets::index_of<seq::aa27>(),
+        .seed_policy_id = bioseq::minimizers::k_bounded_nthash_scheme_id,
     };
     auto adopted = idx::adopt_gpu_built_index(vk::runtime::instance(), std::move(*built), key);
     REQUIRE(adopted.has_value());
     REQUIRE((*adopted)->position_count == scalar.size());
-    REQUIRE((*adopted)->ownership.capacity_estimate_underestimated == 1u);
+    REQUIRE((*adopted)->ownership.capacity_estimate_underestimated == 0u);
 }
 
 TEST_CASE(

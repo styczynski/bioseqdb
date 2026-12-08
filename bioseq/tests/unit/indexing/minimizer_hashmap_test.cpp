@@ -77,7 +77,7 @@ TEST_CASE("exact_simd indexing bridge is linked, exact, and instrumented",
     const auto range_view = bioseq::storage::make_lazy_sequence_view(range_owner);
     sketch_collector exact_collector;
 #if HWY_TARGET == HWY_SCALAR
-    REQUIRE_THROWS_AS((void)bioseq::indexing::collect_exact_simd_index_range_or_throw(
+    REQUIRE_THROWS_AS((void)bioseq::indexing::collect_exact_simd_index_range_or_throw<bioseq::minimizers::minimap_sketch_data>(
                           exact_collector,
                           range_view,
                           fixed_alphabet_code<::seq::dna4>(),
@@ -90,7 +90,7 @@ TEST_CASE("exact_simd indexing bridge is linked, exact, and instrumented",
                           "bridge contract"),
                       bioseq::indexing::exact_simd_index_runtime_error);
 #else
-    const auto stats = bioseq::indexing::collect_exact_simd_index_range_or_throw(
+    const auto stats = bioseq::indexing::collect_exact_simd_index_range_or_throw<bioseq::minimizers::minimap_sketch_data>(
         exact_collector,
         range_view,
         fixed_alphabet_code<::seq::dna4>(),
@@ -134,7 +134,7 @@ TEST_CASE("exact_simd indexing bridge preserves DNA5 nt4 reset behavior and stat
     const auto no_n_view = bioseq::storage::make_lazy_sequence_view(no_n_owner);
     sketch_collector no_n_exact_collector;
     sketch_collector mismatched_alphabet_collector;
-    REQUIRE_THROWS_AS((void)bioseq::indexing::collect_exact_simd_index_range_or_throw(
+    REQUIRE_THROWS_AS((void)bioseq::indexing::collect_exact_simd_index_range_or_throw<bioseq::minimizers::minimap_sketch_data>(
                           mismatched_alphabet_collector,
                           no_n_view,
                           fixed_alphabet_code<::seq::dna4>(),
@@ -147,7 +147,7 @@ TEST_CASE("exact_simd indexing bridge preserves DNA5 nt4 reset behavior and stat
                           "DNA5 bridge mismatched alphabet evidence"),
                       bioseq::indexing::exact_simd_index_runtime_error);
 #if HWY_TARGET == HWY_SCALAR
-    REQUIRE_THROWS_AS((void)bioseq::indexing::collect_exact_simd_index_range_or_throw(
+    REQUIRE_THROWS_AS((void)bioseq::indexing::collect_exact_simd_index_range_or_throw<bioseq::minimizers::minimap_sketch_data>(
                           no_n_exact_collector,
                           no_n_view,
                           fixed_alphabet_code<::seq::dna5>(),
@@ -160,7 +160,7 @@ TEST_CASE("exact_simd indexing bridge preserves DNA5 nt4 reset behavior and stat
                           "DNA5 bridge contract"),
                       bioseq::indexing::exact_simd_index_runtime_error);
 #else
-    const auto no_n_stats = bioseq::indexing::collect_exact_simd_index_range_or_throw(
+    const auto no_n_stats = bioseq::indexing::collect_exact_simd_index_range_or_throw<bioseq::minimizers::minimap_sketch_data>(
         no_n_exact_collector,
         no_n_view,
         fixed_alphabet_code<::seq::dna5>(),
@@ -190,7 +190,7 @@ TEST_CASE("exact_simd indexing bridge preserves DNA5 nt4 reset behavior and stat
     auto with_n_owner = bioseq::storage::make_resident_lazy_sequence(with_n_range);
     const auto with_n_view = bioseq::storage::make_lazy_sequence_view(with_n_owner);
     sketch_collector with_n_collector;
-    const auto with_n_stats = bioseq::indexing::collect_exact_simd_index_range_or_throw(
+    const auto with_n_stats = bioseq::indexing::collect_exact_simd_index_range_or_throw<bioseq::minimizers::minimap_sketch_data>(
         with_n_collector,
         with_n_view,
         fixed_alphabet_code<::seq::dna5>(),
@@ -258,14 +258,14 @@ TEST_CASE("minimizer_hashmap_fragment_index build(vector) + lookup",
     REQUIRE(idx.lookup(/*absent*/ 999).empty());
 }
 
-TEST_CASE("transient minimizer index preserves the XXL 30-bit radix-key domain",
+TEST_CASE("transient minimizer index preserves the XXL 32-bit radix-key domain",
           "[component:bioseq][layer:unit][feature:index]") {
-    using xxl_minimizer_type = minimizer_representation<33u, 15u>;
-    static_assert(xxl_minimizer_type::layout_type::k_hash_bits == 30u);
+    using xxl_minimizer_type = minimizer_representation<31u, 32u>;
+    static_assert(xxl_minimizer_type::layout_type::k_hash_bits == 32u);
     static_assert(sizeof(xxl_minimizer_type) == sizeof(std::uint64_t));
 
     constexpr std::uint64_t low_key = 0x0000'0021u;
-    constexpr std::uint64_t high_key = (std::uint64_t{1} << 30u) - 2u;
+    constexpr std::uint64_t high_key = (std::uint64_t{1} << 32u) - 1u;
     std::vector<xxl_minimizer_type> sketches{
         xxl_minimizer_type{/*kmer*/ high_key, /*pos*/ 499'999'991u, /*strand*/ 1u},
         xxl_minimizer_type{/*kmer*/ low_key, /*pos*/ 17u, /*strand*/ 0u},
@@ -290,29 +290,26 @@ TEST_CASE("transient minimizer index preserves the XXL 30-bit radix-key domain",
 
 TEST_CASE("transient minimizer index preserves the 128-bit representation kmer domain",
           "[component:bioseq][layer:unit][feature:index]") {
-    using wide_minimizer_type = minimizer_representation<28u, 30u>;
-    static_assert(wide_minimizer_type::layout_type::k_hash_bits > 64u);
+    using wide_minimizer_type = minimizer_representation<63u, 64u>;
+    static_assert(wide_minimizer_type::layout_type::k_hash_bits ==
+                  std::numeric_limits<std::uint64_t>::digits);
     static_assert(sizeof(wide_minimizer_type) == 2u * sizeof(std::uint64_t));
     static_assert(
         std::is_same_v<decltype(std::declval<const wide_minimizer_type&>().kmer()), std::uint64_t>);
 
-    // Use hashes above 32 bits to catch narrowing during radix sorting.
-    // This record exposes 56 hash bits beside its eight-bit span.
+    // Exercise the complete 64-bit hash domain to catch narrowing during radix sorting.
     constexpr std::uint64_t low_key = 0x0000'0001'2345'6789ULL;
-    constexpr std::uint64_t high_key = 0x00FE'DCBA'9876'5432ULL;
+    constexpr std::uint64_t high_key = (std::numeric_limits<std::uint64_t>::max)();
     std::vector<wide_minimizer_type> sketches{
         wide_minimizer_type{/*kmer*/ high_key,
                             /*pos*/ 200'000'003u,
-                            /*strand*/ 1u,
-                            /*span*/ 30u},
+                            /*strand*/ 1u},
         wide_minimizer_type{/*kmer*/ low_key,
                             /*pos*/ 19u,
-                            /*strand*/ 0u,
-                            /*span*/ 30u},
+                            /*strand*/ 0u},
         wide_minimizer_type{/*kmer*/ high_key,
                             /*pos*/ 123'456'789u,
-                            /*strand*/ 0u,
-                            /*span*/ 30u},
+                            /*strand*/ 0u},
     };
 
     bioseq::indexing::minimizer_hashmap_fragment_index index;

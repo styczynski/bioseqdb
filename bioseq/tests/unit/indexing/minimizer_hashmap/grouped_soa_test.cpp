@@ -67,7 +67,8 @@ TEST_CASE("grouped-SoA derives exact H P C O boundaries and SoA offsets",
     STATIC_REQUIRE(shape(16u, 32'768u, 65'534u)->hash_width == minimizer_scalar_width::u32);
     STATIC_REQUIRE(shape(17u, 32'768u, 65'534u)->hash_width == minimizer_scalar_width::u64);
     STATIC_REQUIRE(shape(31u, 32'768u, 65'534u).has_value());
-    STATIC_REQUIRE_FALSE(shape(32u, 32'768u, 65'534u).has_value());
+    STATIC_REQUIRE(shape(32u, 32'768u, 65'534u)->hash_width == minimizer_scalar_width::u64);
+    STATIC_REQUIRE_FALSE(shape(33u, 32'768u, 65'534u).has_value());
     STATIC_REQUIRE(
         derive_grouped_soa_minimizer_profile(k_minimap_scheme_identity,
                                              k_minimizer_persisted_dna5_alphabet_code,
@@ -81,7 +82,7 @@ TEST_CASE("grouped-SoA derives exact H P C O boundaries and SoA offsets",
                        k_minimizer_persisted_dna5_alphabet_code,
                        20u, 32'768u, 65'534u)->hash_width == minimizer_scalar_width::u32);
     STATIC_REQUIRE_FALSE(
-        derive_grouped_soa_minimizer_profile(k_minimap_scheme_identity, 4u, 15u, 32'768u, 65'534u)
+        derive_grouped_soa_minimizer_profile(k_minimap_scheme_identity, supported_biological_alphabets::alphabet_count, 15u, 32'768u, 65'534u)
             .has_value());
     STATIC_REQUIRE(derive_grouped_soa_minimizer_profile(k_bounded_nthash_u32_r7_sum_scheme_identity,
                                                         k_minimizer_persisted_dna4_alphabet_code,
@@ -103,6 +104,11 @@ TEST_CASE("grouped-SoA derives exact H P C O boundaries and SoA offsets",
                                              32'768u,
                                              65'534u)
             .has_value());
+
+    STATIC_REQUIRE(derive_grouped_soa_minimizer_profile(
+        k_bounded_nthash_u32_r7_sum_scheme_identity,
+        supported_biological_alphabets::index_of<seq::aa27>(), 31u, 32'768u, 65'534u)
+        ->hash_width == minimizer_scalar_width::u32);
 
     constexpr auto scalar_layout =
         bioseq::minimizers::select_minimizer_physical_layout<seq::dna4, std::uint64_t>(
@@ -290,12 +296,13 @@ TEST_CASE("READY identity uses generated fragment and sequence position classes"
     STATIC_REQUIRE(fragment_identity.has_value());
     STATIC_REQUIRE(sequence_identity.has_value());
     STATIC_REQUIRE(fragment_identity->physical_record_id ==
-                   bioseq::minimizers::minimizer_physical_record_id::minimizer_record_l15_k15);
+                   bioseq::minimizers::minimizer_physical_record_id::minimizer_record_l15_h32);
     STATIC_REQUIRE(fragment_identity->record_position_log2 == 15u);
     STATIC_REQUIRE(sequence_identity->physical_record_id ==
-                   bioseq::minimizers::minimizer_physical_record_id::minimizer_record_l28_k15);
+                   bioseq::minimizers::minimizer_physical_record_id::minimizer_record_l28_h32);
     STATIC_REQUIRE(sequence_identity->record_position_log2 == 28u);
-    STATIC_REQUIRE(fragment_identity->payload_layout_abi_revision == 1u);
+    STATIC_REQUIRE(fragment_identity->payload_layout_abi_revision
+                   == k_grouped_soa_payload_layout_abi_revision);
 
     constexpr auto dna5_reference_layout =
         bioseq::minimizers::select_minimizer_physical_layout<seq::dna5, std::uint64_t>(
@@ -331,7 +338,9 @@ TEST_CASE("READY identity uses generated fragment and sequence position classes"
         32u,
         20u,
         15u);
-    REQUIRE_FALSE(narrow_reference_k20.has_value());
+    // Packed source words and exact rolling hash lanes have independent widths.
+    REQUIRE(narrow_reference_k20.has_value());
+    REQUIRE(narrow_reference_k20->packed_storage_bits == 32u);
     const auto wide_reference_k20 = select_minimizer_generation_algorithm_identity_runtime(
         minimizer_algorithm::simd_minimap2_reference,
         32'768u,
@@ -341,6 +350,9 @@ TEST_CASE("READY identity uses generated fragment and sequence position classes"
         15u);
     REQUIRE(wide_reference_k20.has_value());
     REQUIRE(wide_reference_k20->packed_storage_bits == 64u);
+    REQUIRE(narrow_reference_k20->physical_record_id == wide_reference_k20->physical_record_id);
+    REQUIRE(narrow_reference_k20->hash_bits == wide_reference_k20->hash_bits);
+    REQUIRE(narrow_reference_k20->highway_owner_id == wide_reference_k20->highway_owner_id);
     REQUIRE(wide_reference_k20->runtime_kmer_size == 20u);
     REQUIRE(wide_reference_k20->runtime_window_size == 15u);
     REQUIRE(minimizer_sketch_backend_for_effective_algorithm(
@@ -396,8 +408,8 @@ TEST_CASE("K20 query owner preserves its generated record width and position ide
     const auto layout = select_minimizer_physical_layout<seq::dna4, std::uint64_t>(
         minimizer_algorithm::simd_minimap2_reference, 100'000u, 20u, 15u);
     REQUIRE(layout.hash_width == minimizer_scalar_width::u64);
-    REQUIRE(layout.physical_kmer_size == 20u);
-    REQUIRE(layout.record_position_log2 == 20u);
+    REQUIRE(layout.hash_bits == 40u);
+    REQUIRE(layout.record_position_log2 == 23u);
 
     const bool checked = visit_minimizer_physical_layout(
         layout,
@@ -499,6 +511,9 @@ TEST_CASE("grouped-SoA fixed records use exact 176-byte and 128-byte layouts",
     constexpr auto encoded_manifest = encode_minimizer_generation_manifest(manifest);
     STATIC_REQUIRE(encoded_manifest.has_value());
     STATIC_REQUIRE(encoded_manifest->size() == 176u);
+    // Independent wire fixture: GPU ABI 4 at byte 108; producer revision 2 at
+    // byte 127; l15_h32 record ID 12 at byte 164; payload ABI 2 at byte 168.
+    // The scalar Highway owner at byte 166 remains 0.
     constexpr std::array<std::byte, 176> expected_manifest{
         b(0x47), b(0x4f), b(0x49), b(0x42), b(0x05), b(0x00), b(0xb0), b(0x00), b(0x08), b(0x07),
         b(0x06), b(0x05), b(0x04), b(0x03), b(0x02), b(0x01), b(0x18), b(0x17), b(0x16), b(0x15),
@@ -510,19 +525,19 @@ TEST_CASE("grouped-SoA fixed records use exact 176-byte and 128-byte layouts",
         b(0x62), b(0x61), b(0x78), b(0x77), b(0x76), b(0x75), b(0x74), b(0x73), b(0x72), b(0x71),
         b(0x10), b(0x0f), b(0x0e), b(0x0d), b(0x0c), b(0x0b), b(0x0a), b(0x09), b(0x03), b(0x00),
         b(0x00), b(0x00), b(0x44), b(0x33), b(0x22), b(0x11), b(0x88), b(0x77), b(0x66), b(0x55),
-        b(0x00), b(0x00), b(0x08), b(0x00), b(0x0f), b(0x00), b(0x0a), b(0x00), b(0x03), b(0x00),
+        b(0x00), b(0x00), b(0x08), b(0x00), b(0x0f), b(0x00), b(0x0a), b(0x00), b(0x04), b(0x00),
         b(0x00), b(0x00), b(0x08), b(0x00), b(0x00), b(0x00), b(0x00), b(0x00), b(0x00), b(0x00),
-        b(0x02), b(0x00), b(0x00), b(0x00), b(0x00), b(0x00), b(0x01), b(0x01), b(0x53), b(0x4f),
+        b(0x02), b(0x00), b(0x00), b(0x00), b(0x00), b(0x00), b(0x01), b(0x02), b(0x53), b(0x4f),
         b(0x49), b(0x42), b(0x02), b(0x00), b(0x30), b(0x00), b(0x04), b(0x02), b(0x02), b(0x01),
         b(0x01), b(0x01), b(0x02), b(0x00), b(0xff), b(0xff), b(0xff), b(0x3f), b(0x00), b(0x00),
         b(0x00), b(0x00), b(0x0a), b(0x00), b(0x00), b(0x00), b(0x00), b(0x00), b(0x00), b(0x00),
-        b(0x00), b(0x00), b(0x0f), b(0x00), b(0x01), b(0x00), b(0x00), b(0x00), b(0x01), b(0x00),
+        b(0x00), b(0x00), b(0x0f), b(0x00), b(0x0c), b(0x00), b(0x00), b(0x00), b(0x02), b(0x00),
         b(0x00), b(0x00), b(0x00), b(0x00), b(0x00), b(0x00),
     };
     STATIC_REQUIRE(*encoded_manifest == expected_manifest);
     STATIC_REQUIRE(test_read_le<std::uint16_t>(*encoded_manifest, 4) == 5u);
     STATIC_REQUIRE(test_read_le<std::uint16_t>(*encoded_manifest, 6) == 176u);
-    STATIC_REQUIRE(test_read_le<std::uint32_t>(*encoded_manifest, 108) == 3u);
+    STATIC_REQUIRE(test_read_le<std::uint32_t>(*encoded_manifest, 108) == 4u);
     STATIC_REQUIRE(test_read_le<std::uint32_t>(*encoded_manifest, 128) ==
                    k_grouped_soa_extension_magic);
     STATIC_REQUIRE(test_read_le<std::uint16_t>(*encoded_manifest, 132) == 2u);
@@ -541,9 +556,9 @@ TEST_CASE("grouped-SoA fixed records use exact 176-byte and 128-byte layouts",
     STATIC_REQUIRE(test_read_le<std::uint8_t>(*encoded_manifest, 161) == 0u);
     STATIC_REQUIRE(test_read_le<std::uint8_t>(*encoded_manifest, 162) == 15u);
     STATIC_REQUIRE((*encoded_manifest)[163] == std::byte{0});
-    STATIC_REQUIRE(test_read_le<std::uint16_t>(*encoded_manifest, 164) == 1u);
+    STATIC_REQUIRE(test_read_le<std::uint16_t>(*encoded_manifest, 164) == 12u);
     STATIC_REQUIRE(test_read_le<std::uint16_t>(*encoded_manifest, 166) == 0u);
-    STATIC_REQUIRE(test_read_le<std::uint16_t>(*encoded_manifest, 168) == 1u);
+    STATIC_REQUIRE(test_read_le<std::uint16_t>(*encoded_manifest, 168) == 2u);
     constexpr auto decoded_manifest =
         decode_minimizer_generation_manifest(std::span<const std::byte>{*encoded_manifest});
     STATIC_REQUIRE(decoded_manifest.has_value());

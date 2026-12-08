@@ -3,34 +3,66 @@
  * Compare and hash sequence contents for SQL operators and indexes.
  *
  * Alphabet binding and alphabet code come before  the letters in the ordering.
- * Values with the same alphabet compare by letter rank, regardless of storage
- * width or piece-tree shape. Unbound values compare their text bytes.
+ * Ordinary values with the same alphabet compare by letter rank; CIGAR values
+ * use reported matches and descending match intervals before letter rank.
+ * Equality ignores storage width and piece-tree shape. Unbound values compare
+ * their text bytes.
  */
 module;
 
 #include <algorithm>
 #include <array>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
+#include <functional>
 #include <limits>
+#include <memory>
+#include <new>
 #include <span>
+#include <stdexcept>
+
+#include <libassert/assert.hpp>
 
 #include <bioseq/pg_compat.h>
 extern "C" {
 #include "utils/expandeddatum.h"
 }
 
-export module bioseq.postgres.types.compact_sequence:content;
+export module bioseq.postgres.types.compact_sequence.content;
 
 import bioseq.codegen.sql.annotation_model;
-import :flat_abi;
-import :tree_types;
-import :view_session;
-import :packed_output;
+import bioseq.postgres.types.compact_sequence;
 import bioseq.storage.lazy_sequence;
+import bioseq.common.context;
+import bioseq.postgres.support.sql_boundary;
+import bioseq.sequences;
+import bioseq.sequences.cigar;
+import bioseq.sequences.cigar_alphabet;
 
 namespace {
+
+/** Borrow a function's allocator service only when a residual profile tie needs it. */
+struct pg_cigar_comparison_scratch_provider {
+    bioseq::postgres::support::function_call_context const& call;
+
+    /** Acquire function-lifetime admitted scratch, without retaining input values. */
+    [[nodiscard]] std::expected<std::reference_wrapper<context::context>, bioseq::cigar_error>
+    acquire() {
+        try {
+            return std::ref(acquire_pg_sequence_admitted_context(
+                call.function_memory_context(), call.function_extra()));
+        } catch (const std::bad_alloc&) {
+            return std::unexpected(bioseq::cigar_error{
+                bioseq::cigar_error_code::allocation_rejected});
+        } catch (const std::length_error&) {
+            return std::unexpected(bioseq::cigar_error{
+                bioseq::cigar_error_code::output_too_large});
+        }
+    }
+};
 
 struct content_operand {
     Datum dispatch;
@@ -186,10 +218,43 @@ inline void read_unbound_chunk(
 
 } // namespace
 
+template<bool p_match_order>
 [[nodiscard]] inline int seq_compare_internal(
     Datum left_input,
-    Datum right_input)
+    Datum right_input,
+    bioseq::postgres::support::function_call_context const* call = nullptr)
 {
+    const auto left_header = classify_and_describe_sequence_header(left_input);
+    const auto right_header = classify_and_describe_sequence_header(right_input);
+    if (left_header.alphabet_bound && right_header.alphabet_bound
+        && pgseq_is_cigar_alphabet(left_header.alphabet_code)
+        && pgseq_is_cigar_alphabet(right_header.alphabet_code)
+        && left_header.kind != pg_sequence_datum_kind::locator
+        && right_header.kind != pg_sequence_datum_kind::locator) {
+        // The read backend performs full flat validation exactly once. Do not
+        // validate through content_operand and then repeat it during promotion.
+        if constexpr (p_match_order) {
+            DEBUG_ASSERT(call != nullptr, "CIGAR ordering requires an explicit scratch provider");
+            pg_cigar_comparison_scratch_provider scratch{*call};
+            const auto comparison = with_pg_cigar_sequences<
+                std::expected<std::strong_ordering, bioseq::cigar_error>>(
+                left_input, right_input,
+                [&scratch](auto& backend, auto left_view, auto right_view) {
+                    return bioseq::compare_cigar(backend, left_view, right_view, scratch);
+                });
+            if (!comparison) pg_raise_cigar_error(comparison.error());
+            return *comparison < 0 ? -1 : *comparison > 0 ? 1 : 0;
+        } else {
+            const auto equal = with_pg_cigar_sequences<
+                std::expected<bool, bioseq::cigar_error>>(
+                left_input, right_input,
+                [](auto& backend, auto left_view, auto right_view) {
+                    return bioseq::equal_cigar(backend, left_view, right_view);
+                });
+            if (!equal) pg_raise_cigar_error(equal.error());
+            return *equal ? 0 : 1;
+        }
+    }
     content_operand left = describe_content_operand(left_input);
     content_operand right = describe_content_operand(right_input);
     if (left.descriptor.kind == pg_sequence_datum_kind::locator
@@ -210,9 +275,18 @@ inline void read_unbound_chunk(
     } else {
         result = with_pg_sequence_views<int>(
             left_input, right_input,
-            [](auto left_view, auto right_view) {
-                return bioseq::storage::compare_lazy_sequences(
-                    left_view, right_view);
+            [](auto left_view, auto right_view) -> int {
+                using alphabet = typename decltype(left_view)::alphabet_type;
+                if constexpr (!bioseq::cigar_operation_alphabet<alphabet>) {
+                    return bioseq::storage::compare_lazy_sequences(
+                        left_view, right_view);
+                } else {
+                    bioseq::postgres::support::invoke_pg_as_cpp([] {
+                        ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR),
+                            errmsg("bioseq biological comparison alphabet dispatch mismatch")));
+                    });
+                    __builtin_unreachable();
+                }
             });
     }
     release_content_operand(left);
@@ -225,8 +299,10 @@ export namespace bioseq::pg_types::sql_routines {
 /**
  * @brief Compare two sequences by alphabet binding, alphabet code, and content.
  * Unbound values sort before bound values and compare by text bytes. Bound
- * values sort by alphabet code, then lexicographically by letter rank. A
- * shorter equal prefix sorts first. Packing width and piece-tree layout do
+ * values sort by alphabet code, then by their alphabet's sequence order.
+ * CIGAR prioritizes reported matches and match intervals before rank order.
+ * Other alphabets compare ranks, with a shorter equal prefix first. Packing
+ * width and piece-tree layout do
  * not affect the result; unresolved table locators are rejected.
  * @param left First sequence to compare.
  * @param right Second sequence to compare.
@@ -251,10 +327,11 @@ std::int32_t seq_cmp(
     [[bioseq_sql::param({
         .sql_type = bioseq::sql::type_of<bioseq::pg_types::seq>,
     })]]
-    Datum right)
+    Datum right,
+    bioseq::postgres::support::function_call_context call)
 {
     return static_cast<std::int32_t>(
-        seq_compare_internal(left, right));
+        seq_compare_internal<true>(left, right, std::addressof(call)));
 }
 
 /**
@@ -291,9 +368,10 @@ bool seq_lt(
     [[bioseq_sql::param({
         .sql_type = bioseq::sql::type_of<bioseq::pg_types::seq>,
     })]]
-    Datum right)
+    Datum right,
+    bioseq::postgres::support::function_call_context call)
 {
-    return seq_compare_internal(left, right) < 0;
+    return seq_compare_internal<true>(left, right, std::addressof(call)) < 0;
 }
 
 /**
@@ -330,9 +408,10 @@ bool seq_le(
     [[bioseq_sql::param({
         .sql_type = bioseq::sql::type_of<bioseq::pg_types::seq>,
     })]]
-    Datum right)
+    Datum right,
+    bioseq::postgres::support::function_call_context call)
 {
-    return seq_compare_internal(left, right) <= 0;
+    return seq_compare_internal<true>(left, right, std::addressof(call)) <= 0;
 }
 
 /**
@@ -374,7 +453,7 @@ bool seq_eq(
     })]]
     Datum right)
 {
-    return seq_compare_internal(left, right) == 0;
+    return seq_compare_internal<false>(left, right) == 0;
 }
 
 /**
@@ -413,7 +492,7 @@ bool seq_ne(
     })]]
     Datum right)
 {
-    return seq_compare_internal(left, right) != 0;
+    return seq_compare_internal<false>(left, right) != 0;
 }
 
 /**
@@ -450,9 +529,10 @@ bool seq_ge(
     [[bioseq_sql::param({
         .sql_type = bioseq::sql::type_of<bioseq::pg_types::seq>,
     })]]
-    Datum right)
+    Datum right,
+    bioseq::postgres::support::function_call_context call)
 {
-    return seq_compare_internal(left, right) >= 0;
+    return seq_compare_internal<true>(left, right, std::addressof(call)) >= 0;
 }
 
 /**
@@ -489,15 +569,86 @@ bool seq_gt(
     [[bioseq_sql::param({
         .sql_type = bioseq::sql::type_of<bioseq::pg_types::seq>,
     })]]
-    Datum right)
+    Datum right,
+    bioseq::postgres::support::function_call_context call)
 {
-    return seq_compare_internal(left, right) > 0;
+    return seq_compare_internal<true>(left, right, std::addressof(call)) > 0;
+}
+
+/**
+ * @brief Keep the least sequence as the ordinary MIN aggregate state.
+ * PostgreSQL initializes this strict, same-type transition from its first
+ * non-NULL input and owns copying a newly selected pass-by-reference value.
+ * @param state Current non-NULL sequence state.
+ * @param input Next non-NULL input or partial aggregate state.
+ * @return The original state on equality, otherwise the lesser original Datum.
+ */
+[[bioseq_sql::function({
+    .schema = bioseq::sql::fixed_schema<"bioseq_internal">,
+    .volatility = bioseq::sql::volatility::immutable,
+    .parallel = bioseq::sql::parallel_safety::safe,
+})]]
+[[bioseq_sql::result({
+    .sql_type = bioseq::sql::type_of<bioseq::pg_types::seq>,
+})]]
+Datum seq_smaller(
+    [[bioseq_sql::param({
+        .sql_type = bioseq::sql::type_of<bioseq::pg_types::seq>,
+    })]] Datum state,
+    [[bioseq_sql::param({
+        .sql_type = bioseq::sql::type_of<bioseq::pg_types::seq>,
+    })]] Datum input,
+    bioseq::postgres::support::function_call_context call)
+{
+    return seq_compare_internal<true>(state, input, std::addressof(call)) <= 0
+        ? state : input;
+}
+
+/**
+ * @brief Keep the greatest sequence as the ordinary MAX aggregate state.
+ * The shared comparator applies alphabet binding, alphabet identity and the
+ * alphabet's semantic order, including match-priority ordering for CIGAR.
+ * @param state Current non-NULL sequence state.
+ * @param input Next non-NULL input or partial aggregate state.
+ * @return The original state on equality, otherwise the greater original Datum.
+ */
+[[bioseq_sql::function({
+    .schema = bioseq::sql::fixed_schema<"bioseq_internal">,
+    .volatility = bioseq::sql::volatility::immutable,
+    .parallel = bioseq::sql::parallel_safety::safe,
+})]]
+[[bioseq_sql::result({
+    .sql_type = bioseq::sql::type_of<bioseq::pg_types::seq>,
+})]]
+Datum seq_larger(
+    [[bioseq_sql::param({
+        .sql_type = bioseq::sql::type_of<bioseq::pg_types::seq>,
+    })]] Datum state,
+    [[bioseq_sql::param({
+        .sql_type = bioseq::sql::type_of<bioseq::pg_types::seq>,
+    })]] Datum input,
+    bioseq::postgres::support::function_call_context call)
+{
+    return seq_compare_internal<true>(state, input, std::addressof(call)) >= 0
+        ? state : input;
 }
 
 [[nodiscard]] inline std::uint64_t seq_hash_internal(
     Datum input,
     std::uint64_t seed)
 {
+    const auto header = classify_and_describe_sequence_header(input);
+    if (header.alphabet_bound && pgseq_is_cigar_alphabet(header.alphabet_code)
+        && header.kind != pg_sequence_datum_kind::locator) {
+        const auto hash = with_pg_cigar_sequence<
+            std::expected<std::uint64_t, bioseq::cigar_error>>(
+            input,
+            [seed](auto& backend, auto view) {
+                return bioseq::hash_cigar(backend, view, seed);
+            });
+        if (!hash) pg_raise_cigar_error(hash.error());
+        return *hash;
+    }
     content_operand operand = describe_content_operand(input);
     if (operand.descriptor.kind == pg_sequence_datum_kind::locator) {
         content_locator_error();
@@ -511,9 +662,18 @@ bool seq_gt(
             seed, 1u, true, operand.descriptor.alphabet_code);
         result = with_pg_sequence_view<std::uint64_t>(
             input,
-            [prefixed](auto view) {
-                return bioseq::storage::hash_logical_sequence(
-                    view, prefixed);
+            [prefixed](auto view) -> std::uint64_t {
+                using alphabet = typename decltype(view)::alphabet_type;
+                if constexpr (!bioseq::cigar_operation_alphabet<alphabet>) {
+                    return bioseq::storage::hash_logical_sequence(
+                        view, prefixed);
+                } else {
+                    bioseq::postgres::support::invoke_pg_as_cpp([] {
+                        ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR),
+                            errmsg("bioseq biological hash alphabet dispatch mismatch")));
+                    });
+                    __builtin_unreachable();
+                }
             });
     }
     release_content_operand(operand);

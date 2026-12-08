@@ -5,11 +5,6 @@
 module;
 #include <bioseq/pg_compat.h>
 
-#include <array>
-#include <cstddef>
-#include <cstdint>
-#include <cstring>
-#include <exception>
 #include <new>
 
 // Include libc++ allocation declarations before header-based module dependencies.
@@ -21,6 +16,7 @@ extern "C" {
 #include "catalog/pg_language_d.h"
 #include "catalog/pg_proc.h"
 #include "commands/extension.h"
+#include "jit/jit.h"
 #include "optimizer/appendinfo.h"
 #include "optimizer/planmain.h"
 #include "storage/dsm.h"
@@ -33,6 +29,8 @@ extern "C" {
 
 module bioseq.postgres.table;
 
+import std;
+
 import :custom_scan_scan_runtime_tuple_production_contracts;
 import :custom_scan_scan_runtime_execution_callbacks_contracts;
 
@@ -41,6 +39,9 @@ import bioseq.postgres.column.table_access;
 import bioseq.postgres.storage.scanner.source_test_contract;
 import bioseq.postgres.support;
 import bioseq.postgres.support.datums;
+import bioseq.postgres.types.compact_sequence;
+import bioseq.sequences.cigar_alphabet;
+import bioseq.sequences.compact_sequence_typmod;
 import bioseq.postgres.table.alignment_execution;
 import bioseq.postgres.table.scan_state;
 import bioseq.postgres.vectorization.execution;
@@ -48,6 +49,7 @@ import bioseq.postgres.vectorization.types;
 
 import :access_common;
 import :custom_scan_join_runtime_tuple_injection_contracts;
+import :custom_scan_join_ownership_helper_presence_contracts;
 import :custom_scan_join_runtime_scan_fetch_contracts;
 import :custom_scan_oid_expression_support_oid_catalog_core_contracts;
 import :custom_scan_scan_runtime_state_contracts;
@@ -129,6 +131,13 @@ namespace {
                 scalar_scan_slot->tts_tid =
                     row_number_to_tid(scan_vector->source_row_numbers[row_index]);
                 econtext->ecxt_scantuple = scalar_scan_slot;
+
+                /* Residual scalar filters and projections require the same owned
+                 * sequence values as the ordinary row path after vector extraction. */
+                if (!runtime.buffer.mmsearch_active() && !runtime.locator_passthrough &&
+                    !runtime.lazy_source_projection) {
+                    hydrate_scan_slot(node->ss_currentScanDesc, scalar_scan_slot, /*force=*/true);
+                }
 
                 if (qual != nullptr && !ExecQual(qual, econtext)) {
                     InstrCountFiltered1(node, 1);
@@ -226,11 +235,17 @@ TupleTableSlot* custom_exec_scan(scan_state* bioseq_scan_state,
                              /*constisnull=*/true,
                              /*constbyval=*/true);
         };
-        /* TEXT: byref, len=-1 (varlena), default collation. */
-        const auto text_placeholder = []() {
-            return makeConst(TEXTOID,
-                             -1,
-                             DEFAULT_COLLATION_OID,
+        /* CIGAR seq: byref varlena with full/default CIGAR metadata. */
+        const auto cigar_placeholder = []() {
+            const compact_sequence_stdc_type_params params{
+                .alphabet_code = pgseq_cigar_alphabet_code,
+                .storage_unit_byte_width = sizeof(bioseq::cigar_run),
+                .encoding = bioseq::sequence_encoding::cigar_rle,
+                .space = bioseq::cigar_space::compatibility,
+            };
+            return makeConst(get_cached_stub_oids().bioseq_seq_type_oid,
+                             params.encode(),
+                             InvalidOid,
                              -1,
                              bioseq::postgres::support::pg_datum::from_pointer(nullptr).raw(),
                              /*constisnull=*/true,
@@ -255,9 +270,20 @@ TupleTableSlot* custom_exec_scan(scan_state* bioseq_scan_state,
         runtime.placeholder_consts.secondary_chain_score_node = int_placeholder();
         runtime.placeholder_consts.is_reverse_node = bool_placeholder();
         runtime.placeholder_consts.is_primary_node = bool_placeholder();
+        runtime.placeholder_consts.export_alignment_status_node = bigint_placeholder();
+        runtime.placeholder_consts.alignment_ordinal_node = bigint_placeholder();
+        // Unknown typmod is deliberate: the query may use a different storage width.
+        const auto operand_placeholder = [] {
+            return makeConst(get_cached_stub_oids().bioseq_seq_type_oid, -1, InvalidOid,
+                -1, Datum{0}, true, false);
+        };
+        runtime.placeholder_consts.alignment_query_sequence_node = operand_placeholder();
+        runtime.placeholder_consts.alignment_reference_sequence_node = operand_placeholder();
+        runtime.placeholder_consts.needs_alignment_query_sequence = false;
+        runtime.placeholder_consts.needs_alignment_reference_sequence = false;
         runtime.placeholder_consts.has_cigar_node = bool_placeholder();
         runtime.placeholder_consts.divergence_node = float_placeholder();
-        runtime.placeholder_consts.cigar_node = text_placeholder();
+        runtime.placeholder_consts.cigar_node = cigar_placeholder();
 
         /* Clear buffered rows while keeping the mmsearch configuration
          * prepared by BeginCustomScan. */
@@ -269,6 +295,7 @@ TupleTableSlot* custom_exec_scan(scan_state* bioseq_scan_state,
         injector_ctx.oids = &oids_snapshot;
         injector_ctx.current_relation =
             bioseq_scan_state->custom_scan_state.ss.ss_currentRelation;
+        injector_ctx.scan_relation_index = reinterpret_cast<CustomScan*>(ps.plan)->scan.scanrelid;
         injector_ctx.match_sequence_varno = runtime.match_sequence_varno;
         injector_ctx.match_sequence_attno = runtime.match_sequence_attno;
         injector_ctx.match_target_recipe = runtime.match_target_recipe;
@@ -278,6 +305,14 @@ TupleTableSlot* custom_exec_scan(scan_state* bioseq_scan_state,
 
         runtime.newtargetlist = reinterpret_cast<List*>(
             var_injector(reinterpret_cast<Node*>(targetlist), &injector_ctx));
+        runtime.match_result_quals = reinterpret_cast<List*>(
+            var_injector(reinterpret_cast<Node*>(runtime.match_result_quals), &injector_ctx));
+        if (batch_join_expression_has_match_helper(
+                reinterpret_cast<Node*>(runtime.match_result_quals), oids_snapshot)) {
+            ereport(ERROR,
+                    (errcode(ERRCODE_INVALID_COLUMN_REFERENCE),
+                     errmsg("BioseqScan match-result predicate helper has no finalized owner")));
+        }
         derive_mmsearch_source_lifetime_roles(
             runtime,
             ps.plan,
@@ -514,7 +549,8 @@ evaluate_mmsearch_input_row(bioseq_scan_runtime& runtime,
                                                    node->ss_currentRelation,
                                                    next->sequence_rowno,
                                                    bioseq_scan_state->snapshot,
-                                                   runtime.aligner_state.read_sequence_index);
+                                                   runtime.aligner_state.read_sequence_index,
+                                                   runtime.lazy_source_provider);
 
                 /* Make sources readable for this projection, then put their original
                  * locators back. Another match from the same buffered row must survive
@@ -525,8 +561,10 @@ evaluate_mmsearch_input_row(bioseq_scan_runtime& runtime,
                                              econtext->ecxt_per_tuple_memory,
                                              mmsearch_source_capture_role::output_projection);
                 TupleTableSlot* projected = nullptr;
+                bool match_accepted = true;
                 std::exception_ptr projection_error;
                 MemoryContext saved_context = CurrentMemoryContext;
+                const int saved_jit_flags = node->ps.state->es_jit_flags;
                 ErrorData* volatile projection_pg_error = nullptr;
 #if PG_VERSION_NUM >= 190000
                 // PG19 specializes projections for the input slot type. Compile  against
@@ -535,7 +573,8 @@ evaluate_mmsearch_input_row(bioseq_scan_runtime& runtime,
                 const auto saved_scan_desc = node->ps.scandesc;
                 const bool saved_scan_ops_set = node->ps.scanopsset;
                 const bool saved_scan_ops_fixed = node->ps.scanopsfixed;
-                const auto restore_scan_projection_metadata = [&] {
+                const auto restore_scan_projection_metadata = [node, saved_scan_ops, saved_scan_desc,
+                    saved_scan_ops_set, saved_scan_ops_fixed] {
                     node->ps.scanops = saved_scan_ops;
                     node->ps.scandesc = saved_scan_desc;
                     node->ps.scanopsset = saved_scan_ops_set;
@@ -557,6 +596,20 @@ evaluate_mmsearch_input_row(bioseq_scan_runtime& runtime,
                             promoted_source_count != 0u);
                         bioseq::storage::inject_mmsearch_output_after_promotion_failure_for_test();
 
+                        // Read the producer's retained operands. Re-evaluating a slice here
+                        // would repeat work and could disagree with the sequence aligned.
+                        const auto populate_operand = [&runtime, &next, econtext](
+                                Const* placeholder, const bool query) {
+                            const Datum value = runtime.buffer.retained_operand(
+                                *next, query, econtext->ecxt_per_tuple_memory);
+                            placeholder->constvalue = value;
+                            placeholder->constisnull = value == Datum{0};
+                        };
+                        if (runtime.placeholder_consts.needs_alignment_query_sequence)
+                            populate_operand(runtime.placeholder_consts.alignment_query_sequence_node, true);
+                        if (runtime.placeholder_consts.needs_alignment_reference_sequence)
+                            populate_operand(runtime.placeholder_consts.alignment_reference_sequence_node, false);
+
                         /* Resolve projection Vars against the buffered input row. */
                         econtext->ecxt_scantuple = next->scan_slot_copy;
 
@@ -566,18 +619,39 @@ evaluate_mmsearch_input_row(bioseq_scan_runtime& runtime,
                         node->ps.scanopsset = true;
                         node->ps.scanopsfixed = true;
 #endif
-                        ProjectionInfo* proj =
-                            ExecBuildProjectionInfo(runtime.newtargetlist,
-                                                    econtext,
-                                                    node->ps.ps_ResultTupleSlot,
-                                                    &(node->ps),
-                                                    next->scan_slot_copy->tts_tupleDescriptor);
+                        /* Compiled Const steps capture values, so compile only after
+                         * this match populated them. Per-output memory bounds this
+                         * work even when one input row yields many matches. */
+                        if (runtime.match_result_quals != NIL) {
+                            MemoryContext previous_context =
+                                MemoryContextSwitchTo(econtext->ecxt_per_tuple_memory);
+                            /* This predicate is compiled for one match only. JIT code
+                             * belongs to EState and survives the tuple-context reset. */
+                            node->ps.state->es_jit_flags = saved_jit_flags & ~PGJIT_EXPR;
+                            ExprState* match_qual =
+                                ExecInitQual(runtime.match_result_quals, &node->ps);
+                            node->ps.state->es_jit_flags = saved_jit_flags;
+                            match_accepted = ExecQual(match_qual, econtext);
+                            MemoryContextSwitchTo(previous_context);
+                        }
+                        if (match_accepted) {
+                            ProjectionInfo* proj =
+                                ExecBuildProjectionInfo(runtime.newtargetlist,
+                                                        econtext,
+                                                        node->ps.ps_ResultTupleSlot,
+                                                        &(node->ps),
+                                                        next->scan_slot_copy->tts_tupleDescriptor);
+#if PG_VERSION_NUM >= 190000
+                            restore_scan_projection_metadata();
+#endif
+                            projected = ExecProject(proj);
+                        }
 #if PG_VERSION_NUM >= 190000
                         restore_scan_projection_metadata();
 #endif
-                        projected = ExecProject(proj);
                         restore_mmsearch_sources(next->scan_slot_copy, source_restore);
                     } catch (...) {
+                        node->ps.state->es_jit_flags = saved_jit_flags;
 #if PG_VERSION_NUM >= 190000
                         restore_scan_projection_metadata();
 #endif
@@ -588,6 +662,7 @@ evaluate_mmsearch_input_row(bioseq_scan_runtime& runtime,
                 }
                 PG_CATCH();
                 {
+                    node->ps.state->es_jit_flags = saved_jit_flags;
 #if PG_VERSION_NUM >= 190000
                     restore_scan_projection_metadata();
 #endif
@@ -605,6 +680,10 @@ evaluate_mmsearch_input_row(bioseq_scan_runtime& runtime,
                 }
                 if (projection_error != nullptr) {
                     std::rethrow_exception(projection_error);
+                }
+                if (!match_accepted) {
+                    InstrCountFiltered1(node, 1);
+                    continue;
                 }
                 return projected;
             }
@@ -810,7 +889,8 @@ evaluate_mmsearch_input_row(bioseq_scan_runtime& runtime,
                             node->ss_currentRelation,
                             row_number,
                             bioseq_scan_state->snapshot,
-                            runtime.aligner_state.read_sequence_index);
+                            runtime.aligner_state.read_sequence_index,
+                            runtime.lazy_source_provider);
                     }
 
                     ProjectionInfo* proj = ExecBuildProjectionInfo(runtime.newtargetlist,

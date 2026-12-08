@@ -73,25 +73,11 @@ struct reference_run {
 
 /** Converts packed CIGAR words to text for test comparisons. */
 [[nodiscard]] std::string packed_cigar_string(std::span<const std::uint32_t> cigar) {
-    std::string result;
-    for (const std::uint32_t packed : cigar) {
-        result += std::to_string(packed >> 4u);
-        switch (packed & 0xfu) {
-        case cigar_match_opcode:
-            result += 'M';
-            break;
-        case cigar_insertion_opcode:
-            result += 'I';
-            break;
-        case cigar_deletion_opcode:
-            result += 'D';
-            break;
-        default:
-            result += '?';
-            break;
-        }
-    }
-    return result;
+    std::vector<bioseq::cigar_run> runs;
+    REQUIRE(bioseq::decode_native_cigar(cigar, runs));
+    const auto formatted = bioseq::format_cigar(runs);
+    REQUIRE(formatted);
+    return *formatted;
 }
 
 /** Builds global gap-fill settings with the requested block sizes and traceback option. */
@@ -152,7 +138,7 @@ xdrop_params(block_alignment_stage stage, block_input_order input_order, bool tr
                                                                   scoring,
                                                                   params,
                                                                   &run.stats,
-                                                                  &run.construction);
+                                                                  &run.construction).value();
     return run;
 }
 
@@ -200,7 +186,7 @@ template <bool p_strand_reversed, bool p_enable_diagonal_certificate, class p_se
                                                                    scoring,
                                                                    params,
                                                                    &run.stats,
-                                                                   &run.construction);
+                                                                   &run.construction).value();
     return run;
 }
 
@@ -289,7 +275,7 @@ void check_align_result_identical(const ksw_alignment_result& optimized,
                                                                   scoring,
                                                                   params,
                                                                   &run.stats,
-                                                                  &run.construction);
+                                                                  &run.construction).value();
     return run;
 }
 
@@ -331,7 +317,11 @@ void check_region_alignment_identical(const alignment_region& optimized,
     CHECK(optimized.dp_max_score == forced_dp.dp_max_score);
     CHECK(optimized.has_alignment == forced_dp.has_alignment);
     CHECK(optimized.cigar.size() == forced_dp.cigar.size());
-    CHECK(format_cigar(optimized.cigar) == format_cigar(forced_dp.cigar));
+    const auto optimized_cigar_text = bioseq::format_cigar(optimized.cigar);
+    const auto forced_dp_cigar_text = bioseq::format_cigar(forced_dp.cigar);
+    REQUIRE(optimized_cigar_text.has_value());
+    REQUIRE(forced_dp_cigar_text.has_value());
+    CHECK(*optimized_cigar_text == *forced_dp_cigar_text);
 }
 
 /** Scores and a label used to generate a test scoring matrix. */
@@ -379,9 +369,9 @@ void check_scoring_matrix_facade_parity(std::string_view alphabet_name) {
 
     for (const auto& generation : scoring_matrix_generation_cases) {
         const auto canonical =
-            canonical_matrix::generate(generation.match, generation.mismatch, generation.ambiguity);
+            canonical_matrix::generate(generation.match, generation.mismatch, generation.ambiguity).value();
         const auto adapted =
-            adapted_matrix::generate(generation.match, generation.mismatch, generation.ambiguity);
+            adapted_matrix::generate(generation.match, generation.mismatch, generation.ambiguity).value();
 
         INFO("alphabet=" << alphabet_name << " score-case=" << generation.description << " scores=("
                          << static_cast<int>(generation.match) << ','

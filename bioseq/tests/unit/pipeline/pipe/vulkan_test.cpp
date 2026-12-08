@@ -139,7 +139,7 @@ TEST_CASE("canonical seed jobs include empty jobs and prohibit cross-job chains"
     using ::bioseq::simd::chaining_algorithm;
     using ::bioseq::simd::minimap2_parameters;
     using ::bioseq::simd::minimizer_algorithm;
-    using minimizer_type = ::bioseq::simd::minimizer_representation<15u, 15u>;
+    using minimizer_type = ::bioseq::simd::minimizer_representation<15u, 32u>;
 
     context::context seed_storage_context;
     context::installed_context_scope seed_storage_install{seed_storage_context};
@@ -204,7 +204,7 @@ TEST_CASE("canonical seed jobs include empty jobs and prohibit cross-job chains"
         const auto& job = seeds.jobs[job_index];
         CAPTURE(job_index, job.ordinal, job.offset, job.count);
         route_attempt_memory attempt{admission, {}, nullptr};
-        context::installed_context_scope attempt_install{attempt.fresh_context};
+        context::installed_context_scope attempt_install{attempt.workspace->memory};
         match_result_collection output{};
         auto query_minimizers = minimizer_batch_view<minimizer_type>::from_shared_host(
             minimizers_owner, 0u, 0u);
@@ -257,15 +257,17 @@ TEST_CASE("bounded Vulkan pipe matches complete CPU biological results",
     minimizer_range_execution_stats exact_range{};
     exact_range.exact_simd = cpu_res.exact_simd_query_execution_stats;
     exact_range.exact_simd_available = true;
-    // This fixture runs two-stack minimizers through continuation kernels.
-    // Check that its statistics identify that algorithm.
-    REQUIRE(exact_range.exact_simd.resident_vector_stream_kernel_calls == 0u);
-    REQUIRE((exact_range.exact_simd.generic_u64_kernel_calls > 0u ||
+    // Resident and continuation owners execute the same two-stack algorithm.
+    REQUIRE((exact_range.exact_simd.resident_vector_stream_kernel_calls > 0u ||
+             exact_range.exact_simd.generic_u64_kernel_calls > 0u ||
              exact_range.exact_simd.kmer_15_window_10_byte_8_uint32_hash_kernel_calls > 0u));
+    const auto exact_route = exact_range.exact_simd.resident_vector_stream_kernel_calls > 0u
+        ? exact_simd_range_route::require_resident_vector_stream
+        : exact_simd_range_route::require_continuation;
     REQUIRE(minimizer_range_stats_matches_backend(minimizer_sketch_backend::exact_simd,
                                                   exact_range,
                                                   /*require_nonempty_vector_work=*/true,
-                                                  exact_simd_range_route::require_continuation));
+                                                  exact_route));
     auto hidden_bounded_payload = exact_range;
     hidden_bounded_payload.bounded_nthash.scheme_id = 1;
     REQUIRE_FALSE(hidden_bounded_payload.bounded_nthash_available);
@@ -273,14 +275,14 @@ TEST_CASE("bounded Vulkan pipe matches complete CPU biological results",
         minimizer_range_stats_matches_backend(minimizer_sketch_backend::exact_simd,
                                               hidden_bounded_payload,
                                               /*require_nonempty_vector_work=*/false,
-                                              exact_simd_range_route::require_continuation));
+                                              exact_route));
     auto bounded_presence_only = exact_range;
     bounded_presence_only.bounded_nthash_available = true;
     REQUIRE_FALSE(
         minimizer_range_stats_matches_backend(minimizer_sketch_backend::exact_simd,
                                               bounded_presence_only,
                                               /*require_nonempty_vector_work=*/false,
-                                              exact_simd_range_route::require_continuation));
+                                              exact_route));
 
     minimap2_parameters gpu = cpu;
     gpu.minimizer_algorithm = minimizer_algorithm::vulkan_minimap_integer;
@@ -310,8 +312,20 @@ TEST_CASE("bounded Vulkan pipe matches complete CPU biological results",
         /*chain_score=*/true));
     REQUIRE(gpu_res.is_block_aligner_execution_consistent(
         /*require_nonempty_simd_work=*/true));
-    REQUIRE(vulkan_pipeline_test_support::exact_biological_results_equal(cpu_res, gpu_res));
-    REQUIRE(cpu_res.biological_identity() == gpu_res.biological_identity());
+    // Resident two-stack windows can choose different seeds, so seed counts,
+    // chain scores and MAPQ are not an exact oracle for Vulkan's chronological
+    // minimap selector. Keep its execution checks above and verify its truth
+    // interval; compare every GPU result field against the matching selector.
+    REQUIRE(cpu_res.results.size() == 1u);
+    REQUIRE(cpu_res.results.front().query_start == 0u);
+    REQUIRE(cpu_res.results.front().query_end == query.size());
+    REQUIRE(cpu_res.results.front().target_start == 500u);
+    REQUIRE(cpu_res.results.front().target_end == 1300u);
+    minimap2_parameters exact_cpu = cpu;
+    exact_cpu.minimizer_algorithm = minimizer_algorithm::scalar;
+    const auto exact_cpu_res = vulkan_pipeline_test_support::run(query, target, exact_cpu);
+    REQUIRE(vulkan_pipeline_test_support::exact_biological_results_equal(exact_cpu_res, gpu_res));
+    REQUIRE(exact_cpu_res.biological_identity() == gpu_res.biological_identity());
 }
 
 TEST_CASE("vulkan_minimap_integer with vulkan_enabled=false fails",
@@ -443,7 +457,7 @@ TEST_CASE("bounded real-GPU prepared resident matches independent ordered sketch
     using ::bioseq::simd::match_result_collection;
     using ::bioseq::simd::minimap2_parameters;
     using ::bioseq::simd::minimizer_algorithm;
-    using direct_minimizer_type = ::bioseq::simd::minimizer_representation<33u, 15u>;
+    using direct_minimizer_type = source_direct_minimizer_fixture;
 
     auto& runtime = vk::runtime::instance();
     if (!vk::hardware_device_available(runtime)) {
@@ -607,7 +621,7 @@ TEST_CASE("bounded real-GPU prepared resident matches independent ordered sketch
     REQUIRE(direct.gpu_index_source_direct_source_releases == 1u);
     REQUIRE(direct.gpu_index_source_direct_checksum_matches == 1u);
     REQUIRE(direct.gpu_index_source_direct_source_traversals == 1u);
-    REQUIRE(direct.gpu_index_source_direct_mapped_traversals == 1u);
+    REQUIRE(direct.gpu_index_source_direct_mapped_traversals == 2u);
     REQUIRE(direct.gpu_index_source_direct_cache_preinsertions == 1u);
     REQUIRE(direct.gpu_index_source_direct_required_misses == 0u);
     REQUIRE(direct.gpu_index_source_direct_fallback_attempts == 0u);
@@ -633,6 +647,7 @@ TEST_CASE("bounded real-GPU prepared resident matches independent ordered sketch
     REQUIRE(direct.gpu_index_source_direct_pipeline_completions == 1u);
     REQUIRE(direct.gpu_index_fully_touched_bytes == direct.gpu_index_actual_allocation_bytes);
     REQUIRE(direct.target_index_build_dispatches == 0u);
+    REQUIRE(ordered_sketch.target_index_build_dispatches == 1u);
     REQUIRE(direct.seed_host_sort_fallbacks == 0u);
     REQUIRE(direct.post_seed_owned_cpu_index_releases == 0u);
     REQUIRE(direct.post_seed_owned_cpu_position_bytes_released == 0u);
@@ -689,10 +704,12 @@ TEST_CASE("post-seed owned lifetime releases only after the final seed user",
         index.positions.capacity() * sizeof(std::uint64_t);
     REQUIRE(position_capacity_bytes != 0u);
 
+    transient_target_index_release_authorization release_authority{};
+    release_authority.index = &index;
     post_seed_owned_lifetime lifetime{
         /*seed_users=*/2u,
         /*owned_gpu_cache=*/nullptr,
-        transient_target_index_release_authorization{.index = &index}};
+        release_authority};
     const auto first = lifetime.complete_seed_user();
     REQUIRE(first.cpu_index_releases == 0u);
     REQUIRE_FALSE(index.table_empty());
@@ -742,41 +759,58 @@ TEST_CASE("seed lookup applies max_occ once across every borrowed position span"
     STATIC_REQUIRE(::bioseq::indexing::minimizer_lookup_index<segmented_seed_index>);
 
     const std::array<sketch_type, 1> query{
-        sketch_type{/*kmer=*/7, /*pos=*/10, /*strand=*/0},
+        sketch_type{/*kmer=*/7, /*pos=*/20, /*strand=*/0},
     };
 
+    std::vector<seq::dna4> query_bases(100u, seq::dna4{}.assign_char('A'));
+    std::vector<seq::dna4> target_bases(1000u, seq::dna4{}.assign_char('A'));
+    std::fill(target_bases.begin() + 186u, target_bases.begin() + 201u,
+              seq::dna4{}.assign_char('T'));
+    compact_sequence_range<std::vector<seq::dna4>> query_sequence{query_bases};
+    compact_sequence_range<std::vector<seq::dna4>> target_sequence{target_bases};
+    auto query_owner = bioseq::storage::make_resident_lazy_sequence(query_sequence);
+    auto target_owner = bioseq::storage::make_resident_lazy_sequence(target_sequence);
+    const auto query_view = bioseq::storage::make_lazy_sequence_view(query_owner);
+    const auto target_view = bioseq::storage::make_lazy_sequence_view(target_owner);
+
     SECTION("all spans emit when their global count is admitted") {
-        context::context ctx;
-        context::installed_context_scope installed{ctx};
-        auto scope = ctx.push<context::arena::chain>();
-        auto anchors = ::bioseq::chaining::make_arena_slab<::bioseq::chaining::anchor>();
-        segmented_seed_index index;
-        ::bioseq::simd::collect_seed_hits(std::span<const sketch_type>{query},
-                                          index,
-                                          /*query_length=*/100,
-                                          /*max_occ=*/3,
-                                          /*kmer_size=*/15,
-                                          anchors);
-        REQUIRE(anchors.size() == 3);
-        REQUIRE(anchors.data()[0].ref_position == 100);
-        REQUIRE(anchors.data()[1].ref_position == 300);
-        REQUIRE(anchors.data()[2].ref_position == 200);
-        REQUIRE(anchors.data()[2].is_reverse == 1u);
+        for (const std::int32_t occurrence_limit : std::array<std::int32_t, 3>{3, -1, (std::numeric_limits<std::int32_t>::min)()}) {
+            CAPTURE(occurrence_limit);
+            context::context ctx;
+            context::installed_context_scope installed{ctx};
+            auto scope = ctx.push<context::arena::chain>();
+            auto anchors = ::bioseq::chaining::make_arena_slab<::bioseq::chaining::anchor>();
+            segmented_seed_index index;
+            REQUIRE(::bioseq::simd::collect_seed_hits(std::span<const sketch_type>{query},
+                                              index,
+                                              query_view, target_view,
+                                              /*max_occ=*/occurrence_limit,
+                                              /*kmer_size=*/15,
+                                              anchors));
+            REQUIRE(anchors.size() == 3);
+            REQUIRE(anchors.data()[0].ref_position == 100);
+            REQUIRE(anchors.data()[1].ref_position == 300);
+            REQUIRE(anchors.data()[2].ref_position == 200);
+            REQUIRE(anchors.data()[2].is_reverse == 1u);
+        }
     }
 
     SECTION("global count prunes although every available span is individually admissible") {
-        context::context ctx;
-        context::installed_context_scope installed{ctx};
-        auto scope = ctx.push<context::arena::chain>();
-        auto anchors = ::bioseq::chaining::make_arena_slab<::bioseq::chaining::anchor>();
-        segmented_seed_index index;
-        ::bioseq::simd::collect_seed_hits(std::span<const sketch_type>{query},
-                                          index,
-                                          /*query_length=*/100,
-                                          /*max_occ=*/2,
-                                          /*kmer_size=*/15,
-                                          anchors);
-        REQUIRE(anchors.size() == 0);
+        for (const std::int32_t occurrence_limit : std::array<std::int32_t, 3>{0, 1, 2}) {
+            CAPTURE(occurrence_limit);
+            context::context ctx;
+            context::installed_context_scope installed{ctx};
+            auto scope = ctx.push<context::arena::chain>();
+            auto anchors = ::bioseq::chaining::make_arena_slab<::bioseq::chaining::anchor>();
+            segmented_seed_index index;
+            REQUIRE(::bioseq::simd::collect_seed_hits(std::span<const sketch_type>{query},
+                                              index,
+                                              query_view, target_view,
+                                              /*max_occ=*/occurrence_limit,
+                                              /*kmer_size=*/15,
+                                              anchors));
+            REQUIRE(anchors.size() == 0);
+        }
     }
 
     SECTION("global pruning does not require deliberately unloaded positions") {
@@ -786,46 +820,108 @@ TEST_CASE("seed lookup applies max_occ once across every borrowed position span"
         auto anchors = ::bioseq::chaining::make_arena_slab<::bioseq::chaining::anchor>();
         segmented_seed_index index;
         index.positions_available = false;
-        ::bioseq::simd::collect_seed_hits(std::span<const sketch_type>{query},
+        REQUIRE(::bioseq::simd::collect_seed_hits(std::span<const sketch_type>{query},
                                           index,
-                                          /*query_length=*/100,
+                                          query_view, target_view,
                                           /*max_occ=*/2,
                                           /*kmer_size=*/15,
-                                          anchors);
+                                          anchors));
         REQUIRE(anchors.size() == 0);
     }
 
     SECTION("a surviving hash without positions fails closed") {
+        for (const std::int32_t occurrence_limit : std::array<std::int32_t, 2>{3, -1}) {
+            CAPTURE(occurrence_limit);
+            context::context ctx;
+            context::installed_context_scope installed{ctx};
+            auto scope = ctx.push<context::arena::chain>();
+            auto anchors = ::bioseq::chaining::make_arena_slab<::bioseq::chaining::anchor>();
+            segmented_seed_index index;
+            index.positions_available = false;
+            REQUIRE_THROWS_AS(::bioseq::simd::collect_seed_hits(std::span<const sketch_type>{query},
+                                                                index,
+                                                                query_view, target_view,
+                                                                /*max_occ=*/occurrence_limit,
+                                                                /*kmer_size=*/15,
+                                                                anchors),
+                              ::bioseq::indexing::persisted_minimizer_lookup_error);
+        }
+    }
+
+    SECTION("an admitted malformed global count fails closed") {
+        for (const std::int32_t occurrence_limit : std::array<std::int32_t, 2>{2, -1}) {
+            CAPTURE(occurrence_limit);
+            context::context ctx;
+            context::installed_context_scope installed{ctx};
+            auto scope = ctx.push<context::arena::chain>();
+            auto anchors = ::bioseq::chaining::make_arena_slab<::bioseq::chaining::anchor>();
+            segmented_seed_index index;
+            index.reported_count = 2;
+            REQUIRE_THROWS_AS(::bioseq::simd::collect_seed_hits(std::span<const sketch_type>{query},
+                                                                index,
+                                                                query_view, target_view,
+                                                                /*max_occ=*/occurrence_limit,
+                                                                /*kmer_size=*/15,
+                                                                anchors),
+                              ::bioseq::indexing::persisted_minimizer_lookup_error);
+            REQUIRE(anchors.size() == 0);
+        }
+    }
+
+    SECTION("negative limit keeps the persisted reader unsigned-32 bound") {
         context::context ctx;
         context::installed_context_scope installed{ctx};
         auto scope = ctx.push<context::arena::chain>();
         auto anchors = ::bioseq::chaining::make_arena_slab<::bioseq::chaining::anchor>();
         segmented_seed_index index;
         index.positions_available = false;
-        REQUIRE_THROWS_AS(::bioseq::simd::collect_seed_hits(std::span<const sketch_type>{query},
-                                                            index,
-                                                            /*query_length=*/100,
-                                                            /*max_occ=*/3,
-                                                            /*kmer_size=*/15,
-                                                            anchors),
-                          ::bioseq::indexing::persisted_minimizer_lookup_error);
+        index.reported_count = std::uint64_t{(std::numeric_limits<std::uint32_t>::max)()} + 1u;
+        REQUIRE(::bioseq::simd::collect_seed_hits(std::span<const sketch_type>{query}, index,
+            query_view, target_view, -1, 15, anchors));
+        REQUIRE(anchors.empty());
     }
 
-    SECTION("an admitted malformed global count fails closed") {
+    SECTION("native rank disagreement retains an in-bounds hash candidate") {
         context::context ctx;
         context::installed_context_scope installed{ctx};
         auto scope = ctx.push<context::arena::chain>();
         auto anchors = ::bioseq::chaining::make_arena_slab<::bioseq::chaining::anchor>();
         segmented_seed_index index;
-        index.reported_count = 2;
-        REQUIRE_THROWS_AS(::bioseq::simd::collect_seed_hits(std::span<const sketch_type>{query},
-                                                            index,
-                                                            /*query_length=*/100,
-                                                            /*max_occ=*/2,
-                                                            /*kmer_size=*/15,
-                                                            anchors),
-                          ::bioseq::indexing::persisted_minimizer_lookup_error);
-        REQUIRE(anchors.size() == 0);
+        auto colliding_bases = target_bases;
+        colliding_bases[98u].assign_char('C');
+        compact_sequence_range<std::vector<seq::dna4>> colliding_sequence{colliding_bases};
+        auto colliding_owner = bioseq::storage::make_resident_lazy_sequence(colliding_sequence);
+        const auto colliding_view = bioseq::storage::make_lazy_sequence_view(colliding_owner);
+        REQUIRE(::bioseq::simd::collect_seed_hits(std::span<const sketch_type>{query}, index,
+            query_view, colliding_view, 3, 15, anchors));
+        REQUIRE(anchors.size() == 3u);
+        CHECK(anchors.data()[0].ref_position == 100u);
+        CHECK(anchors.data()[1].ref_position == 300u);
+        CHECK(anchors.data()[2].ref_position == 200u);
+    }
+
+    SECTION("invalid seed geometry clears previously collected output") {
+        context::context ctx;
+        context::installed_context_scope installed{ctx};
+        auto scope = ctx.push<context::arena::chain>();
+        auto anchors = ::bioseq::chaining::make_arena_slab<::bioseq::chaining::anchor>();
+        for (const auto [seed_span, target_end] :
+             std::array<std::pair<std::int32_t, std::uint64_t>, 4u>{
+                 std::pair{0, std::uint64_t{300}},
+                 std::pair{256, std::uint64_t{300}},
+                 std::pair{15, std::uint64_t{1000}},
+                 std::pair{15, std::uint64_t{5}}}) {
+            CAPTURE(seed_span, target_end);
+            anchors.push_back({});
+            segmented_seed_index index;
+            // The last span fails after earlier valid candidates have been appended.
+            index.second[0] = target_end << 1u;
+            const auto result = ::bioseq::simd::collect_seed_hits(std::span<const sketch_type>{query}, index,
+                query_view, target_view, 3, seed_span, anchors);
+            REQUIRE_FALSE(result);
+            CHECK(result.error() == ::bioseq::simd::alignment_contract_error::coordinates);
+            CHECK(anchors.empty());
+        }
     }
 }
 
@@ -925,9 +1021,9 @@ TEST_CASE("match_result biological fingerprints cover every result and CIGAR fie
         .has_cigar = true,
         .cigar =
             {
-                cigar_operation{.length = 10u, .opcode = cigar_match_opcode},
-                cigar_operation{.length = 2u, .opcode = cigar_insertion_opcode},
-                cigar_operation{.length = 82u, .opcode = cigar_match_opcode},
+                bioseq::cigar_run{.length = 10u, .operation = bioseq::cigar_symbol{}.assign_char('M')},
+                bioseq::cigar_run{.length = 2u, .operation = bioseq::cigar_symbol{}.assign_char('I')},
+                bioseq::cigar_run{.length = 82u, .operation = bioseq::cigar_symbol{}.assign_char('M')},
             },
         .edit_distance = 2u,
     };
@@ -1072,7 +1168,7 @@ TEST_CASE("match_result biological fingerprints cover every result and CIGAR fie
     };
     constexpr std::array<cigar_field_mutation, 3u> cigar_mutations{{
         {cigar_field::length, "cigar.length"},
-        {cigar_field::opcode, "cigar.opcode"},
+        {cigar_field::opcode, "cigar.operation"},
         {cigar_field::vector_shape, "cigar vector shape"},
     }};
     for (const auto& mutation : cigar_mutations) {
@@ -1082,10 +1178,10 @@ TEST_CASE("match_result biological fingerprints cover every result and CIGAR fie
             ++mutated.cigar[1].length;
             break;
         case cigar_field::opcode:
-            mutated.cigar[1].opcode = cigar_deletion_opcode;
+            mutated.cigar[1].operation = bioseq::cigar_symbol{}.assign_char('D');
             break;
         case cigar_field::vector_shape:
-            mutated.cigar.push_back(cigar_operation{.length = 1u, .opcode = cigar_deletion_opcode});
+            mutated.cigar.push_back(bioseq::cigar_run{.length = 1u, .operation = bioseq::cigar_symbol{}.assign_char('D')});
             break;
         }
         INFO("mutated CIGAR field: " << mutation.name);

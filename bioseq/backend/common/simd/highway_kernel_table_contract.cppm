@@ -19,6 +19,7 @@ export import bioseq.alignment.contracts;
 export import bioseq.sequences.kmers.highway_minimizer_contract;
 export import bioseq.prefilter.sneaky_snake;
 export import bioseq.chaining.simd;
+import bioseq.simd.utils;
 
 export namespace bioseq::simd {
 
@@ -41,7 +42,7 @@ export namespace bioseq::simd_dispatch {
 
 /** @brief Function signature for a SneakySnake batch on one CPU target. */
 using sneaky_snake_simd_batch_kernel =
-    std::vector<::bioseq::prefilter::prefilter_result> (*)(
+    ::bioseq::prefilter::prefilter_batch_result (*)(
         const ::bioseq::prefilter::prefilter_batch_input&,
         ::bioseq::prefilter::sneaky_snake_options);
 
@@ -49,6 +50,14 @@ using sneaky_snake_simd_batch_kernel =
 struct highway_common_kernels final {
     /** Fixed-target SneakySnake batch implementation. */
     sneaky_snake_simd_batch_kernel sneaky_snake_simd_batch = nullptr;
+    /** Target-owned bounded rank equality, exposed through scalar arguments only. */
+    ::bioseq::simd::sequence_rank_equality_kernel count_equal_rank_chunk = nullptr;
+    /** Resolves direct native-word equality without crossing target-vector ABIs. */
+    ::bioseq::simd::sequence_packed_equality_resolver resolve_sequence_packed_equality = nullptr;
+    /** Native rank translation/synthesis algebra selected for this CPU target. */
+    ::bioseq::simd::sequence_rank_transform_kernel transform_sequence_rank_chunk = nullptr;
+    /** Validate borrowed native packed bytes with runtime geometry, without expanding ranks. */
+    ::bioseq::simd::sequence_packed_rank_validation_kernel validate_packed_sequence_ranks = nullptr;
 };
 
 static_assert(std::is_standard_layout_v<highway_common_kernels>);
@@ -138,6 +147,10 @@ static_assert(std::is_trivially_copyable_v<highway_alphabet_identity_entry>);
             return "alignment::ksw2_batched";
         case highway_kernel::alignment_block_aligner:
             return "alignment::block_aligner";
+        case highway_kernel::sequence_rank_equality:
+            return "sequence::rank_equality";
+        case highway_kernel::sequence_rank_transform:
+            return "sequence::rank_transform";
         case highway_kernel::count:
             break;
     }
@@ -247,6 +260,10 @@ struct highway_kernel_table final {
             || minimizers.two_stack_nthash == nullptr
             || minimizers.bounded_nthash == nullptr
             || common.sneaky_snake_simd_batch == nullptr
+            || common.count_equal_rank_chunk == nullptr
+            || common.resolve_sequence_packed_equality == nullptr
+            || common.transform_sequence_rank_chunk == nullptr
+            || common.validate_packed_sequence_ranks == nullptr
             || chaining.chain_anchors_simd == nullptr
             || alphabet_identities.empty()
             || alphabet_identities.size() != alignment_by_alphabet.size()) {

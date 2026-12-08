@@ -207,6 +207,7 @@ struct vulkan_seed_lookup_completion {
         const seed_anchor_wire wire =
             bioseq::gpu::vulkan::load_seed_anchor_wire(payload, index);
         if (wire.ref_position < target_position_offset
+            || wire.ref_position - target_position_offset < minimum_query_end
             || wire.ref_position >= target_end
             || wire.query_position < minimum_query_end
             || wire.query_position >= query_length
@@ -379,6 +380,7 @@ struct vulkan_seed_lookup_completion {
         const std::size_t canonical_offset = pending.anchors.size();
         for (const gpu_anchor_wire& wire : job_wires) {
             if (wire.ref_position < target_position_offset ||
+                wire.ref_position < minimum_query_end ||
                 wire.ref_position >= target_end ||
                 wire.query_position < minimum_query_end ||
                 wire.query_position >= query_record.query_len ||
@@ -1021,7 +1023,7 @@ template <class p_minimizer_type>
                     pending_batch.anchors.capacity(),
                     sizeof(bioseq::chaining::anchor));
             if ((!context_backing_is_admitted
-                    && actual_slab_growth_bytes != anchors_out_growth_bytes)
+                    && actual_slab_growth_bytes > anchors_out_growth_bytes)
                 || (context_backing_is_admitted
                     && anchors_out_growth_bytes != 0u)) {
                 post_allocation_invariant_failed = true;

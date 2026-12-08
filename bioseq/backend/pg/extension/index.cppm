@@ -30,12 +30,64 @@ export module bioseq.postgres.extension;
 import bioseq.codegen.sql.annotation_model;
 import bioseq.postgres.extension.alignment.sql_rows;
 import bioseq.postgres.extension.sql_rows;
-import bioseq.pipeline.stats;
 import bioseq.postgres.support.sql_boundary;
 import bioseq.postgres.table.sql_rows;
-import bioseq.postgres.table.alignment_execution;
 
 export namespace bioseq::pg::sql_routines {
+
+/** Internal alignment status is populated by the owning custom scan. */
+[[bioseq_sql::function({
+    .schema = bioseq::sql::fixed_schema<"bioseq_internal">,
+    .create = bioseq::sql::create_mode::or_replace,
+    .volatility = bioseq::sql::volatility::volatile_,
+    .parallel = bioseq::sql::parallel_safety::safe,
+    .cost = 100000.0,
+    .has_cost = true,
+    .support = "bioseq_placeholder_support",
+})]]
+std::int64_t export_alignment_status(
+    [[bioseq_sql::param({.sql_type = bioseq::sql::pg::anyelement})]] Datum sequence);
+
+/** Internal ordinal preserves one alignment's identity through SQL projections. */
+[[bioseq_sql::function({
+    .schema = bioseq::sql::fixed_schema<"bioseq_internal">,
+    .create = bioseq::sql::create_mode::or_replace,
+    .volatility = bioseq::sql::volatility::volatile_,
+    .parallel = bioseq::sql::parallel_safety::safe,
+    .cost = 100000.0,
+    .has_cost = true,
+    .support = "bioseq_placeholder_support",
+})]]
+std::int64_t alignment_ordinal(
+    [[bioseq_sql::param({.sql_type = bioseq::sql::pg::anyelement})]] Datum sequence);
+
+/** Return the exact retained query operand submitted to the owning alignment. */
+[[bioseq_sql::function({
+    .schema = bioseq::sql::fixed_schema<"bioseq_internal">,
+    .create = bioseq::sql::create_mode::or_replace,
+    .volatility = bioseq::sql::volatility::volatile_,
+    .parallel = bioseq::sql::parallel_safety::safe,
+    .cost = 100000.0,
+    .has_cost = true,
+    .support = "bioseq_placeholder_support",
+})]]
+[[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]]
+Datum alignment_query_sequence(
+    [[bioseq_sql::param({.sql_type = bioseq::sql::pg::anyelement})]] Datum sequence);
+
+/** Return the exact retained reference operand submitted to the owning alignment. */
+[[bioseq_sql::function({
+    .schema = bioseq::sql::fixed_schema<"bioseq_internal">,
+    .create = bioseq::sql::create_mode::or_replace,
+    .volatility = bioseq::sql::volatility::volatile_,
+    .parallel = bioseq::sql::parallel_safety::safe,
+    .cost = 100000.0,
+    .has_cost = true,
+    .support = "bioseq_placeholder_support",
+})]]
+[[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]]
+Datum alignment_reference_sequence(
+    [[bioseq_sql::param({.sql_type = bioseq::sql::pg::anyelement})]] Datum sequence);
 
 [[bioseq_sql::function({
     .create = bioseq::sql::create_mode::or_replace,
@@ -933,7 +985,7 @@ float divergence(
  * @ingroup bioseq_sql_public_api
 
  * @param el The same target sequence expression passed as the first argument of the owning mmsearch call; it identifies the current alignment result.
- * @return CIGAR operation string for the current alignment; selecting it requests base alignment.
+ * @return Full CIGAR sequence for the current alignment; selecting it requests base alignment.
  *
  * ```sql
  * -- Requesting cigar enables additional pipeline stage for base alignment, because the pipeline needs to know exactly which bases were substituted/inserted or deleted. However, score alone does not enable it and can return zero (less exact score is used based only on chaining).
@@ -959,7 +1011,10 @@ float divergence(
  * ROLLBACK;
  * ```
 */
-std::string cigar(
+[[bioseq_sql::result({
+    .sql_type = bioseq::sql::custom_type<"bioseq.seq">,
+})]]
+Datum cigar(
         [[bioseq_sql::param({
             .sql_type = bioseq::sql::pg::anyelement,
         })]]
@@ -1801,7 +1856,7 @@ inspect_cold_no_index_absence(
  * @remark website.field physical_record_id: Identifier of the physical minimizer record representation.
  * @remark website.field highway_owner_id: Identifier of the Highway target that owns the physical record representation.
  * @remark website.field record_position_log2: Base-two logarithm of the position capacity encoded by the physical record.
- * @remark website.field physical_kmer_size: K-mer size encoded in the physical minimizer representation.
+ * @remark website.field hash_bits: Hash width encoded in the physical minimizer representation.
  * @remark website.field hash_width_bytes: Width of each stored minimizer hash in bytes.
  * @remark website.field packed_storage_bits: Packed storage width recorded by the minimizer compatibility contract, in bits.
  * @remark website.field payload_layout_abi_revision: ABI revision of the encoded minimizer payload layout.
@@ -3052,20 +3107,6 @@ namespace bioseq::pg::detail {
 /** @brief Install executor hooks that save alignment statistics for this backend. */
 void install_alignment_execution_hooks();
 
-/** @return Borrowed latest alignment snapshot, including partial queries, or an empty optional. */
-[[nodiscard]] const std::optional<
-	bioseq::postgres::table::alignment_execution::alignment_execution_snapshot>&
-last_alignment_execution_snapshot_ref() noexcept;
-
-/** @return Borrowed latest  fully consumed alignment snapshot, or an empty optional. */
-[[nodiscard]] const std::optional<
-	bioseq::postgres::table::alignment_execution::alignment_execution_snapshot>&
-last_completed_alignment_snapshot_ref() noexcept;
-
-/** @brief Validate a snapshot's recorded execution environment and return its backend. */
-[[nodiscard]] bioseq::pipeline_stats::executed_backend
-validate_alignment_snapshot_environment(
-	const bioseq::postgres::table::alignment_execution::alignment_execution_snapshot& snapshot);
 /** @return A 16-digit lowercase hexadecimal string, including leading zeros. */
 [[nodiscard]] std::string fixed_hex_u64(std::uint64_t value);
 

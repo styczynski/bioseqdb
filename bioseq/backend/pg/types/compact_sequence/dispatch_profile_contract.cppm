@@ -5,14 +5,15 @@
 export module bioseq.postgres.types.compact_sequence.dispatch_profile_contract;
 
 import std;
+import bioseq.sequences;
 
-/** @brief Number of alphabets enabled in this build. */
+/** @brief Number of rank-packed biological alphabets enabled in this build. */
+export inline constexpr std::size_t pgseq_dispatch_profile_biological_alphabet_count =
+    supported_biological_alphabets::alphabet_count;
+
+/** @brief Storage alphabets include one counted CIGAR family after the biological entries. */
 export inline constexpr std::size_t pgseq_dispatch_profile_alphabet_count =
-#if !defined(BIOSEQ_TEMPLATE_FLATTEN_HAS_ALL_ALPHABETS_UINT64)
-    1u;
-#else
-    2u;
-#endif
+    supported_storage_alphabets::alphabet_count;
 
 /** @brief Check whether this build supports a storage-unit width in bytes. */
 export [[nodiscard]] constexpr bool

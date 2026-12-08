@@ -11,12 +11,15 @@ export module bioseq.highway.sources.minimizer_two_stack_nthash_exact_chronologi
 
 import std;
 import bioseq.common.seqan_adapter;
+import bioseq.common.checked_arithmetic;
 import bioseq.sequences;
+import bioseq.sequences.kmers.hashers.base;
 import bioseq.sequences.kmers.highway_minimizer_contract;
 import bioseq.highway.sources.minimizer_two_stack_nthash_state;
 import bioseq.highway.sources.simd_utils;
 import bioseq.highway.sources.minimizer_two_stack_nthash_resident_stream;
 import bioseq.highway.sources.hasher_minimap_int;
+import bioseq.highway.sources.hasher_lexic;
 import bioseq.highway.sources.minimizer_two_stack_nthash_exact_vectors;
 import bioseq.highway.sources.minimizer_two_stack_nthash_exact_decode;
 
@@ -25,30 +28,6 @@ namespace [[bioseq::simd]] target {
 namespace hn = hwy::HWY_NAMESPACE;
 
 namespace two_stack_internal {
-
-/** Forward and reverse-complement k-mer codes for each SIMD lane. */
-template<class p_simd_tag>
-struct canonical_kmer_vectors {
-    hn::Vec<p_simd_tag> forward;
-    hn::Vec<p_simd_tag> reverse;
-};
-
-/** Adds the next base to each forward and reverse-complement  k-mer code. */
-template<class p_simd_tag>
-[[nodiscard]] HWY_INLINE canonical_kmer_vectors<p_simd_tag> incorporate_kmer_codes(
-    p_simd_tag d,
-    canonical_kmer_vectors<p_simd_tag> current,
-    hn::Vec<p_simd_tag> codes,
-    std::size_t code_index) noexcept
-{
-    current.forward = hn::Or(hn::ShiftLeft<2>(current.forward), codes);
-    current.reverse = hn::Or(
-        current.reverse,
-        hn::ShiftLeftSame(
-            hn::Xor(codes, hn::Set(d, std::uint64_t{3})),
-            static_cast<int>(2 * code_index)));
-    return current;
-}
 
 /** Hash, encoded output, and sequence-order index for each candidate lane. */
 template<class p_simd_tag>
@@ -69,6 +48,8 @@ template<class p_simd_tag>
     std::size_t slot) noexcept
 {
     const auto slot_hash = hn::LoadU(d, combined_hash + slot);
+    // Exact sketches exclude their physical maximum hash, so the same
+    // sentinel orders every invalid slot after every selectable candidate.
     const auto take = hn::Le(slot_hash, minimum.hash);
     minimum.hash = hn::IfThenElse(take, slot_hash, minimum.hash);
     minimum.raw = hn::IfThenElse(
@@ -80,7 +61,7 @@ template<class p_simd_tag>
 
 /**
  * Builds wide minimizer records from the selected hash and position streams.
- * Each record receives its position, strand, and runtime k-mer length.
+ * Preserves hash, position, strand, and selected-record order.
  * Returns the collector status when the collector provides one.
  */
 template<class p_minimizer_type, class p_collector_type>
@@ -89,8 +70,7 @@ requires wide_simd_minimizer_representation<p_minimizer_type>
     p_collector_type& collector,
     const std::uint64_t* HWY_RESTRICT hashes,
     const std::uint64_t* HWY_RESTRICT position_strands,
-    std::size_t count,
-    std::size_t runtime_k)
+    std::size_t count)
 {
     static_assert(requires (
         p_collector_type& output,
@@ -102,8 +82,7 @@ requires wide_simd_minimizer_representation<p_minimizer_type>
         collector.collect(p_minimizer_type{
             hashes[index],
             position_strand >> 1u,
-            position_strand & std::uint64_t{1u},
-            static_cast<std::uint64_t>(runtime_k)});
+            position_strand & std::uint64_t{1u}});
     }
     if constexpr (requires (const p_collector_type& output) {
                       { output.is_ok() } -> std::convertible_to<bool>;
@@ -203,18 +182,25 @@ process_chronological_candidate_block(
     constexpr std::uint64_t ordinal_sentinel =
         std::numeric_limits<std::uint64_t>::max();
 
-    const std::uint64_t max_hash = p_minimizer_type::maximum().kmer();
+    using alphabet_type = typename p_continuation_state::alphabet_type;
+    using hash_alphabet = std::conditional_t<seqan3::nucleotide_alphabet<alphabet_type>,
+        seq::dna4, alphabet_type>;
+    using hash_traits = typename ::bioseq::simd::hasher_base<hash_alphabet, std::uint64_t>::traits;
+    if (k > hash_traits::k_max_kmer_length) {
+        return reject_continuation(state, two_stack_continuation_status::invalid_kmer_size);
+    }
+    const std::uint64_t max_hash = p_minimizer_type::k_hash_field_mask;
     const std::uint64_t max_raw = []() constexpr {
-        if constexpr (exact_simd_minimizer_representation<p_minimizer_type>) {
-            return static_cast<std::uint64_t>(
-                p_minimizer_type::maximum().raw_value());
+        if constexpr (k_native_output) {
+            return static_cast<std::uint64_t>(p_minimizer_type::k_hash_mask);
         } else {
-            return static_cast<std::uint64_t>(
-                p_minimizer_type::maximum().pos_strand_encoded());
+            return std::uint64_t{0u};
         }
     }();
-    const std::uint64_t kmer_mask =
-        (std::uint64_t{1} << (2 * k)) - 1;
+    const std::uint64_t kmer_mask = hash_traits::exact_kmer_mask(k);
+    if (kmer_mask > p_minimizer_type::k_hash_field_mask) {
+        return reject_continuation(state, two_stack_continuation_status::unsupported_representation);
+    }
 
     if (state.candidate_count
             > std::numeric_limits<std::uint64_t>::max()
@@ -243,11 +229,10 @@ process_chronological_candidate_block(
     const vector_type ordinal_unmasked = hn::Add(
         hn::Set(d, static_cast<std::uint64_t>(state.candidate_count)),
         lane_indices(d));
-    const vector_type candidate_ordinal = hn::IfThenElse(
-        active_mask, ordinal_unmasked, hn::Set(d, ordinal_sentinel));
     vector_type candidate_hash = v_max_hash;
     vector_type candidate_raw = hn::Set(d, max_raw);
     mask_type palindrome_mask = hn::MaskFalse(d);
+    mask_type candidate_valid = hn::MaskFalse(d);
     HWY_ALIGN std::array<std::uint8_t,
         k_max_exact_two_stack_kmer - 1 + max_lanes> code_scratch{};
     if constexpr (!p_invalid_only) {
@@ -258,38 +243,27 @@ process_chronological_candidate_block(
             state.pending_codes.data(), active_lanes);
         add_stats_counter(state.stats.scalar_orchestration_steps, 2);
 
-        canonical_kmer_vectors<simd_tag_type> kmer_vectors{
-            .forward = hn::Zero(d),
-            .reverse = hn::Zero(d),
-        };
+        typename lexic_hasher<hash_alphabet>::template simd_hash<std::uint64_t, simd_tag_type>
+            packed_hasher(d, k);
         for (std::size_t code_index = 0; code_index < k; ++code_index) {
-            kmer_vectors = incorporate_kmer_codes(
-                d,
-                kmer_vectors,
-                load_promoted_dna4_codes(
-                    d, code_scratch.data() + code_index),
+            packed_hasher.append_initial(d,
+                load_promoted_dna4_codes(d, code_scratch.data() + code_index),
                 code_index);
         }
+        const vector_type canonical = packed_hasher.finish_initial();
         add_stats_counter(state.stats.scalar_orchestration_steps, k);
-
         const vector_type v_kmer_mask = hn::Set(d, kmer_mask);
-        kmer_vectors.forward = hn::And(kmer_vectors.forward, v_kmer_mask);
-        kmer_vectors.reverse = hn::And(kmer_vectors.reverse, v_kmer_mask);
-        palindrome_mask = hn::Eq(
-            kmer_vectors.forward, kmer_vectors.reverse);
-        const mask_type live_non_palindrome =
-            hn::AndNot(palindrome_mask, active_mask);
-        const vector_type scrambled =
-            minimap_int_hasher<seq::dna4>::template scramble_simd<simd_tag_type>(
-                d,
-                hn::Min(kmer_vectors.forward, kmer_vectors.reverse),
-                v_kmer_mask);
+        palindrome_mask = packed_hasher.palindrome_mask(d);
+        const mask_type live_non_palindrome = hn::AndNot(palindrome_mask, active_mask);
+        const vector_type scrambled = minimap_int_hasher<hash_alphabet>::template scramble_simd<simd_tag_type>(
+            d, canonical, v_kmer_mask);
         candidate_hash = hn::And(
             scrambled,
             hn::Set(d, static_cast<std::uint64_t>(
                 p_minimizer_type::k_hash_field_mask)));
+        candidate_valid = hn::And(live_non_palindrome, hn::Ne(candidate_hash, v_max_hash));
         candidate_hash = hn::IfThenElse(
-            live_non_palindrome, candidate_hash, v_max_hash);
+            candidate_valid, candidate_hash, v_max_hash);
 
         vector_type output_position = hn::Zero(d);
         if constexpr (std::same_as<
@@ -319,7 +293,7 @@ process_chronological_candidate_block(
                 d, state.pending_positions.data());
         }
         const vector_type strand = hn::IfThenElse(
-            hn::Lt(kmer_vectors.reverse, kmer_vectors.forward),
+            packed_hasher.reverse_strand_mask(d),
             hn::Set(d, std::uint64_t{1}),
             hn::Zero(d));
         if constexpr (k_native_output) {
@@ -345,8 +319,11 @@ process_chronological_candidate_block(
                 strand);
         }
         candidate_raw = hn::IfThenElse(
-            live_non_palindrome, candidate_raw, hn::Set(d, max_raw));
+            candidate_valid, candidate_raw, hn::Set(d, max_raw));
     }
+
+    const vector_type candidate_ordinal = hn::Or(
+        ordinal_unmasked, hn::VecFromMask(d, hn::Not(candidate_valid)));
 
     // Tail copies and vector stores initialize every element read below, so
     // these scratch arrays need no separate zero-fill.
@@ -433,7 +410,8 @@ process_chronological_candidate_block(
                 hn::Set(d, static_cast<std::uint64_t>(w + k)),
                 valid_run_lengths));
     }
-    const mask_type entering_wins = hn::Le(candidate_hash, previous_hash);
+    const mask_type entering_wins = hn::And(
+        hn::Ne(candidate_hash, v_max_hash), hn::Le(candidate_hash, previous_hash));
     const mask_type expired = hn::And(
         steady_window,
         hn::AndNot(
@@ -492,16 +470,11 @@ process_chronological_candidate_block(
     if constexpr (k_native_output) {
         HWY_ALIGN std::array<std::uint64_t, event_capacity + max_lanes>
             compressed_raw;
-        const vector_type v_raw_hash_mask = hn::Set(
-            d, static_cast<std::uint64_t>(p_minimizer_type::k_hash_mask));
+        const vector_type v_raw_hash_mask = hn::Set(d, max_raw);
         if (hn::CountTrue(d, actual_tie_lanes) == 0) [[likely]] {
             compressed_count = hn::CompressStore(
                 previous_raw,
-                hn::And(
-                    emit_old,
-                    hn::Ne(
-                        hn::And(previous_raw, v_raw_hash_mask),
-                        v_raw_hash_mask)),
+                emit_old,
                 d,
                 compressed_raw.data());
             add_stats_counter(state.stats.stable_compress_batches, 1);
@@ -595,7 +568,7 @@ process_chronological_candidate_block(
             compressed_position_strand;
         if (hn::CountTrue(d, actual_tie_lanes) == 0) [[likely]] {
             const mask_type valid_old = hn::And(
-                emit_old, hn::Ne(previous_hash, v_max_hash));
+                emit_old, previous_valid);
             const std::size_t hash_count = hn::CompressStore(
                 previous_hash, valid_old, d, compressed_hash.data());
             compressed_count = hn::CompressStore(
@@ -655,8 +628,7 @@ process_chronological_candidate_block(
                     }
                 }
                 if (!transpose_u64_lane_matrix(d, event_columns.data())
-                    || !transpose_u64_lane_matrix(
-                        d, event_hash_columns.data())) {
+                    || !transpose_u64_lane_matrix(d, event_hash_columns.data())) {
                     return reject_continuation(
                         state,
                         two_stack_continuation_status::unsupported_vector_shape);
@@ -711,8 +683,7 @@ process_chronological_candidate_block(
                 collector,
                 compressed_hash.data(),
                 compressed_position_strand.data(),
-                compressed_count,
-                k)) {
+                compressed_count)) {
             return reject_continuation(
                 state, two_stack_continuation_status::collector_overflow);
         }
@@ -928,8 +899,10 @@ template<class p_minimizer_type, class p_continuation_state, class p_collector_t
         const auto current_position_strand = hn::Set(
             d, static_cast<std::uint64_t>(state.current_min.raw));
         const auto maximum_hash = hn::Set(
-            d, static_cast<std::uint64_t>(p_minimizer_type::maximum().kmer()));
-        const auto current_valid = hn::Ne(current_hash, maximum_hash);
+            d, static_cast<std::uint64_t>(p_minimizer_type::k_hash_field_mask));
+        // Before the first candidate, the state retains UINT64_MAX even
+        // when this physical record has a narrower hash field.
+        const auto current_valid = hn::Lt(current_hash, maximum_hash);
         const auto final_mask = hn::And(current_valid, hn::FirstN(d, 1));
         HWY_ALIGN std::array<std::uint64_t, p_continuation_state::max_vector_lanes>
             final_hash{};
@@ -951,8 +924,7 @@ template<class p_minimizer_type, class p_continuation_state, class p_collector_t
                 collector,
                 final_hash.data(),
                 final_position_strand.data(),
-                final_count,
-                state.kmer_size())) {
+                final_count)) {
             return reject_continuation(
                 state, two_stack_continuation_status::collector_overflow);
         }

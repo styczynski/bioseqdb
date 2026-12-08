@@ -158,8 +158,8 @@ publish_runtime_cache_env(const std::filesystem::path& cache_dir) {
 
 /**
  * Compute the shader-cache digest used to choose its directory.
- * On Apple, include the checked archive-helper identity so cached shaders
- * match the helper that will load them.
+ * On Apple, include the checked helper and selected Vulkan loader content
+ * identities so a loader replacement selects a fresh immutable cache.
  */
 [[nodiscard]] std::expected<std::string, std::string> runtime_shader_cache_digest(
     const bioseq::gpu::vulkan::shader_cache_build_inputs& inputs) {
@@ -174,7 +174,27 @@ publish_runtime_cache_env(const std::filesystem::path& cache_dir) {
         return std::unexpected(
             fmt::format("qualify archive helper before cache selection: {}", helper.error()));
     }
-    return bioseq::gpu::vulkan::shader_cache_digest_hex_with_qualified_helper(inputs, **helper);
+    std::error_code loader_path_error;
+    const auto loader_path =
+        bioseq::gpu::vulkan::selected_vulkan_loader_path(loader_path_error);
+    if (loader_path_error) {
+        return std::unexpected(fmt::format(
+            "resolve Vulkan loader before cache selection: {}", loader_path_error.message()));
+    }
+    if (!loader_path.is_absolute()) {
+        return std::unexpected(
+            "shader cache identity requires a canonical receipt-owned Vulkan loader path");
+    }
+    const auto loader_image =
+        bioseq::gpu::vulkan::sealed_shader_cache_detail::stream_stable_regular_file_digest(
+            loader_path,
+            "Vulkan loader before cache selection",
+            bioseq::gpu::vulkan::sealed_shader_cache_detail::k_maximum_seed_artifact_bytes);
+    if (!loader_image) {
+        return std::unexpected(loader_image.error());
+    }
+    return bioseq::gpu::vulkan::shader_cache_digest_hex_with_qualified_helper(
+        inputs, **helper, *loader_image);
 #endif
 }
 
@@ -241,7 +261,11 @@ process_shader_seed_snapshot() {
  * when none exists. Reject an invalid existing cache. Other platforms return
  * success without this preparation.
  */
-[[nodiscard]] std::expected<void, std::string> run_shader_cache_aot_phase() {
+[[nodiscard]] std::expected<void, std::string> run_shader_cache_aot_phase(
+    bool (*stop_requested)() noexcept) {
+    if (stop_requested()) {
+        return std::unexpected("supervisor shutdown interrupted shader startup");
+    }
 #if !defined(__APPLE__)
     return {};
 #else
@@ -279,6 +303,9 @@ process_shader_seed_snapshot() {
                 fmt::format("existing sealed shader cache is invalid and will not be repaired: {}",
                             sealed.error()));
         }
+        if (stop_requested()) {
+            return std::unexpected("supervisor shutdown interrupted shader startup");
+        }
         if (g_shared != nullptr) {
             std::snprintf(g_shared->cache_digest_hex,
                           sizeof(g_shared->cache_digest_hex),
@@ -288,7 +315,8 @@ process_shader_seed_snapshot() {
         return {};
     }
 
-    bioseq::parallelism::global_pool::instance().configure(bioseq::parallelism::pool_config{
+    auto& pool = bioseq::parallelism::global_pool::instance();
+    pool.configure(bioseq::parallelism::pool_config{
         .maximum_concurrency = effective_max_concurrency(static_cast<unsigned>(
             std::max(0, bioseq::scheduler::settings::backend::max_concurrency))),
         .mode = bioseq::parallelism::pipeline_concurrency_mode_from_int(
@@ -298,8 +326,13 @@ process_shader_seed_snapshot() {
     constexpr std::uint64_t k_peak_compile_bytes = 256ull << 20;
     std::size_t compile_cursor = 0;
     while (compile_cursor < keys->size()) {
-        const unsigned requested =
-            static_cast<unsigned>(std::min<std::size_t>(4, keys->size() - compile_cursor));
+        if (stop_requested()) {
+            return std::unexpected("supervisor shutdown interrupted shader startup");
+        }
+        // A single-thread pool must return to the caller after one variant,
+        // rather than compiling a serial four-key wave before polling shutdown.
+        const unsigned requested = static_cast<unsigned>(std::min<std::size_t>(
+            {4u, pool.maximum_concurrency(), keys->size() - compile_cursor}));
         auto wave = bioseq::parallelism::try_reserve_budgeted_wave(requested, k_peak_compile_bytes);
         if (!wave.is_admitted) {
             return std::unexpected("shader cache AOT memory admission failed");
@@ -309,7 +342,7 @@ process_shader_seed_snapshot() {
             std::min<std::size_t>(keys->size(), compile_cursor + wave.fanout);
         std::mutex error_mu;
         std::string first_error;
-        bioseq::parallelism::global_pool::instance().parallel_for(
+        pool.parallel_for(
             wave_begin,
             wave_end,
             1,
@@ -329,16 +362,27 @@ process_shader_seed_snapshot() {
                     }
                 }
             });
+        // parallel_for has joined the wave; no task retains these local owners.
+        if (stop_requested()) {
+            return std::unexpected("supervisor shutdown interrupted shader startup");
+        }
         if (!first_error.empty()) {
             return std::unexpected(first_error);
         }
         compile_cursor = wave_end;
+    }
+    if (stop_requested()) {
+        return std::unexpected("supervisor shutdown interrupted shader startup");
     }
     if (auto command_library =
             bioseq::gpu::vulkan::ensure_moltenvk_command_library_for_sealed_seed(cache_dir);
         !command_library) {
         return std::unexpected(
             fmt::format("seal exact MoltenVK command library: {}", command_library.error()));
+    }
+    // An interrupted partial warmup never publishes the accepted manifest.
+    if (stop_requested()) {
+        return std::unexpected("supervisor shutdown interrupted shader startup");
     }
     auto sealed = bioseq::gpu::vulkan::seal_shader_cache_manifest(cache_dir, digest, *keys);
     if (!sealed) {
@@ -352,9 +396,10 @@ process_shader_seed_snapshot() {
 #endif
 }
 
-/** Prepare shader assets during supervisor startup and return any error. */
-[[nodiscard]] std::expected<void, std::string> load_bioseq_runtime() {
-    return run_shader_cache_aot_phase();
+/** Prepare shader assets, polling caller-owned shutdown between joined waves. */
+[[nodiscard]] std::expected<void, std::string>
+load_bioseq_runtime(bool (*stop_requested)() noexcept) {
+    return run_shader_cache_aot_phase(stop_requested);
 }
 
 /** Publish sdader initialization success or failure and wake all waiting backends. */

@@ -37,6 +37,7 @@ module;
 export module bioseq.sequences:packed_sequence_range;
 
 import bioseq.common.logging;
+import bioseq.common.checked_arithmetic;
 import bioseq.common.seqan_adapter;
 import bioseq.common.templating;
 import bioseq.sequences.rank_pack_core;
@@ -65,6 +66,8 @@ struct compact_sequence_range_base {
     struct traits {
         using alphabet_type = p_alphabet;
         using storage_unit = p_packed_unit;
+        static constexpr bool is_bit_packed = p_bits_per_character != 0;
+        static constexpr bool is_run_encoded = false;
 
         static constexpr std::size_t bits_per_char =
             p_bits_per_character == 0
@@ -94,9 +97,13 @@ struct compact_sequence_range_base {
         static_assert(bits_per_char_unit >= bits_per_char);
         static_assert(sizeof(storage_unit) >= sizeof(letter_unit));
 
-        /** @brief Returns the rank of the alphabet complement. */
-        [[always_inline]] static constexpr storage_unit letter_complement(const storage_unit& letter) noexcept {
-            return seqan3::complement(std::move((typename traits::alphabet_type()).assign_rank(letter))).to_rank();
+        /** @brief Complements valid ranks, preserving invalid ranks for checked consumers. */
+        [[always_inline]] static constexpr storage_unit letter_complement(const storage_unit& letter) noexcept
+            requires bioseq::sequences::sequence_complementable<alphabet_type> {
+            if (letter >= alphabet_size) {
+                return letter;
+            }
+            return bioseq::sequences::sequence_complement((typename traits::alphabet_type()).assign_rank(letter)).to_rank();
         };
 
         /** @brief Constructs an alphabet symbol from a masked rank. */
@@ -118,11 +125,10 @@ struct compact_sequence_range_base {
          */
         template<typename p_other_storage_unit>
         [[always_inline]] static constexpr p_other_storage_unit kmer_mask(const size_t& length) noexcept {
-            constexpr size_t max_length = sizeof(p_other_storage_unit) * 8 / bits_per_char;
-            if (length > max_length) {
-                return std::numeric_limits<p_other_storage_unit>::max(); //static_cast<p_other_storage_unit>(-1);
-            }
-            return (static_cast<p_other_storage_unit>(1) << (length * bits_per_char)) - 1;
+            const auto width = bioseq::common::checked_mul(length, bits_per_char);
+            if (!width) return (std::numeric_limits<p_other_storage_unit>::max)();
+            return bioseq::common::checked_low_bits_mask<p_other_storage_unit>(*width)
+                .value_or((std::numeric_limits<p_other_storage_unit>::max)());
         };
 
 
@@ -366,35 +372,6 @@ struct compact_sequence_range_base {
         );
     };
 
-    /**
-     * @brief Finds a symbol subsequence in a packed-word interval.
-     *
-     * Decodes the interval and pattern to strings before searching.
-     * @param begin First packed word.
-     * @param end Iterator past the  last word.
-     * @param subsequence Symbols to find.
-     * @param start_position First symbol offset to search, relative to begin.
-     * @return Offset of the first match within the interval, or, no value.
-     */
-
-    template<typename p_iterator_type>
-    requires (valid_derived_iterator<p_iterator_type>::value == true)
-    constexpr std::optional<std::size_t> find_symbol_subsequence(
-        p_iterator_type begin,
-        p_iterator_type end,
-        std::vector<typename traits::alphabet_type> subsequence,
-        std::size_t start_position = 0) const
-    {
-        const auto sequence_string = to_string(begin, end);
-        const auto subsequence_string = symbols_vector_to_string(subsequence);
-        const auto position =
-            sequence_string.find(subsequence_string, start_position);
-        if (position == std::string::npos) {
-            return std::nullopt;
-        }
-        return position;
-    }
-
     template<typename p_iterator_type>
     requires (valid_derived_iterator<p_iterator_type>::value == true)
     constexpr std::string to_string(
@@ -508,6 +485,9 @@ struct compact_sequence_range_base {
      * Reverse-complement output requires an  alphabet with complementation
      */
     template<bool p_is_reversed>
+        requires (!p_is_reversed || requires(typename traits::storage_unit rank) {
+            traits::letter_complement(rank);
+        })
     [[nodiscard]] std::vector<uint8_t> to_encoded_vector(size_t bp_from, size_t bp_to) const {
         if (bp_from >= bp_to) return {};
         const size_t region_length = bp_to - bp_from;
@@ -560,6 +540,9 @@ struct compact_sequence_range_base {
      * An empty interval or undersized destination leaves dst unchanged.
      */
     template<bool p_is_reversed, bool p_write_reversed = false>
+        requires (!p_is_reversed || requires(typename traits::storage_unit rank) {
+            traits::letter_complement(rank);
+        })
     void to_encoded_into(std::span<uint8_t> dst, size_t bp_from, size_t bp_to) const {
         if (bp_from >= bp_to) return;
         const size_t region_length = bp_to - bp_from;
@@ -596,9 +579,10 @@ struct compact_sequence_range_base {
 
             auto emit_letter = [&dst, &region_length, &produced](
                                    typename traits::storage_unit raw) {
-                const auto letter = p_is_reversed
-                    ? static_cast<uint8_t>(traits::letter_complement(raw))
-                    : static_cast<uint8_t>(raw);
+                auto letter = static_cast<uint8_t>(raw);
+                if constexpr (p_is_reversed) {
+                    letter = static_cast<uint8_t>(traits::letter_complement(raw));
+                }
                 if constexpr (descending_write) {
                     dst[region_length - 1 - produced] = letter;
                 } else {
@@ -690,10 +674,11 @@ struct compact_sequence_range_base {
         // only when more output remains.
         auto refresh_unit_if_needed =
             [&unit_val, &base_iter, &bit_no, &region_length](size_t step_idx) {
+                if (step_idx + 1u >= region_length) return;
                 if constexpr (lpu == 1) {
                     unit_val = static_cast<typename traits::storage_unit>(*base_iter);
                 } else {
-                    if (bit_no == 0 && step_idx + 1 < region_length) {
+                    if (bit_no == 0) {
                         unit_val = static_cast<typename traits::storage_unit>(*base_iter);
                     }
                 }
@@ -730,7 +715,10 @@ struct compact_sequence_range_base {
      * Requires alphabet complementation and ranks that fit in uint8_t.
      * @return Complemented ranks in reverse sequence order.
      */
-    [[nodiscard]] std::vector<uint8_t> to_reverse_complement_encoded_vector() const {
+    [[nodiscard]] std::vector<uint8_t> to_reverse_complement_encoded_vector() const
+        requires requires(typename traits::storage_unit rank) {
+            traits::letter_complement(rank);
+        } {
         const size_t sequence_length = bp_size();
         std::vector<uint8_t> reverse_complement_ranks(sequence_length);
         size_t write_position = sequence_length;
@@ -779,16 +767,16 @@ requires (
 )
 struct compact_sequence_range<p_range_type> : public compact_sequence_range_base<
     compact_sequence_range<p_range_type>,
-    std::remove_reference_t<std::ranges::range_reference_t<p_range_type>>,
+    std::remove_cvref_t<std::ranges::range_reference_t<const p_range_type>>,
     typename boost::uint_t<seqan3::detail::ceil_log2(seqan3::alphabet_size<
-        std::remove_reference_t<std::ranges::range_reference_t<p_range_type>>
+        std::remove_cvref_t<std::ranges::range_reference_t<const p_range_type>>
     >)>::least,
     0
 > {
 public:
     using traits = typename compact_sequence_range<
         p_range_type>::compact_sequence_range_base::traits;
-    using base_iterator_type = decltype(std::declval<p_range_type>().cbegin());
+    using base_iterator_type = std::ranges::iterator_t<const p_range_type>;
 
     const p_range_type& data_;
 
@@ -809,7 +797,7 @@ public:
         unpacked_rank_iterator,
         base_iterator_type,
         typename traits::storage_unit,
-        boost::use_default,
+        boost::random_access_traversal_tag,
         typename traits::storage_unit
     > {
     private:
@@ -817,7 +805,7 @@ public:
             unpacked_rank_iterator,
             base_iterator_type,
             typename traits::storage_unit,
-            boost::use_default,
+            boost::random_access_traversal_tag,
             typename traits::storage_unit
         > super_t;
     public:
@@ -827,56 +815,108 @@ public:
         template <typename p_friend_range_type>
         friend struct compact_sequence_range;
 
+        // Symbol views may yield values; rank traversal still supports constant-time jumps.
+        using iterator_category = std::random_access_iterator_tag;
+        using iterator_concept = std::random_access_iterator_tag;
+        using difference_type = std::iter_difference_t<base_iterator_type>;
+
         unpacked_rank_iterator() = default;
+
+        // Expose Boost's namespace-level operator surface at this named-module boundary.
+        // Keep navigation in iterator_adaptor and expose this iterator's free surface here.
+        using super_t::operator++;
+
+        /** @brief Advances once and returns the previous iterator value. */
+        unpacked_rank_iterator operator++(int) {
+            auto previous = *this;
+            ++*this;
+            return previous;
+        }
+
+        /** @brief Compares source positions through Boost's existing equality hook. */
+        [[nodiscard]] friend bool operator==(
+            const unpacked_rank_iterator& left,
+            const unpacked_rank_iterator& right) {
+            return boost::iterators::operator==(left, right);
+        }
+
+        /** @brief Returns the signed source-position distance through Boost's hook. */
+        [[nodiscard]] friend difference_type operator-(
+            const unpacked_rank_iterator& left,
+            const unpacked_rank_iterator& right) {
+            return boost::iterators::operator-(left, right);
+        }
+
+        /** @brief Orders source positions without requiring a three-way source comparator. */
+        [[nodiscard]] friend std::strong_ordering operator<=>(
+            const unpacked_rank_iterator& left,
+            const unpacked_rank_iterator& right) {
+            return (left - right) <=> difference_type{};
+        }
+
+        /** @brief Returns an iterator shifted by a signed offset in constant time. */
+        [[nodiscard]] friend unpacked_rank_iterator operator+(
+            unpacked_rank_iterator position,
+            difference_type offset) {
+            position += offset;
+            return position;
+        }
+
+        /** @brief Returns an iterator shifted by a signed offset in constant time. */
+        [[nodiscard]] friend unpacked_rank_iterator operator+(
+            difference_type offset,
+            unpacked_rank_iterator position) {
+            position += offset;
+            return position;
+        }
 
         /** @brief Binds a source alphabet iterator. */
         explicit unpacked_rank_iterator(base_iterator_type const& it)
             : super_t(it) {}
 
 
-        auto operator <=>(const unpacked_rank_iterator&) const = default;
-
         /** @brief Returns the integer rank of the current alphabet symbol. */
         traits::storage_unit dereference() const {
             return static_cast<traits::storage_unit>(seqan3::to_rank(*this->base()));
         };
 
-        /** @brief Returns the source-element distance from another iterator. */
-        size_t operator-(unpacked_rank_iterator const& other) const {
-            return static_cast<size_t>(this->base() - other.base());
-        };
+        /** @brief Returns a rank at a signed offset without creating a proxy reference. */
+        typename traits::storage_unit operator[](difference_type offset) const {
+            return static_cast<typename traits::storage_unit>(
+                seqan3::to_rank(this->base()[offset]));
+        }
     };
 
     using iterator = unpacked_rank_iterator;
 
     /** Returns a read-only rank iterator to the first symbol. */
     unpacked_rank_iterator begin() {
-        return unpacked_rank_iterator(data_.cbegin());
+        return unpacked_rank_iterator(std::ranges::begin(data_));
     }
 
     /** Returns a read-only rank iterator past the  last symbol. */
     unpacked_rank_iterator end() {
-        return unpacked_rank_iterator(data_.cend());
+        return unpacked_rank_iterator(std::ranges::begin(data_) + std::ranges::distance(data_));
     }
 
     /** @brief Returns a constant adapter iterator to the first symbol. */
     unpacked_rank_iterator begin() const {
-        return unpacked_rank_iterator(data_.cbegin());
+        return unpacked_rank_iterator(std::ranges::begin(data_));
     }
 
     /** @brief Returns a constant adapter iterator past the final symbol. */
     unpacked_rank_iterator end() const {
-        return unpacked_rank_iterator(data_.cend());
+        return unpacked_rank_iterator(std::ranges::begin(data_) + std::ranges::distance(data_));
     }
 
     /** @brief Returns a constant adapter iterator to the first symbol. */
     unpacked_rank_iterator cbegin() const {
-        return unpacked_rank_iterator(data_.cbegin());
+        return unpacked_rank_iterator(std::ranges::begin(data_));
     }
 
     /** @brief Returns a constant adapter iterator past the final symbol. */
     unpacked_rank_iterator cend() const {
-        return unpacked_rank_iterator(data_.cend());
+        return unpacked_rank_iterator(std::ranges::begin(data_) + std::ranges::distance(data_));
     }
 
 
@@ -884,12 +924,13 @@ public:
 
     /** @brief Returns the rank at a logical symbol index. */
     const traits::storage_unit operator[](size_t index) const {
-        return static_cast<traits::storage_unit>(seqan3::to_rank(data_[index]));
+        return static_cast<traits::storage_unit>(seqan3::to_rank(
+            std::ranges::begin(data_)[static_cast<std::ranges::range_difference_t<const p_range_type>>(index)]));
     }
 
     /** @brief Returns the number of logical symbols. */
     constexpr size_t size() const {
-        return data_.size();
+        return std::ranges::size(data_);
     }
 
     /** @brief Tests equality of the borrowed alphabet ranges. */
@@ -907,7 +948,8 @@ public:
      * The cast leaves the backing object's C++ type unchanged.
      */
     constexpr static const typename traits::storage_unit* read_cptr(
-        const unpacked_rank_iterator& it) {
+        const unpacked_rank_iterator& it)
+        requires std::contiguous_iterator<base_iterator_type> {
         static_assert(sizeof(typename traits::alphabet_type)
                       == sizeof(typename traits::storage_unit));
         static_assert(

@@ -17,6 +17,7 @@ module;
 export module bioseq.codegen.highway:manifest;
 
 import :model;
+import bioseq.codegen.structural_analysis;
 import bioseq.codegen.support;
 
 export namespace bioseq::codegen::highway {
@@ -246,6 +247,9 @@ inline void require_field_count(
         case artifact_kind::dispatch_inventory_implementation:
             return "dispatch_inventory_implementation";
         case artifact_kind::test_support: return "test_support";
+        case artifact_kind::scalar_codec_primary: return "scalar_codec_primary";
+        case artifact_kind::scalar_codec_partition: return "scalar_codec_partition";
+        case artifact_kind::scalar_codec_implementation: return "scalar_codec_implementation";
         case artifact_kind::unit_probe_implementation:
             return "unit_probe_implementation";
         case artifact_kind::minimizer_representation_instantiation:
@@ -261,17 +265,27 @@ inline void require_field_count(
     const minimizer_registry_spec& registry) {
     std::ostringstream output;
     output << "bioseq-minimizer-physical-registry\n"
-           << "revision\t1\n"
+           << "revision\t2\n"
            << "profile\t" << minimizer_registry_profile_name(registry.profile)
            << "\n"
-           << "payload-layout-abi\t1\n"
-           << "producer-identity-revision\t1\n";
+           << "payload-layout-abi\t2\n"
+           << "producer-identity-revision\t2\n";
+    structural_analysis::validate_biological_alphabet_manifest(registry.alphabets);
+    output << "alphabet-collection\t2\n";
+    for (const auto& alphabet : registry.alphabets) {
+        output << "alphabet\t" << alphabet.qualified_cpp_type << '\t' << alphabet.literal_name
+               << '\t' << alphabet.ordinal << '\t' << alphabet.cardinality
+               << '\t' << static_cast<unsigned>(alphabet.rank_bits)
+               << '\t' << static_cast<unsigned>(alphabet.exact_seed_rank_bits)
+               << '\t' << alphabet.is_amino_acid << '\t' << alphabet.is_complementable
+               << '\t' << alphabet.source_digest << '\n';
+    }
     for (const minimizer_physical_record_spec& record : registry.records) {
         output << "record\t" << record.id << '\t' << record.key << '\t'
                << record.representation_type << '\t'
                << record.hash_output_width << '\t'
                << static_cast<unsigned>(record.position_log2) << '\t'
-               << static_cast<unsigned>(record.physical_kmer_size) << '\t'
+               << static_cast<unsigned>(record.hash_bits) << '\t'
                << static_cast<unsigned>(record.storage_bits) << '\t'
                << static_cast<unsigned>(record.available_hash_bits) << '\n';
     }
@@ -307,6 +321,7 @@ inline void require_field_count(
 [[nodiscard]] inline minimizer_registry_spec parse_minimizer_registry_manifest(
     const std::filesystem::path& path) {
     minimizer_registry_spec result;
+    result.alphabets = structural_analysis::read_biological_alphabet_manifest(path);
     bool saw_revision = false;
     bool saw_profile = false;
     bool saw_payload_abi = false;
@@ -315,13 +330,13 @@ inline void require_field_count(
              path, "bioseq-minimizer-physical-registry")) {
         if (!saw_revision && fields.front() != "revision") {
             throw std::runtime_error(
-                path.string() + ": minimizer registry must begin with revision 1");
+                path.string() + ": minimizer registry must begin with revision 2");
         }
         if (fields.front() == "revision") {
             detail::require_field_count(path, fields.front(), fields.size(), 2u);
-            if (saw_revision || fields[1] != "1") {
+            if (saw_revision || fields[1] != "2") {
                 throw std::runtime_error(
-                    path.string() + ": minimizer registry requires revision 1 exactly once");
+                    path.string() + ": minimizer registry requires revision 2 exactly once");
             }
             saw_revision = true;
         } else if (fields.front() == "profile") {
@@ -333,18 +348,20 @@ inline void require_field_count(
             saw_profile = true;
         } else if (fields.front() == "payload-layout-abi") {
             detail::require_field_count(path, fields.front(), fields.size(), 2u);
-            if (saw_payload_abi || fields[1] != "1") {
+            if (saw_payload_abi || fields[1] != "2") {
                 throw std::runtime_error(
-                    path.string() + ": payload layout ABI must remain 1");
+                    path.string() + ": payload layout ABI must be 2");
             }
             saw_payload_abi = true;
         } else if (fields.front() == "producer-identity-revision") {
             detail::require_field_count(path, fields.front(), fields.size(), 2u);
-            if (saw_producer_revision || fields[1] != "1") {
+            if (saw_producer_revision || fields[1] != "2") {
                 throw std::runtime_error(
-                    path.string() + ": producer identity revision must remain 1");
+                    path.string() + ": producer identity revision must be 2");
             }
             saw_producer_revision = true;
+        } else if (fields.front() == "alphabet-collection" || fields.front() == "alphabet") {
+            // Parsed and validated by the shared structural frontend manifest reader.
         } else if (fields.front() == "record") {
             detail::require_field_count(path, fields.front(), fields.size(), 9u);
             result.records.push_back(minimizer_physical_record_spec{
@@ -355,8 +372,8 @@ inline void require_field_count(
                 .hash_output_width = fields[4],
                 .position_log2 = detail::parse_bounded_integer<std::uint8_t>(
                     fields[5], path, "record position bits"),
-                .physical_kmer_size = detail::parse_bounded_integer<std::uint8_t>(
-                    fields[6], path, "record physical k"),
+                .hash_bits = detail::parse_bounded_integer<std::uint8_t>(
+                    fields[6], path, "record hash capacity"),
                 .storage_bits = detail::parse_bounded_integer<std::uint8_t>(
                     fields[7], path, "record storage bits"),
                 .available_hash_bits = detail::parse_bounded_integer<std::uint8_t>(
@@ -573,6 +590,19 @@ inline void require_field_count(
                 .key = std::string{fields[1]},
                 .path = std::filesystem::path{fields[2]},
             });
+        } else if (fields.front() == "scalar-codec") {
+            detail::require_field_count(path, fields.front(), fields.size(), 7u);
+            if (result.scalar_codec) {
+                throw std::runtime_error(path.string() + ": duplicate scalar-codec role");
+            }
+            result.scalar_codec = scalar_codec_spec{
+                .sequence_source = std::filesystem::path{fields[1]},
+                .io_source = std::filesystem::path{fields[2]},
+                .policy_digest = std::string{fields[3]},
+                .highway_digest = std::string{fields[4]},
+                .header_manifest = std::filesystem::path{fields[5]},
+                .header_manifest_sha256 = std::string{fields[6]},
+            };
         } else if (fields.front() == "minimizer-registry") {
             detail::require_field_count(path, fields.front(), fields.size(), 3u);
             if (saw_minimizer_registry) {
@@ -647,7 +677,8 @@ inline void require_field_count(
                + (plan.source_inventory.minimizer_registry.has_value()
                       ? 1U
                       : 0U))
-        + 3U + plan.source_inventory.unit_probes.size();
+        + 3U + plan.source_inventory.unit_probes.size()
+        + (plan.source_inventory.scalar_codec ? 4U : 0U);
     if (plan.target_inventory.targets.empty()
         || artifacts.size() != expected_artifact_count
         || plan.clang_release.empty()
@@ -784,6 +815,28 @@ inline void require_field_count(
     } else {
         output << "null,\n";
     }
+    output << "  \"scalar_codec\": ";
+    if (plan.source_inventory.scalar_codec) {
+        const auto& scalar = *plan.source_inventory.scalar_codec;
+        if (plan.scalar_codec_sources.size() != 2u)
+            throw std::runtime_error("scalar codec evidence requires both exact source owners");
+        output << "{\"target\":\"HWY_SCALAR\",\"policy_digest\":\""
+               << detail::json_escape(scalar.policy_digest)
+               << "\",\"highway_digest\":\""
+               << detail::json_escape(scalar.highway_digest)
+               << "\",\"header_manifest_sha256\":\"" << scalar.header_manifest_sha256
+               << "\",\"sources\":[";
+        for (std::size_t index{}; index < plan.scalar_codec_sources.size(); ++index) {
+            const auto& source = plan.scalar_codec_sources[index];
+            if (index != 0u) output << ',';
+            output << "{\"key\":\"" << detail::json_escape(source.source.key)
+                   << "\",\"source_sha256\":\"" << source.source_sha256
+                   << "\",\"selected_body_sha256\":\""
+                   << bioseq::common::sha256_hex(source.body)
+                   << "\",\"callables\":" << source.callables.size() << '}';
+        }
+        output << "]},\n";
+    } else output << "null,\n";
     output << "  \"artifacts\": [\n";
     for (std::size_t index = 0; index < ordered.size(); ++index) {
         const generated_artifact& artifact = *ordered[index];

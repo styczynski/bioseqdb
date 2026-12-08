@@ -1,0 +1,26 @@
+\DeclareCodeRepository{citusstorage}{https://github.com/citusdata/citus}[v14.0.0]
+\DeclareCodeRepository{hydrastorage}{https://github.com/hydradatabase/columnar}[d1f7657ee82265b2b9f1c06fda929bb5b942411b]
+\colorlet{storageBlue}{ThesisBlue}
+\colorlet{storageOrange}{ThesisOrange}
+\colorlet{storageGreen}{ThesisGreen}
+\tikzset{
+  storage arrow/.style={-{Latex[length=1.8mm]},thick},
+  storage cell/.style={draw=black!55,minimum height=.6cm,
+    inner sep=3pt,align=center,font=\footnotesize}
+}
+\lstdefinestyle{bioseq-storage-sql}{style=SQL,basicstyle=\small\ttfamily,
+  numbers=none,columns=fullflexible,keepspaces=true,
+  frame=single,framerule=.35pt,rulecolor=\color{black!25},
+  backgroundcolor=\color{black!2},xleftmargin=.5em,xrightmargin=.5em,
+  framexleftmargin=.5em,framexrightmargin=.5em,
+  aboveskip=8pt,belowskip=8pt}
+\raggedbottom
+
+% Keep all chapter fragments in reading order here.
+\input{chapters/11_postgres_storage/01_storage_problem}
+\input{chapters/11_postgres_storage/02_columns_and_pages}
+\input{chapters/11_postgres_storage/03_fragments_and_shards}
+\input{chapters/11_postgres_storage/04_versions_and_deletion}
+\input{chapters/11_postgres_storage/05_reads_and_caches}
+
+\flushbottom

@@ -37,7 +37,7 @@ extern "C" {
 export module bioseq.postgres.table:custom_scan_batch_join_execution_execution_callbacks;
 
 import bioseq.indexing.type;
-import bioseq.pipeline.pipe;
+import bioseq.pipeline.minimap_parameters_contract;
 import bioseq.postgres.configuration.core;
 import bioseq.postgres.scheduler.dispatch_buffer.api;
 import bioseq.postgres.support;
@@ -56,7 +56,6 @@ import :custom_scan_execution_stats_contracts;
 import :custom_scan_plan_abi_constants;
 import :custom_scan_planner_aligner_contracts;
 import :custom_scan_planner_method_contracts;
-import :custom_scan_runtime_pipeline_contracts;
 import :custom_scan_batch_join_execution_runtime_state_contracts;
 import :custom_scan_scan_runtime_state_contracts;
 import :custom_scan_semantic_payload_query_sketch_route_contracts;
@@ -477,12 +476,15 @@ export {
                         estate, static_cast<std::uint32_t>(plan_node_id));
                 params.downstream_active_wall = bioseq::postgres::table::alignment_execution::
                         borrow_downstream_active_wall_tracker(runtime->alignment_registration);
+                params.compute_alignment_score = false;
                 params.do_cigar = false;
                 params.compute_divergence = false;
                 params.compute_mapq = false;
                 params.compute_edit_distance = false;
                 const bioseq_stub_oids& batch_oids = get_cached_stub_oids();
                 for (const batch_join_placeholder_site& site : runtime->placeholder_sites) {
+                    params.compute_alignment_score = params.compute_alignment_score ||
+                        is_bioseq_alignment_score_funcid(site.funcid, batch_oids);
                     params.do_cigar = params.do_cigar || site.funcid == batch_oids.cigar_oid ||
                                       site.funcid == batch_oids.has_cigar_oid ||
                                       site.funcid == batch_oids.edit_oid;
@@ -900,7 +902,7 @@ export {
         }
     }
 
-    /** Clear buffered work and restart both children for anobher join pass. */
+    /** Clear buffered work and restart both children for another join pass. */
     void bioseq_batch_join_rescan_custom_scan(CustomScanState* node) {
         if (bioseq_batch_join_is_post_join_recipe(node)) {
             bioseq_per_row_join_rescan_custom_scan(node);
@@ -934,6 +936,12 @@ export {
                 runtime->current_target_slot = nullptr;
                 runtime->next_query_batch = 0;
                 runtime->active_query_batch_end = 0;
+                // PostgreSQL propagates changed Params through left/right child
+                // links, not custom_ps. Preserve that contract for both children.
+                if (node->ss.ps.chgParam != nullptr) {
+                    UpdateChangedParamSet(runtime->target_child, node->ss.ps.chgParam);
+                    UpdateChangedParamSet(runtime->query_child, node->ss.ps.chgParam);
+                }
                 ExecReScan(runtime->target_child);
                 ExecReScan(runtime->query_child);
             } catch (bioseq::postgres::support::postgres_error& error) {
@@ -1006,6 +1014,16 @@ export {
             "Bioseq Honest Total Cost", nullptr, runtime->honest_total_cost, 2, es);
         ExplainPropertyFloat(
             "Bioseq Incumbent Cost Floor", nullptr, runtime->incumbent_cost_floor, 2, es);
+        unsigned retained_operands = 0u;
+        const auto& operand_oids = get_cached_stub_oids();
+        for (const auto& site : runtime->placeholder_sites) {
+            if (site.funcid == operand_oids.alignment_query_sequence_oid) retained_operands |= 1u;
+            if (site.funcid == operand_oids.alignment_reference_sequence_oid) retained_operands |= 2u;
+        }
+        if (retained_operands != 0u)
+            ExplainPropertyText("Bioseq Retained Alignment Operands",
+                retained_operands == 3u ? "query, reference"
+                : retained_operands == 1u ? "query" : "reference", es);
         ExplainPropertyInteger("Bioseq Match Placeholder Sites",
                                nullptr,
                                static_cast<std::int64_t>(runtime->placeholder_sites.size()),

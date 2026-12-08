@@ -24,7 +24,7 @@ TEST_CASE("list_metadata reports all production index kinds for a fresh bioseq t
     auto ctx = fresh_context({k_table});
     // Registered indexes must  appear eveb before the table has any rows.
     exec_sqlf(ctx,
-              "CREATE TABLE {} (pk int, seq0 bioseq.seq('dna4', 32)) "
+              "CREATE TABLE {} (pk int, seq0 bioseq.seq('dna4', 64)) "
               "USING bioseq;",
               k_table);
 
@@ -212,7 +212,8 @@ TEST_CASE("sequence-source catalog has exact schema indexes and ACL",
         "fragment_storage_id:bigint:1,first_sub_row_no:bigint:1,"
         "num_fragments:bigint:1,total_bp_size:bigint:1,"
         "alphabet_code:smallint:1,storage_unit_byte_width:smallint:1,"
-        "padding_letters:integer:1,source_content_checksum:bigint:1,"
+        "padding_letters:integer:1,encoding:smallint:1,cigar_space:smallint:1,"
+        "encoded_payload_bytes:bigint:1,source_content_checksum:bigint:1,"
         "state:smallint:1");
     REQUIRE(catalog[6].value() == "1");  // extension member, same owner
     REQUIRE(catalog[7].value() == "1");  // no PUBLIC table privilege
@@ -271,7 +272,10 @@ TEST_CASE("sequence-source catalog has exact schema indexes and ACL",
     REQUIRE(constraints[0].value() ==
         "sequence_source_version_alphabet_code_check:c,"
         "sequence_source_version_bucket_idx_check:c,"
+        "sequence_source_version_cigar_space_check:c,"
         "sequence_source_version_column_attno_check:c,"
+        "sequence_source_version_encoded_payload_bytes_check:c,"
+        "sequence_source_version_encoding_check:c,"
         "sequence_source_version_first_sub_row_no_check:c,"
         "sequence_source_version_fragment_shape_check:c,"
         "sequence_source_version_fragment_storage_id_check:c,"
@@ -311,9 +315,9 @@ TEST_CASE("fragment-minimizer lookup-route GUC has canonical spellings",
         "array_to_string(enumvals, ',') FROM pg_settings "
         "WHERE name='bioseq.aligner.fragment_minimizer.lookup_route';");
     REQUIRE(setting.size() == 6);
-    REQUIRE(setting[0].value() == "control_block_scan");
-    REQUIRE(setting[1].value() == "control_block_scan");
-    REQUIRE(setting[2].value() == "control_block_scan");
+    REQUIRE(setting[0].value() == "direct_compact_hash_lookup");
+    REQUIRE(setting[1].value() == "direct_compact_hash_lookup");
+    REQUIRE(setting[2].value() == "direct_compact_hash_lookup");
     REQUIRE(setting[3].value() == "user");
     REQUIRE(setting[4].value() == "enum");
     REQUIRE(setting[5].value()
@@ -321,14 +325,14 @@ TEST_CASE("fragment-minimizer lookup-route GUC has canonical spellings",
 
     exec_sql(ctx,
         "SET bioseq.aligner.fragment_minimizer.lookup_route="
-        "direct_compact_hash_lookup;");
-    REQUIRE(query_scalar(ctx,
-        "SHOW bioseq.aligner.fragment_minimizer.lookup_route;")
-        == "direct_compact_hash_lookup");
-    exec_sql(ctx, "RESET bioseq.aligner.fragment_minimizer.lookup_route;");
+        "control_block_scan;");
     REQUIRE(query_scalar(ctx,
         "SHOW bioseq.aligner.fragment_minimizer.lookup_route;")
         == "control_block_scan");
+    exec_sql(ctx, "RESET bioseq.aligner.fragment_minimizer.lookup_route;");
+    REQUIRE(query_scalar(ctx,
+        "SHOW bioseq.aligner.fragment_minimizer.lookup_route;")
+        == "direct_compact_hash_lookup");
 }
 
 TEST_CASE("generation descriptor and reaper catalogs have exact protected shape",

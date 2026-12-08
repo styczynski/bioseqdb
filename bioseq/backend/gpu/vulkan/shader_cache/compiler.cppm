@@ -4,6 +4,10 @@
  */
 module;
 
+// Keep libc++ allocation declarations canonical before Clang 22 imports
+// std together with the textual-header-backed alignment/SeqAn closure.
+#include <new>
+
 #include <spirv_cross/spirv_msl.hpp>
 
 export module bioseq.gpu.vulkan.shader_cache:compiler;
@@ -66,18 +70,25 @@ inline constexpr std::string_view k_direct_metallib_array_length_policy =
     return out.str();
 }
 
-/// @brief Adds the verified helper executable's identity to the shader-cache ID.
-/// Rejects a helper, that has not passed its checks.
+/// @brief Adds checked helper and Vulkan loader content identities to the cache ID.
+/// Rejects incomplete identities; filesystem location and timestamps do not affect the key.
 [[nodiscard]] inline std::expected<std::string, std::string>
 shader_cache_digest_hex_with_qualified_helper(
     const shader_cache_build_inputs& inputs,
-    const qualified_metal_archive_helper& helper) {
+    const qualified_metal_archive_helper& helper,
+    const sealed_shader_cache_detail::stable_regular_file_digest& loader_image) {
     if (!helper.is_accepted()) {
         return std::unexpected(
             "shader cache identity requires an accepted once-qualified helper executable");
     }
+    if (loader_image.size == 0u || loader_image.identity.size != loader_image.size ||
+        !std::any_of(loader_image.sha256.begin(), loader_image.sha256.end(),
+                     [](std::uint8_t byte) { return byte != 0u; })) {
+        return std::unexpected(
+            "shader cache identity requires a checked nonempty Vulkan loader image");
+    }
     std::uint64_t hash =
-        bioseq::common::fnv1a_64("bioseq-shader-cache-qualified-helper-contract-v1");
+        bioseq::common::fnv1a_64("bioseq-shader-cache-qualified-helper-loader-contract-v1");
     hash = bioseq::common::hash_combine_64(hash, shader_cache_digest_hex(inputs));
     hash = bioseq::common::hash_combine_64(hash, helper.source);
     hash = bioseq::common::hash_combine_64(hash, helper.executable_size);
@@ -85,6 +96,11 @@ shader_cache_digest_hex_with_qualified_helper(
         hash,
         bioseq::common::fnv1a_64(std::as_bytes(
             std::span<const std::uint8_t, 32>{helper.executable_sha256})));
+    hash = bioseq::common::hash_combine_64(hash, loader_image.size);
+    hash = bioseq::common::hash_combine_64(
+        hash,
+        bioseq::common::fnv1a_64(std::as_bytes(
+            std::span<const std::uint8_t, 32>{loader_image.sha256})));
     std::ostringstream out;
     out << std::hex << std::setfill('0') << std::setw(16) << hash;
     return out.str();
@@ -220,6 +236,14 @@ validate_spirv_layout(const shader_variant_key& key, std::span<const std::uint32
              0u, 4u, 8u, 12u, 16u, 20u, 24u, 28u, 32u, 36u, 40u, 44u, 48u, 52u, 56u}))) {
         return std::unexpected("SPIR-V mapping-quality reducer ABI mismatch");
     }
+    if ((kind == shader_kind::align_extend_banded_affine || kind == shader_kind::align_extend_simple_cigar)
+        && (!scan.has_binding_array_stride(0u, 6u, 4u)
+            || !scan.has_binding_block_offsets(0u, 6u,
+                std::array<std::uint32_t, 8>{0u,4u,8u,12u,16u,24u,28u,32u})
+            || !scan.has_binding_array_stride(0u, 7u, 88u)
+            || !scan.has_binding_struct_offsets(0u, 7u,
+                std::array<std::uint32_t, 16>{0u,8u,16u,24u,32u,40u,48u,52u,56u,60u,64u,68u,72u,76u,80u,84u})))
+        return std::unexpected("SPIR-V native alignment matrix/descriptor ABI mismatch");
     if (kind == shader_kind::align_extend_banded_affine &&
         (!scan.has_binding(0) || !scan.has_binding(1) || !scan.has_binding(2) ||
          !scan.has_binding(3) || !scan.has_array_stride(4) || !scan.has_array_stride(16) ||
@@ -237,11 +261,12 @@ validate_spirv_layout(const shader_variant_key& key, std::span<const std::uint32
         return std::unexpected("SPIR-V alignment CIGAR extension layout mismatch");
     }
     if ((kind == shader_kind::sneaky_snake_rank_batch || is_gatekeeper_rank_batch_kind(kind)) &&
-        (!binding_scalar(0u, 4u) || !binding_scalar(1u, 4u) ||
-         !binding_struct(2u, 20u, {0u, 4u, 8u, 12u, 16u}) ||
+        (!binding_scalar(0u, 4u) || !scan.has_binding_array_stride(0u, 1u, 88u) ||
+         !scan.has_binding_array_stride(0u, 4u, 88u) || !scan.has_binding(5u) ||
+         !binding_struct(2u, 32u, {0u, 4u, 8u, 12u, 16u, 20u, 24u, 28u}) ||
          !binding_struct(3u, 16u, {0u, 4u, 8u, 12u}) ||
          !scan.has_push_constant_offsets(std::array<std::uint32_t, 4>{0u, 4u, 8u, 12u}))) {
-        return std::unexpected("SPIR-V rank-prefilter batch layout mismatch");
+        return std::unexpected("SPIR-V packed-prefilter batch layout mismatch");
     }
     return {};
 }

@@ -33,6 +33,7 @@ module bioseq.postgres.scheduler.dispatch_buffer:configuration;
 import bioseq.postgres.scheduler.dispatch_buffer;
 
 import bioseq.common.logging;
+import bioseq.postgres.configuration.core;
 import bioseq.postgres.support;
 import bioseq.postgres.support.datums;
 import bioseq.indexing.type;
@@ -137,6 +138,7 @@ void tuple_dispatch_buffer::capture_target_datum_(buffered_scan_entry& entry, Da
     bioseq::pg_types::seq* header = source.ptr;
     if (bioseq::storage::is_locator_stub(header)) {
         entry.seq_loc = bioseq::storage::decode_locator_from_stub(header);
+        entry.seq_locator_padding = header->padding_letters;
     } else {
         if (header->alphabet_code != mmsearch_state.alphabet_code ||
             header->storage_unit_byte_width != mmsearch_state.storage_unit_byte_width) {
@@ -176,6 +178,7 @@ void tuple_dispatch_buffer::capture_query_datum_(buffered_scan_entry& entry, Dat
     bioseq::pg_types::seq* header = source.ptr;
     if (bioseq::storage::is_locator_stub(header)) {
         entry.per_row_query_loc = bioseq::storage::decode_locator_from_stub(header);
+        entry.per_row_query_locator_padding = header->padding_letters;
         entry.per_row_query_is_null = false;
         source.free_if_copy();
         return;
@@ -190,17 +193,16 @@ void tuple_dispatch_buffer::capture_query_datum_(buffered_scan_entry& entry, Dat
     const bioseq::pg_types::seq* dispatch_header = header;
     bioseq::pg_types::seq* rewidth = nullptr;
     if (header->storage_unit_byte_width != mmsearch_state.storage_unit_byte_width) {
-        rewidth = ::bioseq::simd::stdc_rewidth_to_type_params(
+        const auto rewidth_result = ::bioseq::simd::stdc_rewidth_to_type_params(
             *header,
             compact_sequence_stdc_type_params{mmsearch_state.alphabet_code,
                                               mmsearch_state.storage_unit_byte_width},
-            pg_alloc);
-        if (rewidth == nullptr) {
+            pg_alloc, [](bioseq::pg_types::seq* value) noexcept { pfree(value); });
+        if (!rewidth_result) {
             source.free_if_copy();
-            ereport(ERROR,
-                    (errcode(ERRCODE_DATATYPE_MISMATCH),
-                     errmsg("bioseq mmsearch query rewidth rejected an incompatible alphabet")));
+            pg_raise_sequence_conversion_error(rewidth_result.error());
         }
+        rewidth = *rewidth_result;
         dispatch_header = rewidth;
     }
     const size_t total_bytes = static_cast<size_t>(bioseq::postgres::support::varlena_4byte_size(dispatch_header));
@@ -399,6 +401,8 @@ void tuple_dispatch_buffer::configure_params(
     Relation executor_relation,
     Snapshot executor_snapshot,
     MemoryContext executor_query_context) {
+    bioseq::settings::index::sequence_read::validate_requirement(read_requirement,
+                                                               read_sequence_index);
     require_registered_mvcc_snapshot_(executor_snapshot);
     if (executor_query_context == nullptr || !MemoryContextIsValid(executor_query_context)) {
         ereport(ERROR,
@@ -422,11 +426,8 @@ void tuple_dispatch_buffer::configure_params(
         ::bioseq::simd::pipe::use_generic_raw_optional_scalar_minimizer_route(
             execution_plan->frozen_parameters, read_requirement);
     read_sequence_index_active =
-        generic_raw_optional_scalar ? false
-        : read_requirement == bioseq::indexing::index_read_requirement::require_absent ? false
-        : read_requirement == bioseq::indexing::index_read_requirement::require_compatible_persisted
-            ? true
-            : read_sequence_index;
+        read_sequence_index && !generic_raw_optional_scalar &&
+        read_requirement != bioseq::indexing::index_read_requirement::require_absent;
     if (mmsearch_state.per_row_evaluated) {
         require_evaluated_mmsearch_index_policy_();
     }

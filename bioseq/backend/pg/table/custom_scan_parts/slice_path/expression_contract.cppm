@@ -27,11 +27,26 @@ extern "C" {
 export module bioseq.postgres.table:custom_scan_slice_path_expression_contract;
 
 import bioseq.postgres.support;
+import bioseq.postgres.types.compact_sequence;
+import bioseq.sequences.compact_sequence_typmod;
 import :custom_scan_oid_expression_support_oid_catalog_contracts;
+import :custom_scan_join_ownership_expression_signature_contract;
 
 using namespace bioseq::postgres::support;
 
 export {
+    /** @brief Recognizes scalar conversions whose input requires an owning source provider. */
+    [[nodiscard]] bool slice_project_is_sequence_conversion(
+        Node* expression, const bioseq_stub_oids& oids) {
+        FuncExpr* function = try_cast_pg_node<FuncExpr>(expression);
+        return function != nullptr && function->funcresulttype == oids.bioseq_seq_type_oid &&
+               OidIsValid(function->funcid) &&
+               (function->funcid == oids.seq_cast_oid ||
+                function->funcid == oids.seq_translate_oid ||
+                function->funcid == oids.seq_back_translate_oid) &&
+               per_row_function_signature_is_exact(function);
+    }
+
     /** @brief Operation recorded for a node in the SliceProject expression graph. */
     enum class slice_project_opcode : std::uint8_t {
         source_expr = 1,
@@ -140,12 +155,49 @@ export {
         return NIL;
     }
 
+    /**
+     * @brief Returns a cast input only for symbol-count estimation, never cast elision.
+     *
+     * A successful non-explicit cast to an ordinary alphabet binds or repacks
+     * symbols without changing their count. Keep CIGAR parsing, biological
+     * conversion, dynamic arguments and malformed typmods at the unknown estimate.
+     */
+    [[nodiscard]] inline Node*
+    slice_project_symbol_count_cast_source(Node* node, const bioseq_stub_oids& oids) {
+        FuncExpr* function = try_cast_pg_node<FuncExpr>(node);
+        if (function == nullptr || function->funcid != oids.seq_cast_oid ||
+            !slice_project_is_sequence_conversion(node, oids) ||
+            list_length(function->args) != 3)
+            return nullptr;
+        Const* target_typmod =
+            try_cast_pg_node<Const>(reinterpret_cast<Node*>(lsecond(function->args)));
+        Const* explicit_cast =
+            try_cast_pg_node<Const>(reinterpret_cast<Node*>(lthird(function->args)));
+        if (target_typmod == nullptr || target_typmod->constisnull ||
+            target_typmod->consttype != INT4OID || explicit_cast == nullptr ||
+            explicit_cast->constisnull || explicit_cast->consttype != BOOLOID)
+            return nullptr;
+        const int32 target_value = DatumGetInt32(target_typmod->constvalue);
+        Node* source = reinterpret_cast<Node*>(linitial(function->args));
+        if (target_value < 0)
+            return source;
+        if (DatumGetBool(explicit_cast->constvalue) || (target_value & 0xff) > 3 ||
+            (static_cast<std::uint32_t>(target_value) & 0xffff0000u) != 0u)
+            return nullptr;
+        const auto target = compact_sequence_stdc_type_params::decode(target_value);
+        return is_supported_alphabet_code(target.alphabet_code) &&
+                       !pgseq_is_cigar_alphabet(target.alphabet_code) &&
+                       pgseq_supported_storage_unit_byte_widths::contains_runtime(
+                           target.storage_unit_byte_width)
+                   ? source : nullptr;
+    }
+
     /* INSERT can wrap a sequence in an implicit typmod cast. With constant cast
      * arguments, trace the source expression through that wrapper  so the plan
      * records the lazy sequence work before the value is packed for storage.
      * Explicit casts and other function calls keep their own expression node. */
     [[nodiscard]] inline Node*
-    slice_project_typmod_cast_source(Node* node, const bioseq_stub_oids& oids) noexcept {
+    slice_project_typmod_cast_source(Node* node, const bioseq_stub_oids& oids) {
         FuncExpr* function = try_cast_pg_node<FuncExpr>(node);
         if (function == nullptr || function->funcid != oids.seq_cast_oid ||
             function->funcresulttype != oids.bioseq_seq_type_oid || function->funcretset ||
@@ -163,6 +215,39 @@ export {
             explicit_cast == nullptr || explicit_cast->constisnull ||
             explicit_cast->consttype != BOOLOID || DatumGetBool(explicit_cast->constvalue))
             return nullptr;
-        return source;
+        const int32 target_value = DatumGetInt32(target_typmod->constvalue);
+        // Decode only a valid width code; malformed typmods remain executable
+        // expressions so the normal cast boundary reports their error.
+        if ((target_value & 0xff) > 3)
+            return nullptr;
+        const auto target = compact_sequence_stdc_type_params::decode(target_value);
+        if (!is_supported_alphabet_code(target.alphabet_code) || target.encode() != target_value)
+            return nullptr;
+
+        const int32 source_value = exprTypmod(source);
+        if (source_value >= 0) {
+            if ((source_value & 0xff) > 3)
+                return nullptr;
+            const auto bound = compact_sequence_stdc_type_params::decode(source_value);
+            // Only a storage-width change is transparent. In particular,
+            // biological recoding and CIGAR projection retain their call node.
+            return bound.encode() == source_value && bound.alphabet_code == target.alphabet_code &&
+                   bound.encoding == target.encoding && bound.space == target.space
+                       ? source : nullptr;
+        }
+        if (Const* constant = try_cast_pg_node<Const>(source);
+            constant != nullptr && !constant->constisnull) {
+            const auto descriptor = classify_and_describe_sequence_header(constant->constvalue);
+            if (!descriptor.alphabet_bound)
+                return source;
+            const auto encoding = pgseq_is_cigar_alphabet(target.alphabet_code)
+                ? bioseq::sequence_encoding::cigar_rle : bioseq::sequence_encoding::rank_packed;
+            return descriptor.alphabet_code == target.alphabet_code &&
+                   descriptor.encoding == encoding && descriptor.space == target.space
+                       ? source : nullptr;
+        }
+        // An erased typmod is not proof of an unbound value. Preserve the cast
+        // until execution checks the actual resulting Datum.
+        return nullptr;
     }
 }

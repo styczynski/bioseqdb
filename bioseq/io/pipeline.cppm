@@ -86,9 +86,12 @@ run_async_pipeline(p_source source,
         });
     }
     auto task_group = pool.make_task_group();
+    const std::size_t maximum_pending_batches =
+        std::max<std::size_t>(1, options.concurrency.ring_capacity);
+    std::size_t submitted_batches = 0;
 
     // Read and parse on the calling thread.
-    buffer_slab slab(options.io.initial_buffer_size);
+    buffer_slab slab(options);
     p_batch current_batch;
     std::size_t records_emitted = 0;
     bool aborted = false;
@@ -104,6 +107,16 @@ run_async_pipeline(p_source source,
         aborted = true;
     };
 
+    // No refill, parser or output callback may observe an unallocated slab.
+    if (slab.raw() == nullptr) {
+        if (options.io.max_buffer_size == 0u)
+            emit_failure(failure_capture, "input buffer limit is zero");
+        else
+            emit_failure(failure_capture, "cannot allocate input buffer (initial={}, maximum={})",
+                options.io.initial_buffer_size, options.io.max_buffer_size);
+        return std::unexpected(std::move(captured_error));
+    }
+
     const std::size_t flush_record_threshold = (options.concurrency.batch_target_record_count > 0)
                                                    ? options.concurrency.batch_target_record_count
                                                    : 4096;
@@ -118,15 +131,23 @@ run_async_pipeline(p_source source,
     };
     prepare_fresh_batch();
 
-    // Move a nonempty batch to the worker pool and prepare its replacement.
-    auto dispatch_batch = [&current_batch, &handler_fn, &prepare_fresh_batch, &task_group]() {
+    // Bound queued owning batches with cooperative waits in the existing TBB arena.
+    auto dispatch_batch = [&current_batch, &handler_fn, &pool, &prepare_fresh_batch,
+                           &submitted_batches, &task_group, maximum_pending_batches]() {
         if (current_batch.empty())
             return;
+        if (submitted_batches >= maximum_pending_batches) {
+            task_group.wait();
+            // wait() releases this group's implementation; later work needs a new group.
+            task_group = pool.make_task_group();
+            submitted_batches = 0;
+        }
         p_batch batch_to_dispatch = std::move(current_batch);
         task_group.run(bioseq::parallelism::task_body{
             [&handler_fn, batch = std::move(batch_to_dispatch)]() mutable {
                 handler_fn(std::move(batch));
             }});
+        ++submitted_batches;
         current_batch = p_batch{};
         prepare_fresh_batch();
     };
@@ -186,7 +207,7 @@ run_async_pipeline(p_source source,
                     slab.fill_size,
                     slab.is_eof,
                     slab.parse_cursor,
-                    global_offset_base + slab.parse_cursor,
+                    global_offset_base,
                     emit_fasta_record,
                     failure_capture);
                 slab.parse_cursor = step.cursor;
@@ -275,7 +296,7 @@ run_async_pipeline(p_source source,
                     slab.fill_size,
                     slab.is_eof,
                     slab.parse_cursor,
-                    global_offset_base + slab.parse_cursor,
+                    global_offset_base,
                     options.encoder.strict_fastq,
                     emit_fastq_record,
                     failure_capture);

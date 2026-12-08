@@ -31,6 +31,7 @@ import bioseq.common.checked_arithmetic;
 import bioseq.highway.dispatch_contract;
 import bioseq.indexing.type;
 import bioseq.postgres.column.table_access;
+import bioseq.postgres.configuration.core;
 import bioseq.postgres.support;
 import bioseq.sequences.compact_sequence_typmod;
 
@@ -56,6 +57,37 @@ import :custom_scan_per_row_join_paths_transformed_admission_contracts;
 using namespace bioseq::postgres::support;
 
 export {
+
+    /**
+     * @brief Admit a completed nonrecursive SELECT CTE as an opaque query input.
+     *
+     * Resolve the definition only to validate its shape. PostgreSQL's existing
+     * CteScan/InitPlan remains the query child, preserving materialization,
+     * permissions, security filters and once-only evaluation of stored values.
+     */
+    [[nodiscard]] bool batch_join_query_cte_is_supported(
+        PlannerInfo* root, const RangeTblEntry* query_rte) {
+        if (root == nullptr || query_rte == nullptr || query_rte->rtekind != RTE_CTE ||
+            query_rte->self_reference || query_rte->ctename == nullptr)
+            return false;
+        PlannerInfo* owner = root;
+        for (Index level = 0; level < query_rte->ctelevelsup; ++level) {
+            owner = owner->parent_root;
+            if (owner == nullptr)
+                return false;
+        }
+        if (owner->parse == nullptr)
+            return false;
+        for (CommonTableExpr* cte : postgres_list<CommonTableExpr>(owner->parse->cteList)) {
+            if (cte == nullptr || cte->ctename == nullptr ||
+                std::strcmp(cte->ctename, query_rte->ctename) != 0)
+                continue;
+            Query* query = try_cast_pg_node<Query>(cte->ctequery);
+            return !cte->cterecursive && query != nullptr &&
+                   query->commandType == CMD_SELECT && !query->hasModifyingCTE;
+        }
+        return false;
+    }
 
     /**
      * @brief Plan an inner join with one mmsearch condition.
@@ -116,7 +148,7 @@ export {
             (mmsearch->funcid == oids.mmsearch_with_opts_oid && list_length(mmsearch->args) != 3)) {
             return;
         }
-        if (root->parse == nullptr || root->parse->hasRowSecurity || restriction->pseudoconstant ||
+        if (root->parse == nullptr || restriction->pseudoconstant ||
             restriction->security_level != 0 ||
             !restriction_is_securely_promotable(restriction, joinrel)) {
             return;
@@ -172,6 +204,10 @@ export {
         const bool two_base_inputs = is_base_input(outerrel) && is_base_input(innerrel);
         const bool one_join_one_base = (is_join_input(outerrel) && is_base_input(innerrel)) ||
                                        (is_base_input(outerrel) && is_join_input(innerrel));
+        // Row security may be contained inside an opaque CTE query child.
+        // Only the raw two-input route below can preserve that exact boundary.
+        if (root->parse->hasRowSecurity && (transformed_operands || !two_base_inputs))
+            return;
         /* For nested joins, keep paths with a parameterized BioseqScan that
          * performs this mmsearch. Remove ordinary join filters containing the
          * call, since choosing them by cost would execute the SQL stub. */
@@ -180,6 +216,45 @@ export {
             if (retain_join_paths_with_custom_restriction_owner(
                     root, joinrel, outerrel, innerrel, extra, restriction, mmsearch, &owner_audit))
                 return;
+            const bool raw_operands_on_opposite_inputs =
+                bioseq::settings::planner::custom_scan::enabled &&
+                target_var != nullptr && query_var != nullptr &&
+                bioseq_is_concrete_rte_varno(target_var->varno) &&
+                bioseq_is_concrete_rte_varno(query_var->varno) &&
+                target_var->varlevelsup == 0 && query_var->varlevelsup == 0 &&
+                target_var->varattno > 0 && query_var->varattno > 0 &&
+                bms_is_empty(target_var->varnullingrels) &&
+                bms_is_empty(query_var->varnullingrels) &&
+                target_var->vartype == oids.bioseq_seq_type_oid &&
+                query_var->vartype == oids.bioseq_seq_type_oid &&
+                mmsearch_typmods_share_alphabet(target_var->vartypmod, query_var->vartypmod) &&
+                target_var->varcollid == query_var->varcollid &&
+                target_var->varno <= static_cast<Index>(list_length(root->parse->rtable)) &&
+                query_var->varno <= static_cast<Index>(list_length(root->parse->rtable)) &&
+                !bms_overlap(outerrel->relids, innerrel->relids) &&
+                ((is_join_input(outerrel) && innerrel->relid == query_var->varno &&
+                  bms_is_member(static_cast<int>(target_var->varno), outerrel->relids)) ||
+                 (is_join_input(innerrel) && outerrel->relid == query_var->varno &&
+                  bms_is_member(static_cast<int>(target_var->varno), innerrel->relids)));
+            if (raw_operands_on_opposite_inputs) {
+                RangeTblEntry* target_rte = rt_fetch(target_var->varno, root->parse->rtable);
+                RangeTblEntry* query_rte = rt_fetch(query_var->varno, root->parse->rtable);
+                if (target_rte != nullptr && query_rte != nullptr &&
+                    target_rte->rtekind == RTE_RELATION && query_rte->rtekind == RTE_RELATION &&
+                    target_rte->securityQuals == NIL && query_rte->securityQuals == NIL &&
+                    OidIsValid(target_rte->relid) && OidIsValid(query_rte->relid) &&
+                    relation_oid_uses_column_table_access_method(target_rte->relid)) {
+                    /* The target is buried in this decomposition's join input.
+                     * The retainer examined all accumulated paths and found no
+                     * exact owner, including owners in earlier decompositions.
+                     * Discard these SQL-stub alternatives while PostgreSQL tries
+                     * other join orders. No paths at the end still fails planning. */
+                    Assert(owner_audit.retained_paths == 0u);
+                    joinrel->pathlist = NIL;
+                    joinrel->partial_pathlist = NIL;
+                    return;
+                }
+            }
             ereport(ERROR,
                     (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                      errmsg("mmsearch join qualifier is not owned by a parameterized BioseqScan"),
@@ -394,19 +469,20 @@ export {
             query_rte != nullptr && query_rte->rtekind == RTE_SUBQUERY &&
             query_rte->subquery != nullptr && !query_rte->security_barrier &&
             !query_rte->subquery->hasRowSecurity;
+        const bool plain_query_cte = batch_join_query_cte_is_supported(root, query_rte);
         if (target_rte == nullptr || target_rte->rtekind != RTE_RELATION || query_rte == nullptr ||
-            (!plain_query_relation && !plain_query_subquery) || target_rte->securityQuals != NIL ||
+            (!plain_query_relation && !plain_query_subquery && !plain_query_cte) ||
+            (root->parse->hasRowSecurity && !plain_query_cte) ||
+            target_rte->securityQuals != NIL ||
             query_rte->securityQuals != NIL || !OidIsValid(target_rte->relid) ||
-            !relation_oid_uses_column_table_access_method(target_rte->relid) ||
-            batch_join_target_expression_is_forbidden(
-                reinterpret_cast<Node*>(root->processed_tlist),
-                target_var,
-                /*allow_mmsearch_qualifier=*/false) ||
-            batch_join_target_restrictions_are_forbidden(target_rel->baserestrictinfo,
-                                                         target_var,
-                                                         /*allow_mmsearch_qualifier=*/true)) {
+            !relation_oid_uses_column_table_access_method(target_rte->relid)) {
             return;
         }
+        const bool needs_readable_target = batch_join_target_expression_is_forbidden(
+            reinterpret_cast<Node*>(root->processed_tlist), target_var,
+            /*allow_mmsearch_qualifier=*/false) ||
+            batch_join_target_restrictions_are_forbidden(target_rel->baserestrictinfo,
+                target_var, /*allow_mmsearch_qualifier=*/true);
         const auto target_qual_features =
             detect_restrictinfo_feature_flags(target_rel->baserestrictinfo, oids);
         const auto query_qual_features =
@@ -421,6 +497,10 @@ export {
             return;
         }
         if (target_qual_features->has_mmsearch) {
+            // Keep the existing RLS rejection for the parameterized fallback;
+            // the exception above admits only a preserved CTE BatchJoin child.
+            if (root->parse->hasRowSecurity)
+                return;
             /* Keep only fallback paths whose parameterized BioseqScan executes both
              * mmsearch calls. An ordinary Join Filter wogld reach the SQL stub */
             exact_parameterized_bmo_retainer_audit owner_audit{};
@@ -538,6 +618,25 @@ export {
                          owner_audit.foreign_owner_matches,
                          owner_audit.foreign_rejection_mask,
                          owner_audit.foreign_owner_rejection_mask)));
+        }
+        if (needs_readable_target) {
+            // The locator-only BatchJoin cannot expose the target to ordinary
+            // expressions. Keep a real parameterized scan owner instead of
+            // leaving an ordinary join filter to call the mmsearch SQL stub.
+            exact_parameterized_bmo_retainer_audit owner_audit{};
+            if (bioseq::settings::planner::custom_scan::enabled &&
+                !root->parse->hasRowSecurity &&
+                retain_join_paths_with_custom_restriction_owner(
+                    root, joinrel, outerrel, innerrel, extra, restriction, mmsearch, &owner_audit))
+                return;
+            ereport(ERROR,
+                    (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                     errmsg("readable mmsearch target requires a parameterized BioseqScan owner"),
+                     errdetail("candidates=%zu compatible_owners=%zu reconstructed_owners=%zu "
+                               "reconstruction_reject_mask=0x%x",
+                               owner_audit.candidates, owner_audit.compatible_bmo_paths,
+                               owner_audit.reconstructed_bmo_paths,
+                               owner_audit.reconstructed_bmo_rejection_mask)));
         }
         const batch_join_bioseq_path_candidate target_candidate =
             find_unparameterized_bioseq_custom_path(target_rel, target_var->varattno);
