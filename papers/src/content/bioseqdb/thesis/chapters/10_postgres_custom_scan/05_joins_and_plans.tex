@@ -1,10 +1,11 @@
-\section{Joins support}
+\section{Custom scan joins}
 \label{sec:mmsearch-join-ownership}
 
-Asssime we have a search between two tables \texttt{reads} and \texttt{targets}:
+I already mentioned joins in context of correct plan shape~\ref{sec:plans-joins-support}, but I want to also describe their execution strategies.
+Let's assume that we have a search between two tables \texttt{reads} and \texttt{targets}:
 
 \noindent\begin{minipage}{\linewidth}
-\begin{lstlisting}[style=bioseq-search-sql,caption={Search sequence pairs from two tables.}]
+\begin{lstlisting}[style=bioseq-search-sql,caption={Search across two tables}]
 SELECT t.id AS target_id, q.id AS query_id,
        bioseq.dp_score(t.seq) AS score,
        bioseq.cigar(t.seq) AS cigar
@@ -26,7 +27,7 @@ There are several possible plans for searches:
 Interesting thing happens if we want to make two searches for the same row. Consider the example below:
 
 \begin{minipage}{\linewidth}
-\begin{lstlisting}[style=bioseq-search-sql,caption={Two searches with one ambiguous target binding.},label={lst:ambiguous-target-binding}]
+\begin{lstlisting}[style=bioseq-search-sql,caption={Ambigous target aliases},label={lst:ambiguous-target-binding}]
 -- Unsupported: this will cause an error
 SELECT t.id, bioseq.dp_score(t.seq)
 FROM targets AS t
@@ -39,7 +40,7 @@ In this case due to my choise of SQL API, we don't know which score \path{bioseq
 To resolve this issue we can do a self-join on the same table:
 
 \begin{minipage}{\linewidth}
-\begin{lstlisting}[style=bioseq-search-sql,caption={Give each independent search its own target binding.}]
+\begin{lstlisting}[style=bioseq-search-sql,caption={Correct usage of self-join}]
 -- Supported: this is valid use-case within BioseqDB
 SELECT a.id,
        bioseq.dp_score(a.seq) AS score_a,
@@ -51,24 +52,24 @@ WHERE mmsearch(a.seq, $1::bioseq.seq('dna5', 64))
 \end{lstlisting}
 \end{minipage}
 
-Now, let $a_i$ be hit $i$ of the search bound to alias \texttt{a}, and let $b_j$
-be hit $j$ of the search bound to alias \texttt{b}. Figure~\ref{fig:scan-alias-pairs}
-shows their combinations for one target row. We can see that natural extension of the used syntax would be to generate cross-product of hits.
-It's worth noting that currently we are not able to express search-specific limits~\ref{sec:filter-placement} meaning that there's no optimisation for example if we wanted to have only best-hit per each sequence (only tuple with best score on both searches). In that case all tuples needs to be evaluated and user can construct a query manually
-to select the highest-scoring hits:
+% Now, let $a_i$ be hit $i$ of the search bound to alias \texttt{a}, and let $b_j$
+% be hit $j$ of the search bound to alias \texttt{b}. We can see that natural extension of the used syntax would be to generate cross-product of hits.
+% It's worth noting that currently we are not able to express search-specific limits~\ref{sec:filter-placement} meaning that there's no optimisation for example if we wanted to have only best-hit
+%  per each sequence (only tuple with best score on both searches). In that case all tuples needs to be evaluated and user can construct a query manually
+% to select the highest-scoring hits:
 
-\begin{minipage}{\linewidth}
-\begin{lstlisting}[style=bioseq-search-sql,caption={Keep one highest score from each of the two searches, per stored row.}]
-SELECT a.id,
-       MAX(bioseq.dp_score(a.seq)) AS score_a,
-       MAX(bioseq.dp_score(b.seq)) AS score_b
-FROM targets AS a
-JOIN targets AS b ON a.id = b.id
-WHERE mmsearch(a.seq, $1::bioseq.seq('dna5', 64))
-  AND mmsearch(b.seq, $2::bioseq.seq('dna5', 64))
-GROUP BY a.id;
-\end{lstlisting}
-\end{minipage}
+% \begin{minipage}{\linewidth}
+% \begin{lstlisting}[style=bioseq-search-sql,caption={Keep one highest score from each of the two searches, per stored row.}]
+% SELECT a.id,
+%        MAX(bioseq.dp_score(a.seq)) AS score_a,
+%        MAX(bioseq.dp_score(b.seq)) AS score_b
+% FROM targets AS a
+% JOIN targets AS b ON a.id = b.id
+% WHERE mmsearch(a.seq, $1::bioseq.seq('dna5', 64))
+%   AND mmsearch(b.seq, $2::bioseq.seq('dna5', 64))
+% GROUP BY a.id;
+% \end{lstlisting}
+% \end{minipage}
 
 % \begin{figure}[htbp]
 % \centering
@@ -99,7 +100,8 @@ GROUP BY a.id;
 % \label{fig:scan-alias-pairs}
 % \end{figure}
 
-The intereesting part is that self-joins in relational databases are commonly used for hierarchical structures (trees), detect duplicates, extract consecutive elements (and other comparison operations). In this case it's used to create new alias for the column without any additional operations.
+The intereesting part is that self-joins in relational databases are commonly used for hierarchical 
+structures (trees), detect duplicates, extract consecutive elements (and other comparison operations). In this case it's used to create new alias for the column without any additional operations.
 
 % There is however one interesting exception that is a bug in the BioseqDB code (initially I supported conflicting calls under one alias and there is leftover branch of the code that still supports it).
 % Users should be aware that there still can be some undiscovered edge cases that are not correctly detected.

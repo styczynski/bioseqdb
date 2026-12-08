@@ -1,7 +1,8 @@
 \section{Columnar storage}
 \label{sec:pg-storage-columnar}
 
-ClickBench is a benchmark for analytical DBMS and it also reported results for both Hydra and Citus. Figure~\ref{fig:storage-clickbench-motivation} uses historical benchmark submissions on AWS machines~\autocite{clickbench_2023_columnar}. 
+ClickBench is a benchmark for analytical DBMS and it also reported results for both Hydra and Citus. 
+Figure~\ref{fig:storage-clickbench-motivation} uses historical benchmark submissions on AWS machines~\autocite{clickbench_2023_columnar}. 
 The benchmark consisted of around 43 queries over a dataset of around 100 million rows (3 runs with minum of second two taken as into the sum).
 
 \begin{figure}[htbp]
@@ -49,7 +50,8 @@ The times use the sum of shorter of runs two and three for every query. Note tha
 
 Both columnar submissions store about 19~GB, compared with PostgreSQL's
 77.8~GB. This was due to support of compression on stored columns. Hydra~\autocite{hydra_columnar_source} had much better performance due to introduction of vectorized SQL execution for aggregates and column cache that wasn't present in Citus~\autocite{citus_distributed_2021}.
-These results do not translate directly to BioseqDB as the benchmarks tests some arbitrarily-built queries, however it motivated me to put big effort into modernizing Hydra codebase and incorporating it into BioseqDB as mentioned in previous section~\ref{sec:pg-storage-role}.
+These results do not translate directly to BioseqDB as the benchmarks tests some arbitrarily-built queries, however it motivated me to put big effort into writing BioseqDB using Hydra codebase as inspiration and incorporating it into BioseqDB as mentioned in previous section~\ref{sec:pg-storage-role}.
+I also used inspiration to use similar compression schemes.
 
 \subsection{Columnar layout}
 
@@ -59,20 +61,20 @@ These results do not translate directly to BioseqDB as the benchmarks tests some
 %     It's important to note that TOAST can have a limit up to $1GB$ per row, so large values (not only long sequence but also if user stores large BLOB) can span multiple stripes.
   
 
-The columnar layout has three levels:
+BioseqDB columnar layout has three levels:
 
 \begin{itemize}
-  \item A \textbf{stripe} is a batch of chunks coresponding to set of rows. Normally one stripe holds maximum is 150,000 rows.
-  \item A \textbf{chunk group} is a group of chunks for the same rows inside a stripe. By default one chunk group holds maximum of 10,000 rows.
-  \item A \textbf{column chunk} is the most basic entity that just holds values for one group as a one column. It also stores aggregated values (count, min, max) to enable 
+  \item A stripe is a batch of chunks coresponding to set of rows. Normally one stripe holds maximum of 150.000 rows.
+  \item A chunk group is a group of chunks for the same rows inside a stripe. By default one chunk group holds maximum of 10.000 rows.
+  \item A column chunk is the most basic entity that just holds values for one group as a one column. It also stores aggregated values (count, min, max) to enable 
   faster aggregate operations (vectorization) and the bitmask (marking which values are NULLs).
 \end{itemize}
 
-Stripe and chunk-group sizes are options per table, where larger ones allows more efficient compression and smaller ones allows more fine-grained read access~\autocite{citus_columnar_compression_2021}.
+Stripe and chunk-group sizes are set in options per table, where larger ones allows more efficient compression and smaller ones allows more fine-grained read access~\autocite{citus_columnar_compression_2021}.
 
 Figure~\ref{fig:storage-heap-to-stripe} shows this model for the six rows.
 By default Postgres row-based storage (heap tuple) stores \texttt{id}, \texttt{sample\_id}, and the
-sequence locator together. The stripe is columnar representation of these rows.
+sequence locator together. The stripe then is just a columnar representation of these rows.
 Each column occupies its own sequence of chunks. A chunk group is only an abstract concept for chunks that are related to the same rows.
 The last group of a stripe can be shorter if total row count isn't a multiple of chunk group size.
 
@@ -170,10 +172,9 @@ The last group of a stripe can be shorter if total row count isn't a multiple of
   \node[fill=white,inner sep=2pt,text=storageBlue] at (9.90,2.18)
     {One column chunk};
 \end{tikzpicture}
-\caption{The same six rows as heap tuples and as one stripe. Matching
-colours mark the same column. The blue callout is one column chunk: presence
-bits, present values, min/max, and slot count. The orange callout is the
-chunk group: a deletion mask and \texttt{deleted\_rows}}
+\caption{Example showing six rows that build one stripe. In this one stripe we can see 3 different columns that were divided into 2 different groups (2*3=6 groups in total).
+The groups later are saved as one or multiple chunks, each marks presence bits (if the value is NULL) and saving values and aggregates for faster batch processing.
+Additionally we alsoi save group metadata object that stores bitmap of all deleted rows of such group (across all group's chunks)}
 \label{fig:storage-heap-to-stripe}
 \end{figure}
 
@@ -181,17 +182,21 @@ chunk group: a deletion mask and \texttt{deleted\_rows}}
 When I want to store row, each time the writer append this row to the current chunk group (in memory).
 After sufficient number of row is reached (max chunk group size) the code serializes each column chunk to a stripe buffer that still is in memory
 If the number of rows per stripe is reached (max stripe size) then stripe is "flushed", which means writing the stripe.
-Commonly the maximums of stripe row counts will be hit, but there's additional check if the current chunk group for specific column buffer exceeds $1GB$ limit, then it forces flush of the entire stripe.
-This means that if we store large BLOB along very small column, the BLOB will force the stripe to end i.e stripes always need to account for the same number of rows in each column (this also implies that the decision to store sequences via locators increases efficiency of that storage model as more tuples with non-sequence fields can be packed into single stripe).
+Commonly the maximums of stripe row counts will be hit, but there's additional check if the current chunk group for specific column
+buffer exceeds $1GB$ limit, then it forces flush of the entire stripe.
+This means that if we store large BLOB along very small column,
+the BLOB will force the stripe to end i.e stripes always need to account for the same number of rows in each column
+(this also implies that the decision to store sequences via locators increases efficiency
+of that storage model as more tuples with non-sequence fields can be packed into single stripe).
 Additionally there's hard limit on maximum size of $256MiB$ for a single value in row.
 
-\warn{Storing large BLOBs}{
-  Users should avoid storing large BLOBs along small columns - either store BLOBs of similar sizes together or only store smaller payloads in the same table.
-  This is potential optimisation to be implemented in the future, although it's very low priority.
-}
+% \warn{Storing large BLOBs}{
+%   Users should avoid storing large BLOBs along small columns - either store BLOBs of similar sizes together or only store smaller payloads in the same table.
+%   This is potential optimisation to be implemented in the future, although it's very low priority.
+% }
 
-The figure~\ref{fig:storage-write-path} shows 3 main stages: we save tuples first to accumulate enough of them, then serialize them to a buffer and when stripe's buffer eaches $1GB$ or the strip max row count, only then it's flushed.
-Algorithm~\ref{alg:storage-flush-stripe} presents pseudocode for that process as well.
+% The figure~\ref{fig:storage-write-path} shows 3 main stages: we save tuples first to accumulate enough of them, then serialize them to a buffer and when stripe's buffer eaches $1GB$ or the strip max row count, only then it's flushed.
+% Algorithm~\ref{alg:storage-flush-stripe} presents pseudocode for that process as well.
 
 % \begin{figure}[H]
 % \centering
@@ -371,7 +376,7 @@ to rewrite the columns themselves. The wasted storage can be however reclaimed:
 
 \subsection{Smart reads}
 
-In BioseqDB it's unnecessary to read all chunks all the time. The two optimisations are:
+In BioseqDB it's unnecessary to read all chunks all the time. My two optimisations are:
 \begin{enumerate}
   \item \emph{Projection} means that only selected columns from \texttt{SELECT} query are red. This is trivial optimisation.
   \item \emph{Min/max pruning} is more interesting one. For an ordered column,
@@ -379,11 +384,12 @@ In BioseqDB it's unnecessary to read all chunks all the time. The two optimisati
     The BioseqDB TAM presented in figure~\ref{fig:bioseqscan-hook-lifecycle} can determine if none of the values in the chunk group satisfy the filter.
     If that happens, entire chunk group is skipped.
     For example, a group with sample identifiers from 1 to 100 cannot satisfy \texttt{BETWEEN 500 AND 600}.
+    Group that satisfies both of these conditions still needs to apply filters to each row individually, but I save time but not touching groups that are not revelant to the search.
 \label{lst:storage-minmax-pruning}
 \end{enumerate}
 
-Figure~\ref{fig:column-store-layout} shows both optimisations. Group that satisfies both of these conditions still needs to apply filters to each row individually, but I save time but not touching groups that are not revelant to the search.
-The figure assumes query \texttt{SELECT id FROM table WHERE sample\_id BETWEEN 500 AND 600} is executed.
+% Group that satisfies both of these conditions still needs to apply filters to each row individually, but I save time but not touching groups that are not revelant to the search.
+% The figure assumes query \texttt{SELECT id FROM table WHERE sample\_id BETWEEN 500 AND 600} is executed.
 
 % \begin{figure}[H]
 % \centering
@@ -424,16 +430,15 @@ The figure assumes query \texttt{SELECT id FROM table WHERE sample\_id BETWEEN 5
 % \label{fig:column-store-layout}
 % \end{figure}
 
-\info{Prunning for sequence columns}{
-  Sequence columns with locators are excluded for min/max pruning, but it's possible to implement that feature theoretically. 
-  I decided not to do it, because storing min/max values would be simple as locator isn't big object, however computing these values for very large sequences
-  will be computionally expensive and would negatively impact table inserts.
-}
+% \info{Prunning for sequence columns}{
+%   Sequence columns with locators are excluded for min/max pruning, but it's possible to implement that feature theoretically. 
+%   I decided not to do it, because storing min/max values would be simple as locator isn't big object, however computing these values for very large sequences
+%   will be computionally expensive and would negatively impact table inserts.
+% }
 
-\subsection{Compression}
+\subsection{Storage optimisation}
 
-Figure~\ref{fig:storage-column-streams} shows in detail how presence bitmap is computed.
-If the NULLs are very frequent, I will save the space by not storing them.
+% Figure~\ref{fig:storage-column-streams} shows in detail how presence bitmap is computed.
 
 % \begin{figure}[H]
 % \centering
@@ -460,22 +465,20 @@ If the NULLs are very frequent, I will save the space by not storing them.
 % \label{fig:storage-column-streams}
 % \end{figure}
 
+If the NULLs are very frequent the presence bitmask will save the space by not storing values at all. Apart from that I also use compression algorithms to compress stripe in memory before it's written.
 The Hydra code that BioseqDB columnar TAM was based on supported PGLZ, LZ4, or Zstandard, depending on the
-build and table options. In BioseqDB all compression is disabled by default as I would like to benchmark in the future best (and more modern) compression algorithms decicated for example to sequence storage.
-Abadi et al. show that the choice of compression method depends on both
-the data and the query workload~\autocite{abadi2006compression}, so I leave it as future extension.
+build and table options. In BioseqDB all compression is enabled by default and in the future I could use data-dependent compression schemes~\autocite{abadi2006compression}.
 
 \section{Raw byte storage}
 \label{sec:pg-storage-pages}
 
-After stripe is serialized and flushed it needs to be written to disk - function $Write$ and $WriteCatalog$ in the pseudocode~\ref{alg:storage-flush-stripe}
+After stripe is serialized (compressed) and flushed it needs to be written to disk.
 \begin{itemize}
-  \item Physically first written is the presence bitmap, then the value buffer for a column, then each column follow. These are placed in the user relation database pages.
-  \item Catalog (row counts, aggregates and deletion mask) is written separately from the stripe data and it's placed in usual heap rows i.e BioseqDB introduces separate relations for storing chunks information.
+  \item Physically first written is the presence bitmap, then the value buffer for a column, then each column. These are placed in the user relation database pages.
+  \item Catalog (this is the group data, so: row counts, aggregates and deletion mask) is written separately from the stripe data and it's placed in usual heap rows i.e BioseqDB introduces separate relations for storing chunks information.
 \end{itemize}
 
-Catalog is represented by four relations inside the BioseqDB:
-
+% Catalog is represented by four relations inside the BioseqDB:
 % \begin{minipage}{\linewidth}
 % \begin{lstlisting}[style=bioseq-storage-sql,caption={Metadata catalogs for flushed stripes.},label={lst:storage-metadata-catalogs}]
 % CREATE TABLE bioseq_internal.stripe (
@@ -528,7 +531,7 @@ Catalog is represented by four relations inside the BioseqDB:
 % \end{lstlisting}
 % \end{minipage}
 
-When writing stripe data I need to take care about page boundaries.
+When writing stripe data I need to take care of page boundaries.
 Let $\mathrm{BLCKSZ}$ be the PostgreSQL page size in bytes (this is compile-time constant provided by Postgres), $H$ the
 page-header size (technically $\mathrm{sizeof(PageHeaderData)}$)~\autocite{postgresql17_storage_page_layout}, and $P=\mathrm{BLCKSZ}-H$ the remaining page capacity.
 If $x\geq0$ is the total offset of the $x$-th byte, then page coordinates are defined as:
@@ -537,7 +540,7 @@ If $x\geq0$ is the total offset of the $x$-th byte, then page coordinates are de
   \qquad
   \operatorname{position}(x)=H+(x\bmod P).
 \]
-BioseqDB will write multiple pages for each stripe, so I need to take additional care about buffers going through multiple page boundaries as seen on figure~\ref{fig:storage-pages}.
+BioseqDB will write multiple pages for each stripe, so I need to take additional care about buffers going through multiple page boundaries.
 
 % \begin{figure}[htbp]
 % \centering

@@ -1,15 +1,17 @@
 \subsection{Composing sequences}
 \label{sec:sequence-piece-tree}
 
-The slice model I showed is very primitive. If we add ability to concatenate sequences we can represent any slice as a tree of pieces that represent operations on original sequence.
+The slice model I mentioned is very primitive. If we add ability to concatenate sequences we can represent any slice as a tree of pieces that 
+represent operations on original sequence.
 In BioseqDB this tree refers to Postgres operators and datums.
 
-The slice tree is constructed from the following elements:
+The slice piece tree is constructed from the following elements:
 \begin{itemize}
-  \item A \textbf{source leaf} describes an interval in the source sequence.
+  \item A \textbf{source leaf} describes an interval in the source sequence (holds sequence view with start/end coordinates, so it can refer to already materialized sequence or fragment that is not loaded yet)
   \item A \textbf{literal leaf} holds a literal value referencing a Postgres datum with additional metadata.
-  \item A \textbf{branch} node represents the concatenation of two children. It holds the total length, piece count (total number of leaves in the subtree) and tree height. We collect the total length to estimate how long the memory region in the pool should be to accommodate the materialized sequence.
-  \item An \textbf{edge} connects a node to its child. It holds reverse and complement flags.
+  \item A \textbf{branch} node represents the concatenation of two children. It holds the total length, piece count (total number of leaves in the subtree) and tree height.
+  I collect the total length to estimate how long the memory region in the shared memory pool should be to accommodate the materialized sequence.
+  \item An \textbf{edge} holds reverse and complement flags.
 \end{itemize}
 
 % Figure~\ref{fig:piece-tree} illustrates concatenation of three pieces including two source leaves and one literal leaf:
@@ -67,7 +69,8 @@ The slice tree is constructed from the following elements:
 % \label{fig:piece-tree}
 % \end{figure}
 
-Each of the operations can easily be implemented by traversing the tree: concatenation joins roots and restores tree balance, slicing splits at the two bounds and leaves the middle part, reversing just as complementation flipps flags on the edges.
+Each of the operations can easily be implemented by traversing the tree: concatenation joins roots and restores tree balance, slicing
+splits at the two bounds and leaves the middle part and reversing and complementation just flip flags on the edges.
 
 The piece tree is built for the duration of a single call and the tree operations read only metadata from sequence locators (such as lengths). This means that we don't need to fetch large relations with sequence content and slicing is very performant.
 In the pipeline specific stages (like SIMD or GPU kernels) can request contiguous region of sequence and BioseqDB will materialize it into its own packed buffer first.

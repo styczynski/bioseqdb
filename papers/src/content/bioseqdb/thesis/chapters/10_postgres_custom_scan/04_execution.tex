@@ -1,10 +1,11 @@
-\subsection{Dispatch buffer internals}
+% \subsection{Dispatch buffer internals}
+% \label{sec:dispatch-buffer-api}
+
+% The main component I want to discuss here is the dispatch buffer: a container abstraction reponsible for retrieving, storing, distributing and collecting of the tuples with results.
+% This requires managing memory and lifetime of Postgres tuples (both incoming from table and outgoing to the user).
+
+\subsection{Handling tuples in dispatch buffer}
 \label{sec:dispatch-buffer-api}
-
-The main component I want to discuss here is the dispatch buffer: a container abstraction reponsible for retrieving, storing, distributing and collecting of the tuples with results.
-This requires managing memory and lifetime of Postgres tuples (both incoming from table and outgoing to the user).
-
-\subsubsection{Handling tuples}
 
 Postgres offsers \texttt{TupleTableSlot*} type, which represents reusable holder for a tuple.
 The Postgres executor keeps one scan slot on the expression node and asks the table access method to fill that same holder on every fetch.
@@ -33,21 +34,15 @@ The third argument is \texttt{shouldFree=true}, so the copied slot owns the byte
 Sequence tuples in the dispatch buffer needs to represent lazy-loadable seqences, so during their lifetime they can become of of the 3 types (I need to distinguish them, because in code they are all just minimal tuples, but semantically express different  concepts):
 \begin{itemize}
   \item \textbf{Locator}: This object is what is usually stored in the user table and represents entire sequence stored in separate internal table. This is "unhydrated" sequence.
-  \item \textbf{Expanded}: Postgres has a flag \path{VARATT_IS_EXTERNAL_EXPANDED} (I call this in a code "expanded recipe") to mark the value is not a flat byte array yet, but complex structure in memory. This happens when sequence holds piece-tree (slice graph)~\ref{sec:sequence-piece-tree}, so we have multiple slice operations to perform if we want to convert this value to flat sequence. This is also different form of "unhydrated" sequence.
-  \item \textbf{Varlena}: Representing "hydrated" sequence fragment, so the slices or locator were converted to some flat byte array.
+  \item \textbf{Expanded}: Postgres has a flag \path{VARATT_IS_EXTERNAL_EXPANDED} (I call this in a code "expanded recipe") to mark the value is not a flat byte array yet, but complex structure in memory. This happens when
+  sequence holds piece-tree (slice graph)~\ref{sec:sequence-piece-tree}, so we have multiple slice operations to perform if we want to convert this value to flat sequence.
+  \item \textbf{Varlena}: Representing materialized sequence fragment, so the slices or locator were converted to some flat byte array.
 \label{lst:tuple-types}
 \end{itemize}
 The alignment pipeline uses first two representations directly and as mentioned before when discussing sequence abstractions~\ref{sec:sequence-abstractions} the sequence will be kept as a locator or piece-tree until the actual data is requested~\ref{fig:execcustomscan-dispatch}. Then I load requested bytes and return them directly.
-However in some cases we need to convert the tuple into 3rd form. If user requests slice projection directly it goes through separate branch of BioseqDB handling where that conversion is performed:
-
-\begin{minipage}{\linewidth}
-\begin{lstlisting}[style=bioseq-search-sql,caption={Direct projection of a sequence slice.},label={lst:sequence-slice-projection}]
-SELECT seq[2:3] FROM table;
-\end{lstlisting}
-\end{minipage}
+The third form is used when returning data to user.
 
 
-\subsubsection{Buffer API}
 
 % Table~\ref{tab:dispatch-buffer-api} lists the most important methods of the dispatch buffer that are used during \texttt{ExecCustomScan} call.
 % \texttt{Snapshot} here means the set of row versions this statement is allowed to see (this is mechanism for MVCC support in PostgreSQL)~\parencite{postgresql17_mvcc} and is discussed later.
@@ -223,25 +218,26 @@ SELECT seq[2:3] FROM table;
 \label{sec:dispatch-memory-admission}
 
 Before dispatching work, BioseqDB requests a memory reservation for
-its input and temporary buffers. This is an important part of the BioseqDB design as it allows the dispatch buffer to estimate how much memory will be needed and check this against available memory, the process footprint and existing reservations.
-
-BioseqDB handles these reservations through memory permits, which keep a byte count and a reference to the process-local admission controller. The actual buffers are allocated separately. Pipeline arenas can reuse their allocated space, and growing their backing storage requires another admission check. I use this mechanism to reduce memory pressure and the risk of going into SWAP.
+its input and temporary buffers. This is an important part of the BioseqDB design as it allows the dispatch buffer to estimate how much memory will be
+needed and check this against available system memory and existing reservations.
+Each time pipeline needs to reserve memory it asks process-local memory pool if any chunk is available and if not, then new permit is issue to allocate more system memory.
+This system is very effective to prevent OOM errors and using SWAP that degrades performance heavily.
 
 \subsection{MVCC support}
 \label{sec:scan-row-stability}
 
 PostgreSQL holds its current input row in temporary storage called a tuple
 slot, but another transaction may also update that row. \texttt{Snapshot} in Postgres describes which row versions a statement is allowed to see. PostgreSQL uses this snapshot for visibility checks when reading rows~\parencite{postgresql17_mvcc}.
-\texttt{configure\_params} borrows this snapshot object so later fragment reads and bulk fetches observe the same MVCC view as the original TAM fetch.
-Let's see if this is compatible with the BioseqDB model:
+\texttt{configure\_params} borrows this snapshot object so later fragment reads and bulk fetches observe the same MVCC view as the original TAM fetch:
 
 \begin{itemize}
   \item \textbf{Copying values:} Dispatch buffer always copies the original tuple into an owned MinimalTuple slot, so Postgres won't overwirte this data.
   \item \textbf{Saving Postgres snapshot object:} PostgreSQL uses a snapshot to
-    decide which row versions a command can see. Sequence reads use the scan's Snapshot to check that the stored reference points to a visible source version (visibility check). The idea is that stored source fragments are immutable and an update publishes a new version, while an older snapshot can still read its earlier version.\footnote{PostgreSQL 17,
+    decide which row versions a command can see. Sequence reads use the scan's Snapshot to check that the stored reference points to a visible source version (visibility check).
+    The idea is that stored source fragments are immutable and an update publishes a new version, while an older snapshot can still read its earlier version.\footnote{PostgreSQL 17,
     \href{https://www.postgresql.org/docs/17/transaction-iso.html}
     {Transaction Isolation}.}
-  \item \textbf{Saving row numbers:} While the primary key is important for user, the row internally holds a row number that is used to indentify results.
+  \item \textbf{Saving row numbers:} Each row internally holds a row number that is used to indentify results.
   \item \textbf{Opening relation:} In scan I use 
     \texttt{ACCESS SHARE} relation lock to prevent conflicting operations such as dropping or
     rewriting a relation while it is in use (concurrent updates and deletes are still possible, but avoided due to snapshot mechanism)\footnote{PostgreSQL 17,
@@ -253,7 +249,7 @@ I use existing Postgres mechanisms to support MVCC so it didn't require any addi
 \subsection{Filter placement}
 \label{sec:filter-placement}
 
-As this mentioned here, before saving tuple into the buffer, scan checks if the filter predicate on non-alignment dependent values evaluates to true. This is done to avoid aligning rows that will be discarded anyway.
+Before saving tuple into the buffer, scan checks if the filter predicate on non-alignment dependent values evaluates to true. This is done to avoid aligning rows that will be discarded anyway.
 In BioseqDB there are two types of filter conditions:
 
 \begin{itemize}
@@ -264,7 +260,7 @@ In BioseqDB there are two types of filter conditions:
   If I detect special predicate of form   
   \texttt{bioseq.edit(t.seq) < 10} I run pipeline with prefilter enabled. This is different to the case above, because it still requires batching tuples and running pipeline, but it allows for faster termination.
   If the distance estimation yields false, then the rest of stages are skipped (there's no seeding, chaining, backtracking etc.) so we avoid even the cost of fetching the minimizers from the saved index.
-  This results in great speedups, but at this time is yet an experimental feature using code from libraries that weren't developed by me.
+  This was described in prefilter section~\ref{sec:prefilter-role}
 \label{lst:prefilter-condition}
 \end{itemize}
 

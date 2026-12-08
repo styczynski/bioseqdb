@@ -1,12 +1,12 @@
 \section{MVCC and deletion for sequence fragments}
 \label{sec:pg-storage-versions}
 
-I discussed MVCC support when talking about Postgres Snapshots in chapter about BioseqDB custom scans~\ref{sec:scan-row-stability}.
-In custom scan case support is rather simple and provided by the Postgres engine itself. It only required me to correctly use it.
-Storing fragments is entirely separate problem to visibility in columnar storage, because multiple queries can operate on locators, while some other process can 
+I discussed MVCC support when talking about Postgres snapshots in chapter about BioseqDB custom scans~\ref{sec:scan-row-stability}.
+Custom scans support for MVCC was trivial as Postgres does all the job for me.
+However, toring fragments is entirely separate problem to visibility in columnar storage, because multiple queries can operate on locators, while some other process can 
 modify sequence data in the same time. 
 
-Deleting sequence require doing two operations:
+Deleting sequence require performing two operations:
 \begin{itemize}
   \item Deleting row for fragment, which under the hood will mark the row as deleted in the row-mask metadata. 
   \item As fragment is separate abstraction layer than columnar storage, I also store versions of rows in locators, so deletion just needs to invalidate that version (epoch)
@@ -55,9 +55,9 @@ The specific epoch's \texttt{state} follows very simple linear transitions:
     This happens when user either calls \texttt{DELETE} or \texttt{UPDATE}.
 \end{itemize}
 
-Note that the catalog contains far more information that is neccessary. I decided to save CRC hashes to make sure the fragment is not malformed during operations
-or shard coordinates shared by the locator itself. As each row version requires separate entry this limits the maximum number of sequences stored in the BioseqDB, however
-entries are cheap so I didn't incorporate it into estimate calculations~\ref{eq:storage-human-genome-table-cap}.
+% Note that the catalog contains far more information that is neccessary. I decided to save CRC hashes to make sure the fragment is not malformed during operations
+% or shard coordinates shared by the locator itself. As each row version requires separate entry this limits the maximum number of sequences stored in the BioseqDB, however
+% entries are cheap so I didn't incorporate it into estimate calculations~\ref{eq:storage-human-genome-table-cap}.
 
 % \begin{figure}[htbp]
 % \centering

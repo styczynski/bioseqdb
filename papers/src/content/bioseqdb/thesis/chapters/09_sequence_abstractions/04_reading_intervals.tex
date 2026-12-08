@@ -102,7 +102,7 @@
 
 %% ---------------------------------------------------------------- (a)
 \node[panel] at (0,19.35)
-  {(a) One batch of rows gets reads session with multiple scanner. Each scanner has it's own slots for caching.};
+  {(a) One batch of rows gets read session instance with multiple scanners and each scanner has its own slots for caching};
 \node[lead] at (0,19.0)
   {Read session is created lazilly on first access};
 
@@ -162,7 +162,7 @@
 \node[arrowlab,text=seqNineOrange,below] at (9.25,17.28) {copy};
 
 \node[note,text width=2.55cm] at (12.75,18.55)
-  {Access policies are used here~\ref{fig:sequence-abstraction-layers} \\ We ither reuse parts depeding if this is \\ stream, borrow or pack};
+  {Scanner can implement reading from stream \\ or static stdlib contain if required};
 
 %% ---------------------------------------------------------------- (b)
 \node[panel] at (0,14.35)
@@ -183,7 +183,7 @@
   \draw[seq nine flow,seqNineGreen] (8.35,13.0)--(9.2,13.65-.7*\i);
 }
 \node[note,text width=2.9cm] at (12.35,13.95)
-  {workers share the buffer, each keeps a view copy};
+  {Each worker has its own fragment view pointer copy \\ each refers to the shared scanners' contents};
 
 %% ---------------------------------------------------------------- (c)
 \node[panel] at (0,10.55)
@@ -232,7 +232,7 @@
 %% ---------------------------------------------------------------- (d)
 \begin{scope}[shift={(0,-1.32)}]
 \node[panel] at (0,6.35)
-  {(d) Timeline of the scan};
+  {(d) Timeline of the scan with lifetimes of objects};
 
 \foreach \x in {4.85,5.85,6.95,8.2,9.55,10.75,13.75}
   \draw[guide] (\x,5.45)--(\x,1.55);
@@ -280,7 +280,7 @@
 \node[stepmark] at (9.5,2.85) {2};
 \node[stepmark] at (13.15,2.85) {2};
 
-\node[rowlab] at (4.35,2.3) {saved view};
+\node[rowlab] at (4.35,2.3) {worker's view};
 \draw[draw=seqNineGreen,fill=seqNineGreen!22]
   (6.95,2.15) rectangle (9.15,2.45);
 \draw[draw=seqNineGreen,fill=seqNineGreen!22]
@@ -305,11 +305,11 @@
 
 Figure~\ref{fig:sequence-scan-lifecycle} shows how what is happening under the hood during the Postgres scan, but only in context of my C++ API:
 \begin{itemize}
-  \item (a)~Rows are referenced only by small locator objects. The scan collects them and group in batches. Each such locator row gets its own scanner with 16 fragment slots for caching. 
+  \item (a)~Rows are referenced only by small locator objects. The scan works differently than usual Postgres scans as it doesn't immidietely do any processing, instead it 
+  collects locators and group in batches. Each such locator row gets its own scanner with 16 fragment slots for caching. 
   The scanner is an internal object that implements reading mechanics for Postgres (small template abstraction that allows to provide generic reading/writing mechanics and pass them to my C++ pipeline code).
   Each slot is used to cache some sequence framgment - if there's a miss, then I look in the decoded chunk cache
-  (this is lower-layer cache for sequences chunks which may store multiple unrelated sequences),
-  then in the columnar relation, and I copy one fragment into a free slot.
+  (this is lower-layer decompression cache for sequences chunks which may store multiple unrelated sequences). If the fragment isn't available in chunk cache, I look up the relation itself, which involves calling custom table access method (TAM) and reading the disk.
   \item (b)~Each query batch has it's own session, which is destroyed when batch processing is finished.
   The session is different entity to the chunk cache so relation isn't reopen when batch is finished and we keep large sequence chunks still in memory.
   At the start of the batch the backend first builds one materialized copy in memory and distributes that copy to workers from the pool.
@@ -319,35 +319,24 @@ Figure~\ref{fig:sequence-scan-lifecycle} shows how what is happening under the h
   PostgreSQL starts (forks) a new server process for each client connection, and even parallel SQL starts extra background worker processes rather than extra threads inside the 
   same backend~\autocite{postgresql17_tutorial_arch,postgresql17_how_parallel_query}.
   The same read could still be done in parallel by giving each reader its own backend: one way would be to fork a background worker with a database connection
-  (which in this context is problematic as forking with pool running will result in segfaults) 
+  (which in this context is problematic as forking with pool running will result in segfaults due to limitation of used threading library) 
   or open a second client session through libpq (libpq is thread-safe when each thread uses its own connection)~\autocite{postgresql17_bgworker,postgresql17_libpq_threading}.
   I did not take those paths for fragment reads during a query as it would complicate the implementation and this is something to be done in the future.
   \item (c)~Then a view object is built from two pointers - \texttt{state} is a piece tree together with the session that holds one scanner per source row and \texttt{ops} contains length, two flags and 
   two function pointers. The view is small abstraction that is used as container passed to multithreaded workers (providing function pointer serves as abstraction layer to divide non-Postgres code with actual Postgres implementation).
   If the view is red I also save pointer to the cleanup (deallocation) callback, which serves as way to let Postgres know how to clean scanner slot if scan failes.
-  \item (d)~At every batch end, in this order: (1)~release all saved views, (2)~finish each scanner so its slot copies go, (3)~drop the session's memory.
-  The worker pool and the snapshot naturally outlive the batch as discussed here.
+  \item (d)~At every batch end, in this order: (1)~release all worker's views, (2)~finish each scanner so its slot copies go, (3)~drop the session's memory.
+  The worker pool and the snapshot (snaphot is Postgres MVCC mechanism) naturally outlive the batch as discussed here.
   It might happen that we encounter an error and failing query skips C++ destructors, so steps 1--3 also run from a memory context callback (saved view release callback)
 \label{lst:sequence-scan-lifecycle-steps}
 \end{itemize}
 
 
 Panel~(d) of Figure~\ref{fig:sequence-scan-lifecycle} has a gap between the end of batch~1 and the start of batch~2.
-In that gap the backend collects the next tuples from the relation (metadata and sequence locators, not entire sequences), applies the query's \texttt{WHERE} clauses, and places surviving tuples in the dispatch buffer.
+In that gap the backend collects the next tuples from the relation (metadata and sequence locators, not entire sequences), applies the query's \texttt{WHERE} clauses, and places "surviving" tuples in the dispatch buffer.
 When enough tuples are collected, it submits the next batch.
 That collection still uses one relation-reading thread per PostgreSQL process.
 There's however support for \path{bioseq.scheduler.postgres_parallel.enabled} for any query that do not use alignment. 
 The reasoning behind that is that only the thread pool wasn't designed around being multi-process safe and current statistics collection doesn't support it.
-The scans that do not use alignment are marked parallel-safe. This means that example shown on lsiting below~\ref{code:simple-table-read-with-slice} can be executed by postgres parallel scan.
+The scans that do not use alignment are marked parallel-safe. This means that simple scan on BioseqDB's managed sequence table is still parallel. 
 
-Scans in details are covered in the next chapter~\ref{sec:postgres-custom-scan-scope} in detail.
-
-\noindent\begin{minipage}{\linewidth}
-\begin{lstlisting}[style=bioseq-search-sql,caption={Simple table read},label={code:simple-table-read-with-slice}]
-  SELECT id, bioseq.to_text(s[0:8]) FROM t;
-\end{lstlisting}
-\end{minipage}
-
-\warn{Parallel scan}{
-  This is potential optimisation in the future. Statistics collection can be easily made multi-process safe by implementing reduce function, while thread pool design needs to be revisited and reimplemented.
-}

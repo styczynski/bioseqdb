@@ -6,29 +6,32 @@ I already mentioned before for example when discussing sequence abstractions~\re
 
 PostgreSQL already has mechanism for that: it stores large values out of line (outside actual row) through TOAST~\autocite{postgresql17_toast}. 
 However TOASTing one single sequence that can exceeds multiple gigabytes won't allow me to read it in parts.
-Additionally, most of the workflows are OLAP-type.: user is expected to do bulk inserts, do not perform frequent updates and deletes when running alignment.
+Additionally, most of the workflows are OLAP-type: user is expected to do bulk inserts, do not perform frequent updates and deletes when running alignment.
 Usual TOAST wouldn't take advantage of that specific workflow assumption.
 
-That's why I decided to implement custom TOAST-like mechanism in BioseqDB and use columnar storage appropiate for OLAP workflows:
+That's why I decided to implement custom TOAST-like mechanism (through sequence locators) in BioseqDB and use columnar storage appropiate for OLAP workflows:
 \begin{itemize}
   \item \textbf{User table} holds all the data in columnar format, where the sequence column itself is replaced with small locator object that points to sequence fragment.
-  \item \textbf{Sequence fragments} are stored in multiple sharded tables that are normally invisible to the user. All of these tables also use columnar storage, so short sequences are treated the same way as metadata in columnar context - they will be merged into one batch. I call these batches of rows "strips" in the code.
-  \item \textbf{Persistent indexes} are separate entities stored as tables that are normally not visible to the user as well. They are responsible for providing pre-computed objects for sequences. There's small abstraction layer in BioseqDB which allows to extend it by adding different types of indexes that provide different information.
+  \item \textbf{Sequence fragments} are stored in multiple sharded tables that are normally invisible to the user. All of these tables also use columnar storage, so short sequences are threated
+  the same way as metadata in columnar context - they will be merged into one batch. I call these batches of rows "strips" in the code.
+  \item \textbf{Persistent indexes} are separate entities stored as tables.
+  They are responsible for providing pre-computed objects for sequences. There's small abstraction layer in BioseqDB which allows to extend it by adding different types of indexes that provide different information.
 \label{lst:types-of-storage-entities-in-bioseqdb}
 \end{itemize}
 
-\warn{Adapted from Citus and Hydra Columnar}{
 BioSeqDB's columnar layer adapts code from both Citus Columnar and Hydra
 Columnar~\autocite{citus_columnar_storage,hydra_columnar_source}.
 Hydra extended the Citus code with features including very primitive vectorized SQL
-execution and a cache of stripes. In BioSeqDB I modernized the adapted C code by rewriting it completely into C++26 modules with automatic code generation and added support for newer PostgreSQL 19.0 (which in case of Hydra original codebase was not supported).
-Only small of the original code was left untouched. This code was used as a low-level storagebase, where concepts like sequence locators, fragment readers, and sequence indexes are purely my innovations.
-}
+execution and a cache of stripes. In BioSeqDB I modernized the adapted C code by writing everything from scratch in C++26 modules with automatic code generation and added support for newer PostgreSQL 19.0 (which in case of Hydra original codebase was not supported).
+Only small of the original code was directly used untouched. This code was used as a low-level storage base, where concepts like sequence locators, fragment readers, and sequence indexes are purely my innovations.
 
-The linked Hydra columnar documentation was unavailable as the theam building it moved to create a different database system. 
-Although I was basing my implementation in the Hydra codebase, understanding the chunk operations required multiple manual investigations to understand it completely~\autocite{hydra_columnar_source}.
-Current BioseqDB storage design is an effect of this process.
+The linked Hydra columnar documentation was unavailable as the team building it moved to create a different database system. 
+Although I was basing my implementation in the Hydra codebase, understanding the chunk operations required multiple manual investigations~\autocite{hydra_columnar_source}.
+Current BioseqDB storage design is an effect of this complex learning process.
 
-It's worth noting that I mention both Citus~\autocite{citus_distributed_2021} and Hydra sources here as Hydra was fork of Citus that diverged at some point to later be abandoned. Citus columnar is still actively maintained but it lacks features like row deletion, vectorization and it's very simple columnar interface.
-Meanwhile Hydra offered these features, but due to being abandoned didn't correctly build for newer Postgres version and lacked bugfixes done by Citus team since the forking moment.
-Modernizing the Hydra codebase thus involved not only manually inspecting the code, but also tracking commits between Hydra and Citus. This work thus was complicated and very time-consuming involving also detection of new bugs in Hydra code that were undected after retirement of the project.
+It's worth noting that I mention both Citus~\autocite{citus_distributed_2021} and Hydra sources here as Hydra was fork of Citus that diverged at some point to later be abandoned.
+Citus columnar is still actively maintained but it lacks features like row deletion, vectorization and it's very simple columnar interface.
+Meanwhile Hydra offered these features, but due to being abandoned didn't correctly build for newer Postgres version 
+and lacked bugfixes done by Citus team since the forking moment.
+Modernizing the Hydra codebase thus involved not only manually 
+inspecting the code, but also tracking commits between Hydra and Citus. 

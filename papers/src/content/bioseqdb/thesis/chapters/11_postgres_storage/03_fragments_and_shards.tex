@@ -4,7 +4,7 @@
 Sequence locator are implemented as 40-byte struct in C++. The struct must also include the Postgres header so it's effectively 56 bytes in total.
 The Postgres header stores alphabet code and base storage unit as \texttt{TYPMOD} field (custom field for storing type modifier).
 I don't provide small-sequence optimisation in BioseqDB, because that would complicate the implementation (instead of storing locator for small sequences we can potentially 
-store sequence directly in the user table. This would require storing it's padding so potential maximum sequence length that could be stored inline would be $(40B - 1B)*8/2 = 156$ symbols for DNA4).
+store sequence directly in the user table. This would require storing its padding so potential maximum sequence length that could be stored inline would be $(40B - 1B)*8/2 = 156$ symbols for DNA4).
 
 % \begin{minipage}{\linewidth}
 % \begin{lstlisting}[style=bioseq-cpp26,numbers=none,
@@ -25,19 +25,19 @@ store sequence directly in the user table. This would require storing it's paddi
 % \end{lstlisting}
 % \end{minipage}
 
+The locators primarily stores the following information:
 \begin{itemize}
-  \item the internal tables are divided into groups by sequence length and these groups are divided into shards (so I record both of these value to identify sequence)
-  \item the number of row for sequence first fragment and number of fragments (i.e number of rows occupied by sequence)
-  \item sequence length in symbols (logical length)
-  \item version of the sequence in case it's changed (source epoch)
-  \item version of locator format (not relevant for users)
+  \item Shard numbers: internal tables are divided into groups by sequence length and these groups are divided into shards (so I record both of these value to identify sequence)
+  \item Fragment counts: the number of row for sequence first fragment and number of fragments (i.e number of rows occupied by sequence)
+  \item Length: sequence length in symbols (logical length)
+  \item Epoch: version of the sequence in case it's changed
 \end{itemize}
 
-\info{Locator format optimisation}{
-  Currently locators size could be reduces as I don't need to store version (it was used for developent) and I waste too much space for padding. It's potential oppornunity to optimsie in the future (it wasn't a priority as locators occupy overall small space in comparison to sequences themselves).
-}
+% \info{Locator format optimisation}{
+%   Currently locators size could be reduces as I don't need to store version (it was used for developent) and I waste too much space for padding. It's potential oppornunity to optimsie in the future (it wasn't a priority as locators occupy overall small space in comparison to sequences themselves).
+% }
 
-Each sequence as mentioned in section desribing sequence interfaces~\ref{sec:compact-sequence-range} has it's alphabet type and base storage unit.
+Each sequence, as mentioned in section describing sequence interfaces~\ref{sec:compact-sequence-range}, has its alphabet type and base storage unit.
 Base store unit is configurable from SQL. User can declare any power of 2 that is width of supported machine integer:
 
 \begin{minipage}{\linewidth}
@@ -53,15 +53,16 @@ SELECT 'ACTGTGCAACCCCTG'::bioseq.seq('dna4', 128);
 \end{lstlisting}
 \end{minipage}
 
-\info{Sequence fragments}{
-\label{info:sequence-fragments}
-Sequences are divided into fragments to enable lazy loading.
-A fragment is $1024$ packed storage units, so actual bytes occupied depend by the width of storage supplied by the user.
-The maximum possible fragment size is for 64-bit storage unit and it's $1024*8B = 8192B$ (note that this goes beyond default postgres page size of $8192B$, because page needs to include the page header as well)
-}
+% \info{Sequence fragments}{
+% \label{info:sequence-fragments}
+% Sequences are divided into fragments to enable lazy loading.
+% A fragment is $1024$ packed storage units, so actual bytes occupied depend by the width of storage supplied by the user.
+% The maximum possible fragment size is for 64-bit storage unit and it's $1024*8B = 8192B$ (note that this goes beyond default postgres page size of $8192B$, because page needs to include the page header as well)
+% }
 
-Fragment abstraction is a separate layer above columnar storage.
-Shards for fragments are internally held as \texttt{CREATE TABLE ... (seq bioseq.seq(...)) USING bioseq}, so each fragment is one TAM row in that single sequence column.
+%Fragment abstraction (splitting sequences) is a separate layer above columnar storage.
+As mentioned above sequence fragments are stored in internal tables that are sharded.
+Shards for sequence fragments are internally held as \texttt{CREATE TABLE ... (seq bioseq.seq(...)) USING bioseq}, so each fragment is one TAM row in that single sequence column.
 
 \warn{Storage considerations}{
   \label{warn:storage-considerations}
@@ -146,11 +147,14 @@ Postgres tables have limits on the number of stored rows, so in the most
 extreme cases the amount of sequence data can be more than one table can hold,
 especially if we store many full human genomes.
 
-The internal sharding allows fragments to spill over into multiple tables. If the underlying table achieves $1TB$ limit (which is lower than theoretical $32$ Postgres limit), fragements are stored in newly created columnar relations.
+The internal sharding allows fragments to spill over into multiple tables. If the underlying table achieves $1TB$ limit (which is lower than theoretical Postgres limit), fragements are stored in newly created columnar relations.
 The sharding is two-level:
 \begin{itemize}
-  \item length bucket: groups sequences by their logical number of symbols - precisely $max(0, min(\left\lfloor log_2(|s|)\right\rfloor - 8, 34))$ is the bucket index.
-  \item shard: inside one length bucket BioseqDB can create multiple tables when existing tables reach $1TB$ limit (potentially to store extremally large datasets)
+  \item Length bucket: groups sequences by their logical number of
+  symbols - precisely \\
+  $max(0, min(\left\lfloor log_2(|s|)\right\rfloor - 8, 34))$
+  is the bucket index.
+  \item Base shard: inside one length bucket BioseqDB can create multiple tables when existing tables reach $1TB$ limit (potentially to store extremally large datasets)
 \end{itemize}
 
 The current layout has 35 buckets. The first covers lengths $[0, 2^8)$ and each next bucket covers $[2^i, 2^{i+1})$ for $i=8..40$.
