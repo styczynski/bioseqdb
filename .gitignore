@@ -38,3 +38,4 @@ reporting/*
 
 # Locally collected native release packages.
 /bin_artifacts/
+!papers/pdf/bioseqdb_thesis.pdf

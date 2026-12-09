@@ -28,3 +28,6 @@ pdf/
 .ninja_log
 dummy.*
 dummy/
+!/pdf/
+/pdf/*
+!pdf/bioseqdb_thesis.pdf
