@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""Give the literal design exports a shared, reversible color palette.
-
-The exported CSS and component view models intentionally keep their authored
-colors as variable fallbacks. Only light mode defines those variables. This
-also themes dynamic table cells and SVG paths without changing their geometry
-or observing and rewriting the DOM at runtime.
-"""
+"""Apply the BioseqDB light palette to imported CSS, runtime paints and SVGs."""
 from __future__ import annotations
 
 import argparse
@@ -15,6 +9,8 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from figure_typography import style_figure_text
+
 
 WEBSITE = Path(__file__).resolve().parents[1]
 COLOR = r"#[0-9a-fA-F]{8}\b|#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{4}\b|#[0-9a-fA-F]{3}\b|rgba?\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+(?:\s*,\s*[\d.]+)?\s*\)"
@@ -23,26 +19,19 @@ TOKEN_RE = re.compile(r"url\([^)]*\)|var\(--theme-[\w-]+,\s*(?:" + COLOR + r")\)
 PAINT_ATTRIBUTE = re.compile(r"(?P<head>\b(?:fill|stroke|stop-color|flood-color|style)\s*=\s*)(?P<quote>[\"'])(?P<value>.*?)(?P=quote)", re.S)
 SVG_THEME_RE = re.compile(r"\n?<style id=[\"']bioseq-light-palette[\"']>.*?</style>\n?", re.S)
 
-# Text and surfaces used throughout the authored design. Colors between these
-# swatches (for example antialiased figure gradients) follow the same hue family.
-SWATCHES = {
-    "000000": "173247", "ffffff": "173247",
-    "071320": "f5f8fc", "0a1826": "ffffff", "0a1929": "ffffff",
-    "0a1a2b": "f5f8fc", "0b1c2b": "edf3f8", "0e2337": "ffffff",
-    "102237": "edf3f8", "20364a": "ccd9e4", "28425b": "bfcedc",
-    "344b5e": "a7b9c8", "3f5768": "718798", "54697a": "687e90",
-    "5f7c90": "526c80", "5f93ab": "416e86", "6f8698": "536c80",
-    "7d94a6": "536c80", "8094a6": "536c80", "8ea3b5": "536c80",
-    "9db1c2": "455e73", "a9bccb": "405c72", "cbd8e4": "29465d",
-    "dbe6f0": "233e54", "e9f1f8": "19364d", "eef4f9": "173247",
-    "f2f7fb": "142e44", "f5fafe": "142e44",
-    "46b8de": "117899", "2ba6d0": "127393", "4fb0d6": "177591",
-    "65b9dd": "146c91", "7fcbe8": "146c91", "8fcbe0": "146c91",
-    "f26522": "b84913", "f4894f": "b44d1c", "f39762": "ad481b",
-    "74c8a8": "167251", "8fd6ba": "166b4d", "8bd0b3": "166b4d",
-    "ef7a5a": "b3422b", "ddb67d": "80571d", "d8a15f": "80571d",
-    "e2c478": "805b16", "e0b04a": "805b16", "c5a8d6": "7d468c",
-    "c99bd6": "7d468c", "c9a8ff": "735091", "baabe8": "735091",
+# Drawings, interactive components and interface chrome share these swatches.
+BRAND = {
+    "lime": "#91fe04", "mint": "#01f17e", "purple": "#be21fb",
+    "violet": "#9300ff", "orange": "#ff4b00", "blue": "#0100ff",
+    "azure": "#1e69f6", "rule": "#d7d7d7", "paper": "#ffffff", "ink": "#171717",
+}
+
+# The imported dark artwork uses navy values for surfaces and pale steel for
+# copy. Map those roles independently from the saturated category colors.
+NEUTRALS = {
+    "000000": "#171717", "ffffff": "#171717", "071320": "#ffffff",
+    "0a1826": "#ffffff", "0a1929": "#ffffff", "0e2337": "#ffffff",
+    "20364a": "#d7d7d7", "28425b": "#bcbcbc", "344b5e": "#999999",
 }
 
 
@@ -65,31 +54,49 @@ def token_name(value: str) -> str:
     return "--theme-" + key
 
 
-def light_color(value: str) -> str:
+def blend(start: str, end: str, fraction: float) -> str:
+    channels = [round(a + (b - a) * fraction)
+                for a, b in zip(components(start)[:3], components(end)[:3])]
+    return "#" + "".join(f"{channel:02x}" for channel in channels)
+
+
+def light_color(value: str, *, figure: bool = False) -> str:
     r, g, b, alpha = components(value)
     key = f"{r:02x}{g:02x}{b:02x}"
-    if key in SWATCHES:
-        mapped = SWATCHES[key]
-        rr, gg, bb = (int(mapped[i:i + 2], 16) for i in (0, 2, 4))
+    rgb = "#" + key
+    hue, lightness, saturation = colorsys.rgb_to_hls(r / 255, g / 255, b / 255)
+    if key in NEUTRALS:
+        paint = NEUTRALS[key]
+    elif rgb in BRAND.values():
+        paint = rgb
+    elif max(r, g, b) < 96:
+        # Keep distinct surface levels and pale shading on component panels.
+        paint = blend(BRAND["paper"], BRAND["rule"], min(1., lightness * 3.2))
+    elif max(r, g, b) - min(r, g, b) < 65 and (saturation < .22 or .48 < hue < .72):
+        paint = blend(BRAND["ink"], "#666666", max(0., 1. - lightness) * 1.45)
     else:
-        h, lightness, saturation = colorsys.rgb_to_hls(r / 255, g / 255, b / 255)
-        if max(r, g, b) < 95:
-            # The tinted navy surfaces become pale versions of their hue.
-            target_lightness = .985 - min(lightness, .3) * .23
-            target_saturation = min(saturation, .38)
-        elif max(r, g, b) - min(r, g, b) < 65 and .48 < h < .72:
-            # Neutral blue text becomes progressively darker with emphasis.
-            target_lightness = max(.20, min(.43, .61 - lightness * .39))
-            target_saturation = .27
+        if hue < .115 or hue >= .94:
+            accent = "orange"
+        elif hue < .23:
+            accent = "lime"
+        elif hue < .49:
+            accent = "mint"
+        elif hue < .69:
+            accent = "azure"
+        elif hue < .82:
+            accent = "violet"
         else:
-            # Preserve distinct orange, cyan, green, purple and yellow families.
-            target_lightness = .32 if .10 < h < .47 else .36
-            target_saturation = min(.78, max(.34, saturation * .88))
-        rr, gg, bb = (round(c * 255) for c in colorsys.hls_to_rgb(h, target_lightness, target_saturation))
+            accent = "purple"
+        # Solid UI accent tokens also serve as text on white. Thin borders,
+        # transparent fills and chart marks use the full-strength swatch.
+        shade = {"orange": .32, "lime": .57, "mint": .55, "azure": .15,
+                 "violet": .12, "purple": .25}[accent]
+        paint = BRAND[accent] if figure or alpha < 1 else blend(BRAND[accent], BRAND["ink"], shade)
     if (r, g, b) == (0, 0, 0) and alpha < 1:
         alpha *= .23
     if alpha == 1:
-        return f"#{rr:02x}{gg:02x}{bb:02x}"
+        return paint
+    rr, gg, bb = components(paint)[:3]
     return f"rgba({rr},{gg},{bb},{alpha:.5g})"
 
 
@@ -106,8 +113,50 @@ def tokenize_html(content: str) -> str:
     return PAINT_ATTRIBUTE.sub(lambda m: m['head'] + m['quote'] + tokenize_colors(m['value']) + m['quote'], content)
 
 
+def label_contrast_rules(content: str, palette: dict[str, str]) -> str:
+    """Shade bright category labels while leaving chart marks and neutrals alone."""
+    if "<text" not in content:
+        return ""
+    # Labels can share a paint with their enclosing group or declare a fill
+    # directly, including Matplotlib's inline style declarations. Translate
+    # those declarations into an inherited text-only effect in the same order.
+    brightness = {
+        BRAND["lime"]: ".44", BRAND["mint"]: ".47", BRAND["orange"]: ".69",
+        BRAND["azure"]: ".80", BRAND["purple"]: ".77",
+    }
+    selectors: dict[str, set[str]] = {}
+    for tag in re.findall(r"<(?:svg|g|a|text|tspan)\b[^>]*>", content):
+        for attr in PAINT_ATTRIBUTE.finditer(tag):
+            name = attr["head"].split("=")[0].strip()
+            value = attr["value"]
+            if name == "fill":
+                paint = value
+                selector = f'[fill="{paint}"]:not([style*="fill:"])'
+            elif name == "style":
+                inline_fill = re.search(r"(?:^|;)\s*(fill:\s*([^;]+))", value)
+                if not inline_fill:
+                    continue
+                paint = inline_fill[2].strip()
+                selector = f'[style*="{inline_fill[1]}"]'
+            else:
+                continue
+            token = re.fullmatch(r"var\((--theme-[\w-]+),\s*[^)]+\)", paint)
+            shade = brightness.get(palette.get(token[1], "")) if token else None
+            if shade:
+                selectors.setdefault(shade, set()).add(selector)
+    if not selectors:
+        return ""
+    rules = ['[fill],[style*="fill:"]{--label-filter:none}']
+    for shade, matches in sorted(selectors.items()):
+        rules.append(",".join(sorted(matches)) + "{--label-filter:brightness(" + shade + ")}")
+    # Apply once to each run of text, including multiline labels with tspans.
+    rules.append("text:not(:has(tspan)),tspan:not(:has(tspan)){filter:var(--label-filter,none)}")
+    return "".join(rules)
+
+
 def theme_svg(content: str) -> str:
-    # Scientific colormaps have paired, continuous palettes authored by their
+    content = style_figure_text(content)
+    # Scientific colormaps have continuous palettes authored by their
     # renderer. Generic hue mapping can create false bands in numeric scales.
     if re.search(r'<svg\b[^>]*\bdata-bioseq-palette=["\']explicit["\']', content):
         return content
@@ -115,20 +164,22 @@ def theme_svg(content: str) -> str:
     themed = tokenize_html(content)
     # Matplotlib includes embedded paint rules as well as presentation attrs.
     themed = re.sub(r"(<style\b[^>]*>)(.*?)(</style>)", lambda m: m[1] + tokenize_colors(m[2]) + m[3], themed, flags=re.S)
-    variables = variables_for(themed)
+    variables = variables_for(themed, figure=True)
     if not variables:
         return themed
     declarations = "".join(f"{key}:{value};" for key, value in variables.items())
-    style = '<style id="bioseq-light-palette">@media(prefers-color-scheme:light){:root{' + declarations + "}}</style>\n"
+    label_paint = label_contrast_rules(themed, variables)
+    style = ('<style id="bioseq-light-palette">:root{color-scheme:only light;'
+             + declarations + "}" + label_paint + "</style>\n")
     return re.sub(r"(<svg\b[^>]*>)\s*", lambda m: m[1] + "\n" + style, themed, count=1)
 
 
-def variables_for(content: str) -> dict[str, str]:
+def variables_for(content: str, *, figure: bool = False) -> dict[str, str]:
     # A fragment identifier such as #fade-x is an SVG paint-server reference,
     # not the four-digit hex color #fade. Preserve these URLs in both passes.
     values = [COLOR_RE.search(m.group()).group() for m in TOKEN_RE.finditer(content)
               if not m.group().startswith("url(")]
-    return dict(sorted({token_name(value): light_color(value) for value in values}.items()))
+    return dict(sorted({token_name(value): light_color(value, figure=figure) for value in values}.items()))
 
 
 def with_font_fallbacks(content: str) -> str:
@@ -145,17 +196,21 @@ def with_font_fallbacks(content: str) -> str:
 
 def apply_theme_palette(website_root: Path = WEBSITE, *, include_shared_header: bool = True) -> list[Path]:
     """Apply after translating the design exports; safe to run repeatedly."""
-    paths = sorted((website_root / "static/css").glob("*.css"))
+    # Only imported design styles use automatic color translation. New styles
+    # are authored directly in the site palette.
+    imported_styles = (
+        "benchmarks-design", "code-theme", "docs-design", "landing-badges",
+        "landing-design", "project-benchmarks", "project-content", "responsive",
+        "site", "site-controls", "site-header",
+    )
+    paths = [website_root / "static/css" / f"{name}.css" for name in imported_styles]
     scripts = ("landing-design.mjs", "docs-design.mjs", "benchmarks-design.mjs", "project-benchmark-component.mjs", "main.js")
     if include_shared_header:
         scripts += ("site-header.mjs",)
     paths += [website_root / "static/js" / name for name in scripts]
     paths += sorted((website_root / "templates").glob("*.html.j2"))
     paths += sorted((website_root / "static/figures").rglob("*.svg"))
-    # New authored components define explicit paired palettes; literal design
-    # exports and figures still use the reversible automatic palette below.
-    paths = [p for p in paths if p.is_file() and p.name not in
-             ("theme.css", "contact.css", "blog.css", "announcement.css", "qa.css")]
+    paths = [p for p in paths if p.is_file()]
     changed = []
     palettes = {}
     for path in paths:
@@ -166,7 +221,8 @@ def apply_theme_palette(website_root: Path = WEBSITE, *, include_shared_header: 
             result = tokenize_html(original)
         else:
             result = tokenize_colors(with_font_fallbacks(original) if path.suffix == ".css" else original)
-        palettes.update(variables_for(SVG_THEME_RE.sub("", result) if path.suffix == ".svg" else result))
+        if path.suffix != ".svg":
+            palettes.update(variables_for(result))
         if original != result:
             path.write_text(result)
             changed.append(path)
@@ -174,8 +230,9 @@ def apply_theme_palette(website_root: Path = WEBSITE, *, include_shared_header: 
     target.parent.mkdir(parents=True, exist_ok=True)
     # Component refinements are kept separate from generated color tokens.
     refinements = WEBSITE / "tools/theme_refinements.css"
-    result = "/* Generated by website/tools/theme_palette.py. Dark colors are the authored fallbacks. */\n"
-    result += ':root { color-scheme: dark; }\nhtml[data-theme="light"] {\n  color-scheme: light;\n'
+    result = "/* Generated light palette for imported design components. */\n"
+    result += ':root {\n  color-scheme: only light;\n'
+    result += "".join(f"  --brand-{name}: {color};\n" for name, color in BRAND.items())
     result += "".join(f"  {key}: {value};\n" for key, value in sorted(palettes.items()))
     result += "}\n\n" + refinements.read_text()
     if not target.exists() or target.read_text() != result:

@@ -1,7 +1,11 @@
 {% extends "base.html.j2" %}
 {% block body_class %}landing-design-page{% endblock %}
 {% block design_css %}<link rel="stylesheet" href="{{ site.assets_base_url }}css/landing-design.css">{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{{ site.assets_base_url }}css/landing-badges.css">{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{{ site.assets_base_url }}css/landing-badges.css">
+<link rel="stylesheet" href="{{ site.assets_base_url }}css/landing-redesign.css">
+<link rel="stylesheet" href="{{ site.assets_base_url }}css/film-overlay.css">
+{% endblock %}
 {% block skip_link %}<a class="skip-link" href="#main">{{ landing.accessibility.skip_to_content }}</a>{% endblock %}
 {% block page %}
 <div data-screen-label="BioseqDB landing" class="ld-s0001">
@@ -11,54 +15,61 @@
 
   <main id="main">
 
-  <!-- HERO with background video -->
-  <section id="top" class="ld-s0013">
-    <video data-autobg muted loop playsinline preload="none" aria-hidden="true" class="ld-s0014">
-      <source data-src="{{ site.assets_base_url }}media/vials.mp4" type="video/mp4">
-    </video>
-    <div class="ld-s0015"></div>
-    <div class="ld-s0016"></div>
-    <div class="ld-s0017"></div>
-
-    <div class="ld-s0018">
-<nav class="landing-badges" data-project-badges aria-label="{{ landing.badges.label }}" data-label-dark="{{ landing.badges.label_color_dark }}" data-label-light="{{ landing.badges.label_color_light }}">
-  <a class="landing-badge" data-project-badge="github" href="{{ landing.badges.github_url }}" aria-label="{{ landing.badges.github_label }}" title="{{ landing.badges.github_label }}"><img src="{{ landing.badges.github_image }}&amp;style=flat-square&amp;labelColor={{ landing.badges.label_color_dark }}&amp;color={{ landing.badges.github_dark }}" data-badge-image="{{ landing.badges.github_image }}" data-color-dark="{{ landing.badges.github_dark }}" data-color-light="{{ landing.badges.github_light }}" alt="{{ landing.badges.github_label }}" height="20" decoding="async" referrerpolicy="no-referrer"><span class="landing-badge-fallback" aria-hidden="true">{{ landing.badges.github_label }}</span></a>
-  <a class="landing-badge" data-project-badge="sourceforge" href="{{ landing.badges.sourceforge_url }}" aria-label="{{ landing.badges.sourceforge_label }}" title="{{ landing.badges.sourceforge_label }}"><img src="{{ landing.badges.sourceforge_image }}&amp;style=flat-square&amp;labelColor={{ landing.badges.label_color_dark }}&amp;color={{ landing.badges.sourceforge_dark }}" data-badge-image="{{ landing.badges.sourceforge_image }}" data-color-dark="{{ landing.badges.sourceforge_dark }}" data-color-light="{{ landing.badges.sourceforge_light }}" alt="{{ landing.badges.sourceforge_label }}" height="20" decoding="async" referrerpolicy="no-referrer"><span class="landing-badge-fallback" aria-hidden="true">{{ landing.badges.sourceforge_label }}</span></a>
-  <a class="landing-badge" data-project-badge="docker" href="{{ landing.badges.docker_url }}" aria-label="{{ landing.badges.docker_label }}" title="{{ landing.badges.docker_label }}"><img src="{{ landing.badges.docker_image }}&amp;style=flat-square&amp;labelColor={{ landing.badges.label_color_dark }}&amp;color={{ landing.badges.docker_dark }}" data-badge-image="{{ landing.badges.docker_image }}" data-color-dark="{{ landing.badges.docker_dark }}" data-color-light="{{ landing.badges.docker_light }}" alt="{{ landing.badges.docker_label }}" height="20" decoding="async" referrerpolicy="no-referrer"><span class="landing-badge-fallback" aria-hidden="true">{{ landing.badges.docker_label }}</span></a>
-  <a class="landing-badge" data-project-badge="version" href="{{ landing.badges.version_url }}" aria-label="{{ landing.badges.version_label }}" title="{{ landing.badges.version_label }}"><img src="{{ landing.badges.version_image }}&amp;style=flat-square&amp;labelColor={{ landing.badges.label_color_dark }}&amp;color={{ landing.badges.version_dark }}" data-badge-image="{{ landing.badges.version_image }}" data-color-dark="{{ landing.badges.version_dark }}" data-color-light="{{ landing.badges.version_light }}" alt="{{ landing.badges.version_label }}" height="20" decoding="async" referrerpolicy="no-referrer"><span class="landing-badge-fallback" aria-hidden="true">{{ landing.badges.version_label }}</span></a>
-  <a class="landing-badge" data-project-badge="license" href="{{ landing.badges.license_url }}" aria-label="{{ landing.badges.license_label }}" title="{{ landing.badges.license_label }}"><img src="{{ landing.badges.license_image }}&amp;style=flat-square&amp;labelColor={{ landing.badges.label_color_dark }}&amp;color={{ landing.badges.license_dark }}" data-badge-image="{{ landing.badges.license_image }}" data-color-dark="{{ landing.badges.license_dark }}" data-color-light="{{ landing.badges.license_light }}" alt="{{ landing.badges.license_label }}" height="20" decoding="async" referrerpolicy="no-referrer"><span class="landing-badge-fallback" aria-hidden="true">{{ landing.badges.license_label }}</span></a>
-</nav>
-      <div class="ld-s0019">
-        <div class="ld-s0020">
-          <span class="ld-s0021"></span>{{ landing.hero.sql_native_sequence_search }}
+  <section id="top" class="landing-hero">
+    <div class="hero-frame">
+      <div class="hero-copy">
+        <p class="hero-kicker">{{ landing.hero.sql_native_sequence_search }}</p>
+        <h1>{{ landing.hero.search_biological_sequences_with_plain }} <span>{{ landing.hero.sql }}{{ landing.hero.symbol }}</span></h1>
+        <p class="hero-summary">{{ landing.hero.bioseqdb_is_a_sql_native_system_for }}</p>
+        <div class="hero-actions">
+          <a class="hero-primary" href="{{ nav.documentation }}">{{ landing.hero.read_the_docs }} <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 13 13 3M3 3h10v10"/></svg></a>
+          <a href="#examples">{{ landing.hero.see_the_examples }}</a>
+          <a class="hero-contact" href="{{ site.base_path }}contact/">{{ landing.hero.contact_me }}</a>
         </div>
-        <h1 class="ld-s0022">{{ landing.hero.search_biological_sequences_with_plain }} <span class="ld-s0023">{{ landing.hero.sql }}</span>{{ landing.hero.symbol }}</h1>
-        <p class="ld-s0024">{{ landing.hero.bioseqdb_is_a_sql_native_system_for }}</p>
-        <div class="ld-s0025">
-          <a href="{{ nav.documentation }}" class="ld-s0026">{{ landing.hero.read_the_docs }}</a>
-          <a href="#examples" class="ld-s0027 ld-h002">{{ landing.hero.see_the_examples }}</a>
-          <a href="{{ site.base_path }}contact/" class="ld-s0027 landing-contact-link">{{ landing.hero.contact_me }}</a>
-        </div>
-        <div class="ld-s0028">
-          <div class="ld-s0029">
-            <span class="ld-s0030">{{ landing.hero.symbol_2 }}</span>
-            <span class="ld-s0031" data-install-command>{{ landing.hero.create_extension_bioseq }}</span>
-            <button data-copy-install data-copy-failure="{{ landing.actions.copy_failed }}" class="ld-s0032 ld-h003">
-              <span data-copy-done hidden><span class="ld-s0033">{{ landing.hero.copied }}</span></span>
-              <span data-copy-idle><span>{{ landing.hero.copy }}</span></span>
-            </button>
-          </div>
-          <div class="ld-s0034">
-            <span class="ld-s0035"></span>
-            <span class="ld-s0036">{{ site.status_label }} {{ landing.hero.symbol_3 }} {{ site.version }}</span>
-          </div>
+      </div>
+      <div class="hero-specimen film-window">
+        <video data-autobg muted loop playsinline preload="none" aria-hidden="true" poster="{{ site.assets_base_url }}media/vials-poster.webp" class="ld-s0014">
+          <source data-src="{{ site.assets_base_url }}media/vials.mp4" type="video/mp4">
+        </video>
+        {% include "film-overlay.html.j2" %}
+        <div class="specimen-caption">
+          <span>{{ site.status_label }} {{ landing.hero.symbol_3 }} {{ site.version }}</span>
+          <i aria-hidden="true"></i>
         </div>
       </div>
     </div>
-
-    <div aria-hidden="true" class="ld-s0037">
-      <span class="ld-s0038">{{ landing.hero.scroll }}</span>
-      <span class="ld-s0039">{{ landing.hero.symbol_4 }}</span>
+    <div class="hero-utilities">
+      <div class="hero-install">
+        <span aria-hidden="true">{{ landing.hero.symbol_2 }}</span>
+        <code data-install-command>{{ landing.hero.create_extension_bioseq }}</code>
+        <button type="button" data-copy-install data-copy-failure="{{ landing.actions.copy_failed }}">
+          <span data-copy-done hidden>{{ landing.hero.copied }}</span>
+          <span data-copy-idle>{{ landing.hero.copy }}</span>
+        </button>
+      </div>
+      <span class="hero-scroll" aria-hidden="true">{{ landing.hero.scroll }} {{ landing.hero.symbol_4 }}</span>
+      <nav class="landing-badges" data-project-badges aria-label="{{ landing.badges.label }}">
+        <a class="landing-badge" data-project-badge="github" href="{{ landing.badges.github_url }}" aria-label="{{ landing.badges.github_label }}" title="{{ landing.badges.github_label }}">
+          <img src="{{ landing.badges.github_image }}&amp;style=flat-square&amp;labelColor={{ landing.badges.label_color_light }}&amp;color={{ landing.badges.github_light }}&amp;logoColor=202020" alt="{{ landing.badges.github_label }}" height="20" decoding="async" referrerpolicy="no-referrer">
+          <span class="landing-badge-fallback" aria-hidden="true">{{ landing.badges.github_label }}</span>
+        </a>
+        <a class="landing-badge" data-project-badge="sourceforge" href="{{ landing.badges.sourceforge_url }}" aria-label="{{ landing.badges.sourceforge_label }}" title="{{ landing.badges.sourceforge_label }}">
+          <img src="{{ landing.badges.sourceforge_image }}&amp;style=flat-square&amp;labelColor={{ landing.badges.label_color_light }}&amp;color={{ landing.badges.sourceforge_light }}&amp;logoColor=202020" alt="{{ landing.badges.sourceforge_label }}" height="20" decoding="async" referrerpolicy="no-referrer">
+          <span class="landing-badge-fallback" aria-hidden="true">{{ landing.badges.sourceforge_label }}</span>
+        </a>
+        <a class="landing-badge" data-project-badge="docker" href="{{ landing.badges.docker_url }}" aria-label="{{ landing.badges.docker_label }}" title="{{ landing.badges.docker_label }}">
+          <img src="{{ landing.badges.docker_image }}&amp;style=flat-square&amp;labelColor={{ landing.badges.label_color_light }}&amp;color={{ landing.badges.docker_light }}&amp;logoColor=202020" alt="{{ landing.badges.docker_label }}" height="20" decoding="async" referrerpolicy="no-referrer">
+          <span class="landing-badge-fallback" aria-hidden="true">{{ landing.badges.docker_label }}</span>
+        </a>
+        <a class="landing-badge" data-project-badge="version" href="{{ landing.badges.version_url }}" aria-label="{{ landing.badges.version_label }}" title="{{ landing.badges.version_label }}">
+          <img src="{{ landing.badges.version_image }}&amp;style=flat-square&amp;labelColor={{ landing.badges.label_color_light }}&amp;color={{ landing.badges.version_light }}&amp;logoColor=202020" alt="{{ landing.badges.version_label }}" height="20" decoding="async" referrerpolicy="no-referrer">
+          <span class="landing-badge-fallback" aria-hidden="true">{{ landing.badges.version_label }}</span>
+        </a>
+        <a class="landing-badge" data-project-badge="license" href="{{ landing.badges.license_url }}" aria-label="{{ landing.badges.license_label }}" title="{{ landing.badges.license_label }}">
+          <img src="{{ landing.badges.license_image }}&amp;style=flat-square&amp;labelColor={{ landing.badges.label_color_light }}&amp;color={{ landing.badges.license_light }}&amp;logoColor=202020" alt="{{ landing.badges.license_label }}" height="20" decoding="async" referrerpolicy="no-referrer">
+          <span class="landing-badge-fallback" aria-hidden="true">{{ landing.badges.license_label }}</span>
+        </a>
+      </nav>
     </div>
   </section>
 
@@ -313,9 +324,12 @@
 
   <!-- CINEMATIC BAND : small_vid.mp4 -->
   <section data-reveal="fade" class="ld-s0148">
-    <video data-autobg muted loop playsinline preload="none" aria-hidden="true" class="ld-s0149">
+    <div class="film-window">
+      <video data-autobg muted loop playsinline preload="none" aria-hidden="true" poster="{{ site.assets_base_url }}media/instrument-poster.webp" class="ld-s0149">
       <source data-src="{{ site.assets_base_url }}media/small_vid.mp4" type="video/mp4">
-    </video>
+      </video>
+      {% include "film-overlay.html.j2" %}
+    </div>
     <div class="ld-s0150"></div>
     <div class="ld-s0151"></div>
     <div class="ld-s0152">
@@ -776,7 +790,7 @@
       <div class="ld-s0285">
         <div>
           <div class="ld-s0004">
-            <img src="{{ site.assets_base_url }}bioseq-mark.svg" width="32" height="32" alt="{{ landing.footer.bioseqdb_logo }}" class="ld-s0005">
+            <img src="{{ site.assets_base_url }}bioseq-mark.svg" width="72" height="36" alt="{{ landing.footer.bioseqdb_logo }}" class="ld-s0005">
             <span class="ld-s0286">{{ landing.footer.bioseq }}<span class="ld-s0287">{{ landing.footer.db }}</span></span>
           </div>
           <p class="ld-s0288">{{ landing.footer.sql_native_search_for_biological_sequence_data }}</p>

@@ -64,7 +64,6 @@ async def capture(args, manifest, origin):
                 viewport={"width": WIDTH, "height": HEIGHT}, device_scale_factor=1,
                 color_scheme="light", reduced_motion="reduce", service_workers="block",
             )
-            await context.add_init_script("localStorage.setItem('bioseq-theme', 'light')")
             async def handle(route):
                 host = urlsplit(route.request.url).hostname
                 if host in {"127.0.0.1", "img.shields.io"}:

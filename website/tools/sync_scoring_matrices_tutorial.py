@@ -172,6 +172,20 @@ def archive_from_checkout(root):
     return output.getvalue()
 
 
+def with_website_renderer(raw):
+    renderer = Path(__file__).with_name("render_scoring_charts.py").read_bytes()
+    name = PREFIX + "render_charts.py"
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        if archive.read(name) == renderer:
+            return raw
+        output = io.BytesIO()
+        with zipfile.ZipFile(output, "w") as updated:
+            for info in archive.infolist():
+                data = renderer if info.filename == name else archive.read(info)
+                updated.writestr(info, data)
+        return output.getvalue()
+
+
 def archived_files(raw):
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         files = {}
@@ -260,6 +274,9 @@ def main():
     if (args.examples or args.cohort) and not args.write:
         parser.error("--examples and --cohort require --write")
     raw = archive_from_checkout(args.examples) if args.examples else ARCHIVE.read_bytes()
+    raw = with_website_renderer(raw)
+    if args.check and raw != ARCHIVE.read_bytes():
+        raise SystemExit("Scoring chart renderer in the tutorial download is stale; run --write")
     files = archived_files(raw)
     fixture = args.cohort or FIXTURE
     record_count = validate_fixture(fixture, files)

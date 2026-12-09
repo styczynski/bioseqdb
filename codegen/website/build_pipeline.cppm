@@ -4070,42 +4070,6 @@ struct static_asset {
     return assets;
 }
 
-// CSP hashes encode the binary SHA-256 digest, not its printable hex form.
-[[nodiscard]] std::string csp_script_hash(std::string_view script) {
-    const auto hex = bioseq::common::sha256_hex(script);
-    constexpr std::string_view digits = "0123456789abcdef";
-    constexpr std::string_view alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string encoded;
-    std::uint32_t buffer = 0;
-    unsigned bits = 0;
-    for (std::size_t at = 0; at < hex.size(); at += 2) {
-        buffer = (buffer << 8) | static_cast<unsigned>((digits.find(hex[at]) << 4) | digits.find(hex[at + 1]));
-        bits += 8;
-        while (bits >= 6) {
-            bits -= 6;
-            encoded += alphabet[(buffer >> bits) & 63];
-        }
-    }
-    if (bits != 0) encoded += alphabet[(buffer << (6 - bits)) & 63];
-    while (encoded.size() % 4 != 0) encoded += '=';
-    return "'sha256-" + encoded + "'";
-}
-
-[[nodiscard]] std::string inline_theme_bootstrap(std::string html,
-    std::string_view asset_base, std::string_view theme_script) {
-    const std::string tag = "<script src=\"" + std::string(asset_base) + "js/theme.js\"></script>";
-    const auto at = html.find(tag);
-    if (at == std::string::npos || theme_script.find("</script") != std::string_view::npos)
-        throw std::runtime_error("missing or unsafe pre-paint theme bootstrap");
-    html.replace(at, tag.size(), "<script data-theme-bootstrap>" + std::string(theme_script) + "</script>");
-    constexpr std::string_view directive = "script-src 'self' https://www.googletagmanager.com;";
-    const auto policy = html.find(directive);
-    if (policy == std::string::npos)
-        throw std::runtime_error("missing script policy for pre-paint theme bootstrap");
-    html.insert(policy + directive.size() - 1, " " + csp_script_hash(theme_script));
-    return html;
-}
-
 // Bundle each page's authored styles without changing their cascade or relative
 // asset URLs. Keep the existing shared-style insertion point as a second bundle:
 // optional KaTeX/benchmark CSS still belongs between content and shared styles.
@@ -4187,14 +4151,6 @@ struct stylesheet_bundle_result {
 }
 
 void verify_stylesheet_bundles() {
-    expect(csp_script_hash("abc") == "'sha256-ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0='",
-        "inline script CSP uses the binary SHA-256 digest encoded as base64");
-    const auto theme = inline_theme_bootstrap(
-        "<head><meta content=\"script-src 'self' https://www.googletagmanager.com;\">"
-        "<script src=\"/assets/hash/js/theme.js\"></script></head>", "/assets/hash/", "abc");
-    expect(theme.find("<script data-theme-bootstrap>abc</script>") != std::string::npos
-        && theme.find(csp_script_hash("abc")) != std::string::npos,
-        "pre-paint theme executes without a blocking network request or an unsafe-inline policy");
     const std::vector<static_asset> assets{
         {"css/site.css", "@font-face{src:url('../fonts/example.woff2')} .x{color:red}", ""},
         {"vendor/prism/prism.css", ".token{color:orange}", ""},
@@ -4790,11 +4746,6 @@ void decorate_code_entity_ranges(
     const std::vector<static_asset> assets =
         collect_static_assets(static_dir, bundle_sha256);
     const std::string bundle_prefix = "assets/" + bundle_sha256 + "/";
-    const auto theme_asset = std::ranges::find(assets, "js/theme.js", &static_asset::relative_path);
-    if (theme_asset == assets.end()) throw std::runtime_error("missing theme bootstrap asset");
-    const std::string theme_script = theme_asset->content;
-    const std::string theme_csp_hash = csp_script_hash(theme_script);
-
     std::error_code staging_error;
     fs::remove_all(staging, staging_error);
     fs::create_directories(staging);
@@ -4893,7 +4844,7 @@ void decorate_code_entity_ranges(
     record_sources(model.cpp_entities);
     record_sources(model.sql_entities);
     const auto render = [&route, &url, &config, &site, &templates_dir, &writer, &landing_context,
-                         &contact_context, &blog_context, &page_sources, &page_dates, &thumbnails, &assets, &bundle_prefix, &theme_script](
+                         &contact_context, &blog_context, &page_sources, &page_dates, &thumbnails, &assets, &bundle_prefix](
                             std::string_view rel,
                             std::string_view template_name,
                             std::string_view page_object,
@@ -4940,7 +4891,7 @@ void decorate_code_entity_ranges(
             const auto asset_route = route(bundle_prefix + asset.relative_path);
             if (!writer.manifest.contains(asset_route)) writer.emit(asset_route, asset.content);
         }
-        writer.emit(route(rel), inline_theme_bootstrap(bundled.html, site.assets_base_url, theme_script));
+        writer.emit(route(rel), bundled.html);
     };
 
     // Rebuild entity routes for this deployment base path and reject duplicate
@@ -5439,6 +5390,8 @@ void decorate_code_entity_ranges(
     // search indexes, thumbnails and logo aliases) must be able to refresh.
     std::string markdown_headers = url("assets/*") + "\n"
         "  Cache-Control: public, max-age=172800, immutable\n\n"
+        + url(bundle_prefix + "figures/*") + "\n"
+        "  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; frame-ancestors 'none'\n\n"
         + tooltip_url + "\n"
         "  Cache-Control: public, max-age=172800, immutable\n\n";
     const std::array<std::string_view, 12> month_names{
@@ -5949,8 +5902,7 @@ void decorate_code_entity_ranges(
                 "User-agent: *\nAllow: /\nSitemap: " + config.canonical_origin
                     + url("sitemap.xml") + "\n");
     writer.emit(route("security-headers.txt"),
-                "Content-Security-Policy: default-src 'self'; script-src 'self' https://www.googletagmanager.com "
-                + theme_csp_hash + "; script-src-attr 'none'; "
+                "Content-Security-Policy: default-src 'self'; script-src 'self' https://www.googletagmanager.com; script-src-attr 'none'; "
                 "style-src 'self'; font-src 'self'; img-src 'self' data: https://img.shields.io https://www.googletagmanager.com https://*.google-analytics.com; "
                 "media-src 'self'; connect-src 'self' https://raw.githubusercontent.com "
                 "https://api.github.com https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com https://formserve.io; object-src 'none'; "

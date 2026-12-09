@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import http.server
 import mimetypes
+import re
 import threading
 from pathlib import Path
 
@@ -97,6 +98,13 @@ class StaticFixtureServer:
         self.base_path = base_path if base_path.startswith("/") else "/" + base_path
         self.mount = self.base_path.rstrip("/")
         self.extra_headers = parse_security_headers(self.root)
+        # Standalone figures carry their own text styles and embedded fonts.
+        # Apply the same path-specific policy as the published hosting rules.
+        hosting = self.root / "_headers"
+        rules = hosting.read_text() if hosting.is_file() else ""
+        self.figure_policy = re.search(
+            r"^([^\n]+/figures/)\*\n  Content-Security-Policy: ([^\n]+)$", rules, re.M)
+
         self._host = host
         self._port = port
         self._httpd: http.server.ThreadingHTTPServer | None = None
@@ -145,6 +153,10 @@ class StaticFixtureServer:
                 self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(body)))
                 for name, value in server.extra_headers:
+                    policy = server.figure_policy
+                    if (name.lower() == "content-security-policy" and policy
+                            and self.path.startswith(policy.group(1))):
+                        value = policy.group(2)
                     self.send_header(name, value)
                 self.end_headers()
                 if self.command != "HEAD":

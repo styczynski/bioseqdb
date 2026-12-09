@@ -43,12 +43,39 @@ prism:
     upstream_file: themes/prism-tomorrow.min.css
     sha256: 1b15fe2971998a048aebb60f26f6eed76122071db9ef3b995abd003224f52a98
 
-# Self-hosted WOFF2 web fonts (§292). Latin subset from Google Fonts; each family
-# is SIL Open Font License 1.1. Space Grotesk and IBM Plex Sans ship as variable
-# faces; IBM Plex Mono ships as three static weights.
+# Self-hosted WOFF2 fonts. Families without a license override use SIL OFL 1.1.
+# The first three families come from the supplied Speculum XXII collection.
+# The remaining families provide extended glyph coverage from Google Fonts.
 fonts:
   license: SIL OFL 1.1
   families:
+    - name: Squares Bold
+      upstream: http://www.typetype.ru/
+      version: "001.000"
+      source: Squares Bold Free.otf
+      source_sha256: fc66f6965c3619306ea8452eed42ed2714c000a2fc24130414280d6535d08085
+      license_file: licenses/OFL-SquaresBold.txt
+      license_sha256: bc499d6ae4a9ddb809fd06e95d95af6a12411cd7b774bb7a5fe6bb6ad3a3e2be
+      files:
+        - { path: fonts/squares-bold.woff2, weight: "700", sha256: aff73736afbc6cbe3dfd1abb91ae5c51cf0c9bd3711a676e0bf98fc93c35e662 }
+    - name: Type Light Sans
+      upstream: https://www.ggbot.net/
+      source: TypeLightSans.ttf
+      source_sha256: a5e4b2d2bdf2664b9cf98da5eddbd6339a9a4574684ce41309fa0f4b2d0e32a1
+      license: CC0 1.0
+      license_file: licenses/CC0-TypeLightSans.txt
+      license_sha256: f4e7f373b9b996950337e8d41a4a2939c2d90b7725e9baf3d5084a22717ad328
+      files:
+        - { path: fonts/type-light-sans.woff2, weight: "400", sha256: 817946a7a0a8206219d35bf7bb95b07491d11361675d6ca356e29c7ed8fc44a6 }
+    - name: ModeNine
+      upstream: http://grudnuk.com/
+      source: MODENINE.TTF
+      source_sha256: 986ef86fe83dfe5854d0b848872f3c1d9bbc588f571fdb73bdb903ea82cc3d48
+      license: Freely distributable with the original readme
+      license_file: licenses/ModeNine.txt
+      license_sha256: 2a942184d041fb34a83d086b38f57d4ac7e1dc327051ab05bc771debfe0d6ec6
+      files:
+        - { path: fonts/modenine.woff2, weight: "400", sha256: d84d8a85702c57f359eaf1790755442e6b7c6bb3c85e3ec3b5a6b07b0ad9a3db }
     - name: Space Grotesk
       upstream: https://fonts.gstatic.com/s/spacegrotesk/v22/
       license_file: licenses/OFL-SpaceGrotesk.txt
@@ -79,9 +106,11 @@ fonts:
 media:
   license: project-owned (Bioseq contributors)
   files:
-    - { path: media/social_card.png, sha256: 5a09b23db5be89253ee80fdd9d2924e613d6b8b96c490774082b50989e6f0559 }
+    - { path: media/social_card.png, sha256: e496733186befbf56d989a3c269ae39d2509eb21bb5c12e4f1148333c90f0b14 }
     - { path: media/small_vid.mp4, sha256: 89890c8476f08f06ae289fdb3392ce938591b8b4d3a9ae8ecc3bb62d6189d5b0 }
     - { path: media/vials.mp4, sha256: cab280d2d62ec7f62af4b8bf0e18c18e8dfea4bbf7e7fdf4f04a0b66437c5ba7 }
+    - { path: media/instrument-poster.webp, sha256: aeaa252269cbeda783e254f0d0f28c29c22e439bb0576a10893a1dd5d32b5ebe }
+    - { path: media/vials-poster.webp, sha256: fd8d8ab8f074d1389368bbeef99f95d2a7234fba9ee1d6bc28ff44c160ae20e9 }
 
 # Self-hosted LaTeX typesetting; MathML output keeps equations accessible.
 katex:

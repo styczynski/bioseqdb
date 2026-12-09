@@ -439,10 +439,8 @@ add_custom_command(
 find_package(Python3 3.12 COMPONENTS Interpreter REQUIRED)
 
 # --- Supplied-design translation parity --------------------------------------
-# The reference export is the visual source of truth.  The checked-in templates,
-# design CSS and copied assets must be the byte-for-byte output of the mechanical
-# translator before any plan/render/publish step may consume them.  --check
-# regenerates only in a temporary directory and never mutates the source tree.
+# Templates are authored directly. Benchmark component assets and shared media
+# retain byte-for-byte parity with the archived export.
 set(_design_reference_dir "${_source_dir}/design_source")
 set(_design_translator "${_source_dir}/tools/translate_reference_design.py")
 if(NOT EXISTS "${_design_reference_dir}/index.html"
@@ -458,14 +456,7 @@ endif()
 file(GLOB_RECURSE _design_reference_files CONFIGURE_DEPENDS
   "${_design_reference_dir}/*")
 set(_design_translation_outputs
-  "${_source_dir}/templates/base.html.j2"
-  "${_source_dir}/templates/benchmarks.html.j2"
-  "${_source_dir}/templates/landing.html.j2"
-  "${_source_dir}/templates/site-header.html.j2"
-  "${_source_dir}/templates/site-footer.html.j2"
   "${_source_dir}/static/css/benchmarks-design.css"
-  "${_source_dir}/static/css/docs-design.css"
-  "${_source_dir}/static/css/landing-design.css"
   "${_source_dir}/static/js/benchmarks-design.mjs")
 set(_design_translation_inputs)
 foreach(_relative
@@ -476,6 +467,7 @@ foreach(_relative
     benchmarks-manifest.json
     support.js
     assets/bioseq-mark.svg
+    assets/social-card.svg
     assets/logos/bytedance.png
     assets/logos/ef.png
     assets/logos/goldman.png
@@ -511,6 +503,7 @@ add_custom_command(
   DEPENDS "${_design_translator}" ${_design_translation_inputs}
           ${_design_translation_outputs} ${_static_files}
           "${_source_dir}/tools/theme_palette.py"
+          "${_source_dir}/tools/figure_typography.py"
           "${_source_dir}/tools/theme_refinements.css"
   COMMENT "website: verify non-mutating supplied-design translation parity"
   VERBATIM)
@@ -1219,6 +1212,7 @@ add_custom_command(
           "${CMAKE_CURRENT_SOURCE_DIR}/tools/sync_butterfly_tutorial.py"
           "${CMAKE_CURRENT_SOURCE_DIR}/tools/sync_seqkit_tutorial.py"
           "${CMAKE_CURRENT_SOURCE_DIR}/tools/sync_scoring_matrices_tutorial.py"
+          "${CMAKE_CURRENT_SOURCE_DIR}/tools/render_scoring_charts.py"
           "${CMAKE_CURRENT_SOURCE_DIR}/blog/scoring-matrices-from-human-genomes.md"
           "${_static_dir}/examples/scoring-matrices.zip"
           "${_scoring_fasta}"

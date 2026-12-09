@@ -2,7 +2,6 @@
 <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
   "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
 <svg data-bioseq-palette="explicit" role="img" aria-labelledby="chart-title chart-description" xmlns:xlink="http://www.w3.org/1999/xlink" width="864" height="504" viewBox="0 0 864 504" xmlns="http://www.w3.org/2000/svg" version="1.1">
-<style id="bioseq-light-palette">@media(prefers-color-scheme:light){:root{--theme-28425b:#bfcedc;--theme-74c8a8:#167251;--theme-a9bccb:#405c72;--theme-eef4f9:#173247;--theme-f4894f:#b44d1c;}}</style>
 <title id="chart-title">Coding regions retained for amino-acid counting</title>
 <desc id="chart-description">Each bar starts with the full cohort. A coding region is excluded for insertions, deletions, incomplete alignment, premature stops, or invalid or ambiguous initiation codons. Ambiguous internal codons are counted separately.</desc>
 
@@ -46,79 +45,79 @@ z
     <g id="xtick_1">
      <g id="line2d_1"/>
      <g id="text_1">
-      <text style="font-size: 12px; font-family: Arial, sans-serif; fill: var(--theme-a9bccb, #a9bccb)" transform="translate(134.677975 449.572112) rotate(-45)">ATP6</text>
+      <text style="font-size: 12px; font-family: 'Type Light Sans', Arial, sans-serif; fill: #4b5048" transform="translate(134.677975 449.572112) rotate(-45)">ATP6</text>
      </g>
     </g>
     <g id="xtick_2">
      <g id="line2d_2"/>
      <g id="text_2">
-      <text style="font-size: 12px; font-family: Arial, sans-serif; fill: var(--theme-a9bccb, #a9bccb)" transform="translate(186.22343 449.572112) rotate(-45)">ATP8</text>
+      <text style="font-size: 12px; font-family: 'Type Light Sans', Arial, sans-serif; fill: #4b5048" transform="translate(186.22343 449.572112) rotate(-45)">ATP8</text>
      </g>
     </g>
     <g id="xtick_3">
      <g id="line2d_3"/>
      <g id="text_3">
-      <text style="font-size: 12px; font-family: Arial, sans-serif; fill: var(--theme-a9bccb, #a9bccb)" transform="translate(235.338647 452.00235) rotate(-45)">COX1</text>
+      <text style="font-size: 12px; font-family: 'Type Light Sans', Arial, sans-serif; fill: #4b5048" transform="translate(235.338647 452.00235) rotate(-45)">COX1</text>
      </g>
     </g>
     <g id="xtick_4">
      <g id="line2d_4"/>
      <g id="text_4">
-      <text style="font-size: 12px; font-family: Arial, sans-serif; fill: var(--theme-a9bccb, #a9bccb)" transform="translate(286.884101 452.00235) rotate(-45)">COX2</text>
+      <text style="font-size: 12px; font-family: 'Type Light Sans', Arial, sans-serif; fill: #4b5048" transform="translate(286.884101 452.00235) rotate(-45)">COX2</text>
      </g>
     </g>
     <g id="xtick_5">
      <g id="line2d_5"/>
      <g id="text_5">
-      <text style="font-size: 12px; font-family: Arial, sans-serif; fill: var(--theme-a9bccb, #a9bccb)" transform="translate(338.429556 452.00235) rotate(-45)">COX3</text>
+      <text style="font-size: 12px; font-family: 'Type Light Sans', Arial, sans-serif; fill: #4b5048" transform="translate(338.429556 452.00235) rotate(-45)">COX3</text>
      </g>
     </g>
     <g id="xtick_6">
      <g id="line2d_6"/>
      <g id="text_6">
-      <text style="font-size: 12px; font-family: Arial, sans-serif; fill: var(--theme-a9bccb, #a9bccb)" transform="translate(391.286252 450.691109) rotate(-45)">CYTB</text>
+      <text style="font-size: 12px; font-family: 'Type Light Sans', Arial, sans-serif; fill: #4b5048" transform="translate(391.286252 450.691109) rotate(-45)">CYTB</text>
      </g>
     </g>
     <g id="xtick_7">
      <g id="line2d_7"/>
      <g id="text_7">
-      <text style="font-size: 12px; font-family: Arial, sans-serif; fill: var(--theme-a9bccb, #a9bccb)" transform="translate(446.514849 447.007966) rotate(-45)">ND1</text>
+      <text style="font-size: 12px; font-family: 'Type Light Sans', Arial, sans-serif; fill: #4b5048" transform="translate(446.514849 447.007966) rotate(-45)">ND1</text>
      </g>
     </g>
     <g id="xtick_8">
      <g id="line2d_8"/>
      <g id="text_8">
-      <text style="font-size: 12px; font-family: Arial, sans-serif; fill: var(--theme-a9bccb, #a9bccb)" transform="translate(498.060303 447.007966) rotate(-45)">ND2</text>
+      <text style="font-size: 12px; font-family: 'Type Light Sans', Arial, sans-serif; fill: #4b5048" transform="translate(498.060303 447.007966) rotate(-45)">ND2</text>
      </g>
     </g>
     <g id="xtick_9">
      <g id="line2d_9"/>
      <g id="text_9">
-      <text style="font-size: 12px; font-family: Arial, sans-serif; fill: var(--theme-a9bccb, #a9bccb)" transform="translate(549.605758 447.007966) rotate(-45)">ND3</text>
+      <text style="font-size: 12px; font-family: 'Type Light Sans', Arial, sans-serif; fill: #4b5048" transform="translate(549.605758 447.007966) rotate(-45)">ND3</text>
      </g>
     </g>
     <g id="xtick_10">
      <g id="line2d_10"/>
      <g id="text_10">
-      <text style="font-size: 12px; font-family: Arial, sans-serif; fill: var(--theme-a9bccb, #a9bccb)" transform="translate(601.151212 447.007966) rotate(-45)">ND4</text>
+      <text style="font-size: 12px; font-family: 'Type Light Sans', Arial, sans-serif; fill: #4b5048" transform="translate(601.151212 447.007966) rotate(-45)">ND4</text>
      </g>
     </g>
     <g id="xtick_11">
      <g id="line2d_11"/>
      <g id="text_11">
-      <text style="font-size: 12px; font-family: Arial, sans-serif; fill: var(--theme-a9bccb, #a9bccb)" transform="translate(647.968774 451.735859) rotate(-45)">ND4L</text>
+      <text style="font-size: 12px; font-family: 'Type Light Sans', Arial, sans-serif; fill: #4b5048" transform="translate(647.968774 451.735859) rotate(-45)">ND4L</text>
      </g>
     </g>
     <g id="xtick_12">
      <g id="line2d_12"/>
      <g id="text_12">
-      <text style="font-size: 12px; font-family: Arial, sans-serif; fill: var(--theme-a9bccb, #a9bccb)" transform="translate(704.242121 447.007966) rotate(-45)">ND5</text>
+      <text style="font-size: 12px; font-family: 'Type Light Sans', Arial, sans-serif; fill: #4b5048" transform="translate(704.242121 447.007966) rotate(-45)">ND5</text>
      </g>
     </g>
     <g id="xtick_13">
      <g id="line2d_13"/>
      <g id="text_13">
-      <text style="font-size: 12px; font-family: Arial, sans-serif; fill: var(--theme-a9bccb, #a9bccb)" transform="translate(755.787576 447.007966) rotate(-45)">ND6</text>
+      <text style="font-size: 12px; font-family: 'Type Light Sans', Arial, sans-serif; fill: #4b5048" transform="translate(755.787576 447.007966) rotate(-45)">ND6</text>
      </g>
     </g>
    </g>
@@ -127,70 +126,70 @@ z
      <g id="line2d_14">
       <path d="M 103.68 413.28 
 L 829.44 413.28 
-" clip-path="url(#pda6e0bfd73)" style="fill: none; stroke: var(--theme-28425b, #28425b); stroke-opacity: 0.35; stroke-width: 0.8; stroke-linecap: square"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: none; stroke: #d7d7d7; stroke-opacity: 0.35; stroke-width: 0.8; stroke-linecap: square"/>
      </g>
      <g id="line2d_15"/>
      <g id="text_14">
-      <text style="font-size: 13px; font-family: Arial, sans-serif; text-anchor: end; fill: var(--theme-a9bccb, #a9bccb)" x="94.68" y="418.218984" transform="rotate(-0 94.68 418.218984)">0</text>
+      <text style="font-size: 13px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: end; fill: #4b5048" x="94.68" y="418.218984" transform="rotate(-0 94.68 418.218984)">0</text>
      </g>
     </g>
     <g id="ytick_2">
      <g id="line2d_16">
       <path d="M 103.68 354.816 
 L 829.44 354.816 
-" clip-path="url(#pda6e0bfd73)" style="fill: none; stroke: var(--theme-28425b, #28425b); stroke-opacity: 0.35; stroke-width: 0.8; stroke-linecap: square"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: none; stroke: #d7d7d7; stroke-opacity: 0.35; stroke-width: 0.8; stroke-linecap: square"/>
      </g>
      <g id="line2d_17"/>
      <g id="text_15">
-      <text style="font-size: 13px; font-family: Arial, sans-serif; text-anchor: end; fill: var(--theme-a9bccb, #a9bccb)" x="94.68" y="359.754984" transform="rotate(-0 94.68 359.754984)">200</text>
+      <text style="font-size: 13px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: end; fill: #4b5048" x="94.68" y="359.754984" transform="rotate(-0 94.68 359.754984)">200</text>
      </g>
     </g>
     <g id="ytick_3">
      <g id="line2d_18">
       <path d="M 103.68 296.352 
 L 829.44 296.352 
-" clip-path="url(#pda6e0bfd73)" style="fill: none; stroke: var(--theme-28425b, #28425b); stroke-opacity: 0.35; stroke-width: 0.8; stroke-linecap: square"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: none; stroke: #d7d7d7; stroke-opacity: 0.35; stroke-width: 0.8; stroke-linecap: square"/>
      </g>
      <g id="line2d_19"/>
      <g id="text_16">
-      <text style="font-size: 13px; font-family: Arial, sans-serif; text-anchor: end; fill: var(--theme-a9bccb, #a9bccb)" x="94.68" y="301.290984" transform="rotate(-0 94.68 301.290984)">400</text>
+      <text style="font-size: 13px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: end; fill: #4b5048" x="94.68" y="301.290984" transform="rotate(-0 94.68 301.290984)">400</text>
      </g>
     </g>
     <g id="ytick_4">
      <g id="line2d_20">
       <path d="M 103.68 237.888 
 L 829.44 237.888 
-" clip-path="url(#pda6e0bfd73)" style="fill: none; stroke: var(--theme-28425b, #28425b); stroke-opacity: 0.35; stroke-width: 0.8; stroke-linecap: square"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: none; stroke: #d7d7d7; stroke-opacity: 0.35; stroke-width: 0.8; stroke-linecap: square"/>
      </g>
      <g id="line2d_21"/>
      <g id="text_17">
-      <text style="font-size: 13px; font-family: Arial, sans-serif; text-anchor: end; fill: var(--theme-a9bccb, #a9bccb)" x="94.68" y="242.826984" transform="rotate(-0 94.68 242.826984)">600</text>
+      <text style="font-size: 13px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: end; fill: #4b5048" x="94.68" y="242.826984" transform="rotate(-0 94.68 242.826984)">600</text>
      </g>
     </g>
     <g id="ytick_5">
      <g id="line2d_22">
       <path d="M 103.68 179.424 
 L 829.44 179.424 
-" clip-path="url(#pda6e0bfd73)" style="fill: none; stroke: var(--theme-28425b, #28425b); stroke-opacity: 0.35; stroke-width: 0.8; stroke-linecap: square"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: none; stroke: #d7d7d7; stroke-opacity: 0.35; stroke-width: 0.8; stroke-linecap: square"/>
      </g>
      <g id="line2d_23"/>
      <g id="text_18">
-      <text style="font-size: 13px; font-family: Arial, sans-serif; text-anchor: end; fill: var(--theme-a9bccb, #a9bccb)" x="94.68" y="184.362984" transform="rotate(-0 94.68 184.362984)">800</text>
+      <text style="font-size: 13px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: end; fill: #4b5048" x="94.68" y="184.362984" transform="rotate(-0 94.68 184.362984)">800</text>
      </g>
     </g>
     <g id="ytick_6">
      <g id="line2d_24">
       <path d="M 103.68 120.96 
 L 829.44 120.96 
-" clip-path="url(#pda6e0bfd73)" style="fill: none; stroke: var(--theme-28425b, #28425b); stroke-opacity: 0.35; stroke-width: 0.8; stroke-linecap: square"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: none; stroke: #d7d7d7; stroke-opacity: 0.35; stroke-width: 0.8; stroke-linecap: square"/>
      </g>
      <g id="line2d_25"/>
      <g id="text_19">
-      <text style="font-size: 13px; font-family: Arial, sans-serif; text-anchor: end; fill: var(--theme-a9bccb, #a9bccb)" x="94.68" y="125.898984" transform="rotate(-0 94.68 125.898984)">1000</text>
+      <text style="font-size: 13px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: end; fill: #4b5048" x="94.68" y="125.898984" transform="rotate(-0 94.68 125.898984)">1000</text>
      </g>
     </g>
     <g id="text_20">
-     <text style="font-size: 13px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="54.891406" y="267.12" transform="rotate(-90 54.891406 267.12)">Sample coding regions</text>
+     <text style="font-size: 13px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="54.891406" y="267.12" transform="rotate(-90 54.891406 267.12)">Sample coding regions</text>
     </g>
    </g>
    <g id="patch_3">
@@ -199,7 +198,7 @@ L 177.905455 413.28
 L 177.905455 120.96 
 L 136.669091 120.96 
 z
-" clip-path="url(#pda6e0bfd73)" style="fill: var(--theme-74c8a8, #74c8a8)"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: #91fe04"/>
    </g>
    <g id="patch_4">
     <path d="M 188.214545 413.28 
@@ -207,7 +206,7 @@ L 229.450909 413.28
 L 229.450909 120.96 
 L 188.214545 120.96 
 z
-" clip-path="url(#pda6e0bfd73)" style="fill: var(--theme-74c8a8, #74c8a8)"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: #91fe04"/>
    </g>
    <g id="patch_5">
     <path d="M 239.76 413.28 
@@ -215,7 +214,7 @@ L 280.996364 413.28
 L 280.996364 121.54464 
 L 239.76 121.54464 
 z
-" clip-path="url(#pda6e0bfd73)" style="fill: var(--theme-74c8a8, #74c8a8)"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: #91fe04"/>
    </g>
    <g id="patch_6">
     <path d="M 291.305455 413.28 
@@ -223,7 +222,7 @@ L 332.541818 413.28
 L 332.541818 120.96 
 L 291.305455 120.96 
 z
-" clip-path="url(#pda6e0bfd73)" style="fill: var(--theme-74c8a8, #74c8a8)"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: #91fe04"/>
    </g>
    <g id="patch_7">
     <path d="M 342.850909 413.28 
@@ -231,7 +230,7 @@ L 384.087273 413.28
 L 384.087273 120.96 
 L 342.850909 120.96 
 z
-" clip-path="url(#pda6e0bfd73)" style="fill: var(--theme-74c8a8, #74c8a8)"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: #91fe04"/>
    </g>
    <g id="patch_8">
     <path d="M 394.396364 413.28 
@@ -239,7 +238,7 @@ L 435.632727 413.28
 L 435.632727 120.96 
 L 394.396364 120.96 
 z
-" clip-path="url(#pda6e0bfd73)" style="fill: var(--theme-74c8a8, #74c8a8)"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: #91fe04"/>
    </g>
    <g id="patch_9">
     <path d="M 445.941818 413.28 
@@ -247,7 +246,7 @@ L 487.178182 413.28
 L 487.178182 120.96 
 L 445.941818 120.96 
 z
-" clip-path="url(#pda6e0bfd73)" style="fill: var(--theme-74c8a8, #74c8a8)"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: #91fe04"/>
    </g>
    <g id="patch_10">
     <path d="M 497.487273 413.28 
@@ -255,7 +254,7 @@ L 538.723636 413.28
 L 538.723636 120.96 
 L 497.487273 120.96 
 z
-" clip-path="url(#pda6e0bfd73)" style="fill: var(--theme-74c8a8, #74c8a8)"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: #91fe04"/>
    </g>
    <g id="patch_11">
     <path d="M 549.032727 413.28 
@@ -263,7 +262,7 @@ L 590.269091 413.28
 L 590.269091 121.54464 
 L 549.032727 121.54464 
 z
-" clip-path="url(#pda6e0bfd73)" style="fill: var(--theme-74c8a8, #74c8a8)"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: #91fe04"/>
    </g>
    <g id="patch_12">
     <path d="M 600.578182 413.28 
@@ -271,7 +270,7 @@ L 641.814545 413.28
 L 641.814545 120.96 
 L 600.578182 120.96 
 z
-" clip-path="url(#pda6e0bfd73)" style="fill: var(--theme-74c8a8, #74c8a8)"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: #91fe04"/>
    </g>
    <g id="patch_13">
     <path d="M 652.123636 413.28 
@@ -279,7 +278,7 @@ L 693.36 413.28
 L 693.36 123.59088 
 L 652.123636 123.59088 
 z
-" clip-path="url(#pda6e0bfd73)" style="fill: var(--theme-74c8a8, #74c8a8)"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: #91fe04"/>
    </g>
    <g id="patch_14">
     <path d="M 703.669091 413.28 
@@ -287,7 +286,7 @@ L 744.905455 413.28
 L 744.905455 121.25232 
 L 703.669091 121.25232 
 z
-" clip-path="url(#pda6e0bfd73)" style="fill: var(--theme-74c8a8, #74c8a8)"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: #91fe04"/>
    </g>
    <g id="patch_15">
     <path d="M 755.214545 413.28 
@@ -295,7 +294,7 @@ L 796.450909 413.28
 L 796.450909 120.96 
 L 755.214545 120.96 
 z
-" clip-path="url(#pda6e0bfd73)" style="fill: var(--theme-74c8a8, #74c8a8)"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: #91fe04"/>
    </g>
    <g id="patch_16">
     <path d="M 136.669091 120.96 
@@ -303,7 +302,7 @@ L 177.905455 120.96
 L 177.905455 120.96 
 L 136.669091 120.96 
 z
-" clip-path="url(#pda6e0bfd73)" style="fill: var(--theme-f4894f, #f4894f)"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: #ff4b00"/>
    </g>
    <g id="patch_17">
     <path d="M 188.214545 120.96 
@@ -311,7 +310,7 @@ L 229.450909 120.96
 L 229.450909 120.96 
 L 188.214545 120.96 
 z
-" clip-path="url(#pda6e0bfd73)" style="fill: var(--theme-f4894f, #f4894f)"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: #ff4b00"/>
    </g>
    <g id="patch_18">
     <path d="M 239.76 121.54464 
@@ -319,7 +318,7 @@ L 280.996364 121.54464
 L 280.996364 120.96 
 L 239.76 120.96 
 z
-" clip-path="url(#pda6e0bfd73)" style="fill: var(--theme-f4894f, #f4894f)"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: #ff4b00"/>
    </g>
    <g id="patch_19">
     <path d="M 291.305455 120.96 
@@ -327,7 +326,7 @@ L 332.541818 120.96
 L 332.541818 120.96 
 L 291.305455 120.96 
 z
-" clip-path="url(#pda6e0bfd73)" style="fill: var(--theme-f4894f, #f4894f)"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: #ff4b00"/>
    </g>
    <g id="patch_20">
     <path d="M 342.850909 120.96 
@@ -335,7 +334,7 @@ L 384.087273 120.96
 L 384.087273 120.96 
 L 342.850909 120.96 
 z
-" clip-path="url(#pda6e0bfd73)" style="fill: var(--theme-f4894f, #f4894f)"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: #ff4b00"/>
    </g>
    <g id="patch_21">
     <path d="M 394.396364 120.96 
@@ -343,7 +342,7 @@ L 435.632727 120.96
 L 435.632727 120.96 
 L 394.396364 120.96 
 z
-" clip-path="url(#pda6e0bfd73)" style="fill: var(--theme-f4894f, #f4894f)"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: #ff4b00"/>
    </g>
    <g id="patch_22">
     <path d="M 445.941818 120.96 
@@ -351,7 +350,7 @@ L 487.178182 120.96
 L 487.178182 120.96 
 L 445.941818 120.96 
 z
-" clip-path="url(#pda6e0bfd73)" style="fill: var(--theme-f4894f, #f4894f)"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: #ff4b00"/>
    </g>
    <g id="patch_23">
     <path d="M 497.487273 120.96 
@@ -359,7 +358,7 @@ L 538.723636 120.96
 L 538.723636 120.96 
 L 497.487273 120.96 
 z
-" clip-path="url(#pda6e0bfd73)" style="fill: var(--theme-f4894f, #f4894f)"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: #ff4b00"/>
    </g>
    <g id="patch_24">
     <path d="M 549.032727 121.54464 
@@ -367,7 +366,7 @@ L 590.269091 121.54464
 L 590.269091 120.96 
 L 549.032727 120.96 
 z
-" clip-path="url(#pda6e0bfd73)" style="fill: var(--theme-f4894f, #f4894f)"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: #ff4b00"/>
    </g>
    <g id="patch_25">
     <path d="M 600.578182 120.96 
@@ -375,7 +374,7 @@ L 641.814545 120.96
 L 641.814545 120.96 
 L 600.578182 120.96 
 z
-" clip-path="url(#pda6e0bfd73)" style="fill: var(--theme-f4894f, #f4894f)"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: #ff4b00"/>
    </g>
    <g id="patch_26">
     <path d="M 652.123636 123.59088 
@@ -383,7 +382,7 @@ L 693.36 123.59088
 L 693.36 120.96 
 L 652.123636 120.96 
 z
-" clip-path="url(#pda6e0bfd73)" style="fill: var(--theme-f4894f, #f4894f)"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: #ff4b00"/>
    </g>
    <g id="patch_27">
     <path d="M 703.669091 121.25232 
@@ -391,7 +390,7 @@ L 744.905455 121.25232
 L 744.905455 120.96 
 L 703.669091 120.96 
 z
-" clip-path="url(#pda6e0bfd73)" style="fill: var(--theme-f4894f, #f4894f)"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: #ff4b00"/>
    </g>
    <g id="patch_28">
     <path d="M 755.214545 120.96 
@@ -399,19 +398,19 @@ L 796.450909 120.96
 L 796.450909 120.96 
 L 755.214545 120.96 
 z
-" clip-path="url(#pda6e0bfd73)" style="fill: var(--theme-f4894f, #f4894f)"/>
+" clip-path="url(#pda6e0bfd73)" style="fill: #ff4b00"/>
    </g>
    <g id="text_21">
-    <text style="font-weight: 700; font-size: 12px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-f4894f, #f4894f)" x="260.378182" y="113.464375" transform="rotate(-0 260.378182 113.464375)">2</text>
+    <text style="font-weight: 700; font-size: 12px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #a13000" x="260.378182" y="113.464375" transform="rotate(-0 260.378182 113.464375)">2</text>
    </g>
    <g id="text_22">
-    <text style="font-weight: 700; font-size: 12px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-f4894f, #f4894f)" x="569.650909" y="113.464375" transform="rotate(-0 569.650909 113.464375)">2</text>
+    <text style="font-weight: 700; font-size: 12px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #a13000" x="569.650909" y="113.464375" transform="rotate(-0 569.650909 113.464375)">2</text>
    </g>
    <g id="text_23">
-    <text style="font-weight: 700; font-size: 12px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-f4894f, #f4894f)" x="672.741818" y="113.464375" transform="rotate(-0 672.741818 113.464375)">9</text>
+    <text style="font-weight: 700; font-size: 12px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #a13000" x="672.741818" y="113.464375" transform="rotate(-0 672.741818 113.464375)">9</text>
    </g>
    <g id="text_24">
-    <text style="font-weight: 700; font-size: 12px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-f4894f, #f4894f)" x="724.287273" y="113.464375" transform="rotate(-0 724.287273 113.464375)">1</text>
+    <text style="font-weight: 700; font-size: 12px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #a13000" x="724.287273" y="113.464375" transform="rotate(-0 724.287273 113.464375)">1</text>
    </g>
    <g id="legend_1">
     <g id="patch_29">
@@ -420,10 +419,10 @@ L 321.550078 77.324406
 L 321.550078 68.224406 
 L 295.550078 68.224406 
 z
-" style="fill: var(--theme-74c8a8, #74c8a8)"/>
+" style="fill: #91fe04"/>
     </g>
     <g id="text_25">
-     <text style="font-size: 13px; font-family: Arial, sans-serif; text-anchor: start; fill: var(--theme-eef4f9, #eef4f9)" x="331.950078" y="77.324406" transform="rotate(-0 331.950078 77.324406)">Retained</text>
+     <text style="font-size: 13px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: start; fill: #161915" x="331.950078" y="77.324406" transform="rotate(-0 331.950078 77.324406)">Retained</text>
     </g>
     <g id="patch_30">
      <path d="M 415.562422 77.324406 
@@ -431,18 +430,18 @@ L 441.562422 77.324406
 L 441.562422 68.224406 
 L 415.562422 68.224406 
 z
-" style="fill: var(--theme-f4894f, #f4894f)"/>
+" style="fill: #ff4b00"/>
     </g>
     <g id="text_26">
-     <text style="font-size: 13px; font-family: Arial, sans-serif; text-anchor: start; fill: var(--theme-eef4f9, #eef4f9)" x="451.962422" y="77.324406" transform="rotate(-0 451.962422 77.324406)">Excluded CDS (count above)</text>
+     <text style="font-size: 13px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: start; fill: #161915" x="451.962422" y="77.324406" transform="rotate(-0 451.962422 77.324406)">Excluded CDS (count above)</text>
     </g>
    </g>
   </g>
   <g id="text_27">
-   <text style="font-weight: 700; font-size: 21px; font-family: Arial, sans-serif; text-anchor: start; fill: var(--theme-eef4f9, #eef4f9)" x="60.48" y="36.116719" transform="rotate(-0 60.48 36.116719)">Coding regions retained for protein comparisons</text>
+   <text style="font-weight: 700; font-size: 21px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: start; fill: #161915" x="60.48" y="36.116719" transform="rotate(-0 60.48 36.116719)">Coding regions retained for protein comparisons</text>
   </g>
   <g id="text_28">
-   <text style="font-size: 12px; font-family: Arial, sans-serif; text-anchor: start; fill: var(--theme-a9bccb, #a9bccb)" x="60.48" y="55.44" transform="rotate(-0 60.48 55.44)">Exclude a CDS for gaps, missing alignment, a premature stop or an unusable start.</text>
+   <text style="font-size: 12px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: start; fill: #4b5048" x="60.48" y="55.44" transform="rotate(-0 60.48 55.44)">Exclude a CDS for gaps, missing alignment, a premature stop or an unusable start.</text>
   </g>
  </g>
  <defs>
@@ -450,4 +449,5 @@ z
    <rect x="103.68" y="120.96" width="725.76" height="292.32"/>
   </clipPath>
  </defs>
+<style id="bioseq-figure-type">@font-face{font-family:'Type Light Sans';src:url(data:font/woff2;base64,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) format('woff2');}</style>
 </svg>

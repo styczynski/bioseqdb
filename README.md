@@ -1,4 +1,4 @@
-<p align="center"><img src="https://bioseqdb.com/bioseq-mark.svg" alt="BioseqDB" width="180"></p>
+<p align="center"><a href="https://bioseqdb.com"><img src="website/static/bioseq-mark.svg" alt="BioseqDB" width="192" height="96"></a></p>
 
 <p align="center">
   <a href="https://github.com/styczynski/bioseqdb/stargazers"><picture>

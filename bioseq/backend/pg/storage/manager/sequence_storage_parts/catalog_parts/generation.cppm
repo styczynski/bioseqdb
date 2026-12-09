@@ -48,29 +48,9 @@ extern "C" {
 #include "rewrite/rewriteHandler.h"
 }
 
-#include <algorithm>
-#include <array>
-#include <atomic>
-#include <bit>
-#include <cstdint>
-#include <cstring>
-#include <exception>
-#include <functional>
-#include <limits>
-#include <new>
-#include <optional>
-#include <ranges>
-#include <span>
-#include <stdexcept>
-#include <string>
-#include <string_view>
-#include <tuple>
-#include <type_traits>
-#include <utility>
-#include <vector>
-
 export module bioseq.postgres.storage.manager:sequence_storage_catalog_generation;
 
+import std;
 import bioseq.common.logging;
 import bioseq.postgres.support;
 import bioseq.postgres.sql_boundary;

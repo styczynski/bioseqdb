@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from support.static_fixture_server import StaticFixtureServer
 
 WIDTHS = (320, 420, 768, 1024, 1600)
-THEMES = ("dark", "light")
+OS_SCHEMES = ("dark", "light")
 
 
 def check(condition, message):
@@ -61,11 +61,11 @@ def main():
     report = {"site": str(args.site.resolve()), "base_path": args.base_path, "layouts": [], "errors": []}
     with StaticFixtureServer(args.site, args.base_path) as server, sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
+        qa_palettes = {}
         try:
-            for theme in THEMES:
+            for scheme in OS_SCHEMES:
                 for width in WIDTHS:
-                    context = browser.new_context(viewport={"width": width, "height": 960}, color_scheme="light" if theme == "dark" else "dark", reduced_motion="reduce")
-                    context.add_init_script(f"localStorage.setItem('bioseq-theme', {json.dumps(theme)});")
+                    context = browser.new_context(viewport={"width": width, "height": 960}, color_scheme=scheme, reduced_motion="reduce")
                     context.route("**/*", lambda route: route.continue_() if urlsplit(route.request.url).hostname in ("127.0.0.1", "localhost") else route.abort())
                     page = context.new_page()
                     errors = []
@@ -78,7 +78,7 @@ def main():
                         page.locator('.site-navigation a[href$="/qa/"]').wait_for(state="visible")
                         settle_paint(page)
                         geometry = page_geometry(page)
-                        check(geometry["theme"] == theme, "Saved theme was not respected")
+                        check(geometry["theme"] == "light", "OS appearance changed the website palette")
                         check(geometry["scrollWidth"] <= width + 1, f"Horizontal page overflow: {route}: {geometry}")
                         check(not geometry["overlaps"], f"Header overlaps: {route}: {geometry['overlaps']}")
                         check(all(x["x"] >= -1 and x["right"] <= width + 1 for x in geometry["header"]), f"Header clipped: {route}")
@@ -92,9 +92,9 @@ def main():
                     check(all(len(x.strip()) >= 40 for x in answers), "Q&A contains an empty/placeholder answer")
                     qa["questions"] = questions.count()
                     qa["palette"] = questions.first.evaluate("element => ({surface:getComputedStyle(element).backgroundColor,heading:getComputedStyle(element.querySelector('h3')).color,body:getComputedStyle(element.querySelector('.qa-answer')).color})")
-                    expected_palette = {"surface": "rgb(255, 255, 255)", "heading": "rgb(23, 50, 71)", "body": "rgb(69, 94, 115)"} if theme == "light" else {"surface": "rgb(14, 35, 55)", "heading": "rgb(238, 244, 249)", "body": "rgb(157, 177, 194)"}
-                    check(qa["palette"] == expected_palette, f"Q&A authored {theme} palette changed: {qa['palette']}")
-                    page.screenshot(path=str(args.output / f"qa-{theme}-{width}.png"))
+                    check(qa_palettes.setdefault(width, qa["palette"]) == qa["palette"],
+                          "OS appearance changed rendered Q&A colors")
+                    page.screenshot(path=str(args.output / f"qa-{scheme}-{width}.png"))
                     # Exact question text must be reachable through the shared search.
                     question = page.locator(".qa-question h3").first.inner_text().rstrip("#").strip()
                     page.locator("#doc-search").fill(question)
@@ -103,7 +103,7 @@ def main():
                     check(result.locator(".doc-search-badge").inner_text() == "?", "Question search badge must be ?")
                     check(result.locator(".doc-search-kind").inner_text() == "Question", "Question result label incorrect")
                     if width in (420, 1600):
-                        page.screenshot(path=str(args.output / f"question-search-{theme}-{width}.png"))
+                        page.screenshot(path=str(args.output / f"question-search-{scheme}-{width}.png"))
                     result.click()
                     check("/qa/#" in page.url, "Question search did not open its answer")
                     check(page.locator(page.url[page.url.index("#"):]).count() == 1, "Question search anchor missing")
@@ -120,7 +120,7 @@ def main():
                     check(all(x["text"].strip() for x in source_links), "Empty external link label")
                     sources.scroll_into_view_if_needed()
                     settle_paint(page)
-                    page.screenshot(path=str(args.output / f"sources-{theme}-{width}.png"))
+                    page.screenshot(path=str(args.output / f"sources-{scheme}-{width}.png"))
                     pager = page.locator(".tutorial-pagination")
                     pager.scroll_into_view_if_needed()
                     settle_paint(page)
@@ -133,7 +133,7 @@ def main():
                         check(boxes[0]["x"] + boxes[0]["width"] < boxes[1]["x"], "Pager cards overlap")
                     else:
                         check(boxes[1]["y"] >= boxes[0]["y"] + boxes[0]["height"], "Mobile pager should stack")
-                    page.screenshot(path=str(args.output / f"pager-{theme}-{width}.png"))
+                    page.screenshot(path=str(args.output / f"pager-{scheme}-{width}.png"))
                     docs["source_links"] = source_links
                     docs["pager"] = boxes
 
@@ -153,10 +153,10 @@ def main():
                         check(next_box["x"] >= parent_box["x"] + parent_box["width"] / 2 - 1, "Next-only pager must stay on the right")
                     check(next_box["height"] <= 140, "Next-only card is oversized")
                     check(page_geometry(page)["scrollWidth"] <= width + 1, "Next-only page overflows")
-                    page.screenshot(path=str(args.output / f"next-only-{theme}-{width}.png"))
+                    page.screenshot(path=str(args.output / f"next-only-{scheme}-{width}.png"))
                     first["pager"] = next_box
                     check(not errors, f"Browser errors: {errors}")
-                    report["layouts"].append({"theme": theme, "width": width, "qa": qa, "chapter": docs, "first_chapter": first})
+                    report["layouts"].append({"os_scheme": scheme, "width": width, "qa": qa, "chapter": docs, "first_chapter": first})
                     context.close()
         except Exception as error:
             report["errors"].append(str(error))
@@ -164,7 +164,7 @@ def main():
         finally:
             browser.close()
             (args.output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
-    print(f"SEO UI audit passed: {len(report['layouts'])} theme/width combinations; screenshots in {args.output}")
+    print(f"SEO UI audit passed: {len(report['layouts'])} OS-scheme/width combinations; screenshots in {args.output}")
 
 
 if __name__ == "__main__":

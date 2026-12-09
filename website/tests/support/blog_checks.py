@@ -130,11 +130,10 @@ def _butterfly_lazy_figures(browser, server, path, output, offline):
             loaded:image.complete && image.naturalWidth > 0}))};
     }"""
     reports = []
-    for theme in ('dark', 'light'):
+    for scheme in ('dark', 'light'):
         for width in (420, 1024, 1600):
             for anchor in ('4-search-ncbi-via-sql', '12-add-gene-models'):
-                context = browser.new_context(viewport={'width': width, 'height': 1000})
-                context.add_init_script(f"localStorage.setItem('bioseq-theme', '{theme}')")
+                context = browser.new_context(viewport={'width': width, 'height': 1000}, color_scheme=scheme)
                 pending, released = [], False
 
                 def delay_figures(route):
@@ -145,7 +144,7 @@ def _butterfly_lazy_figures(browser, server, path, output, offline):
 
                 context.route('**/*', delay_figures)
                 page = context.new_page()
-                label = f'butterflies/{theme}/{width}/#{anchor}'
+                label = f'butterflies/{scheme}/{width}/#{anchor}'
                 try:
                     page.goto(server.url_for(path('blog/comparing-butterfly-genomes-with-bioseqdb/'))
                               + '#' + anchor, wait_until='domcontentloaded')
@@ -174,7 +173,7 @@ def _butterfly_lazy_figures(browser, server, path, output, offline):
                                        for a, b in zip(after['images'], before['images']))
                     _check(abs(after['top'] - before['top']) <= 1 and height_delta <= 1,
                            f'{label}: delayed figures moved the section heading or changed height')
-                    reports.append({'theme': theme, 'width': width, 'anchor': anchor,
+                    reports.append({'scheme': scheme, 'width': width, 'anchor': anchor,
                                     'before_top': before['top'], 'after_top': after['top'],
                                     'maximum_height_delta': height_delta})
                 finally:
@@ -182,8 +181,8 @@ def _butterfly_lazy_figures(browser, server, path, output, offline):
     (output / 'lazy-figures-report.json').write_text(json.dumps(reports, indent=2) + '\n')
 
 
-def _copy_buttons(page, theme):
-    """Copied/error feedback must return to readable theme CSS, not stale inline colors."""
+def _copy_buttons(page, scheme):
+    """Verify readable copy feedback under either OS appearance."""
     from playwright.sync_api import expect
 
     button = page.locator('.blog-content .doc-code [data-copy]').first
@@ -205,7 +204,7 @@ def _copy_buttons(page, theme):
                 if state == 'restored':
                     expect(button).to_have_text('Copy')
                     _check(button.evaluate("node => !node.style.background && !node.style.color"),
-                           f'{theme}: copied button kept inline colors after reset')
+                           f'{scheme}: copied button kept inline colors after reset')
                 page.wait_for_timeout(180)  # Let the authored 150 ms color transition finish.
                 contrast = button.evaluate("""node => {
                   const luminance = color => color.match(/[\\d.]+/g).slice(0,3)
@@ -216,7 +215,7 @@ def _copy_buttons(page, theme):
                   return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
                 }""")
                 _check(contrast >= 4.5,
-                       f'{theme}: copy button {state} contrast is only {contrast:.2f}:1')
+                       f'{scheme}: copy button {state} contrast is only {contrast:.2f}:1')
     finally:
         page.evaluate("""() => {
           if (window.__copyOriginal) Object.defineProperty(navigator, 'clipboard', window.__copyOriginal);
@@ -227,7 +226,7 @@ def _copy_buttons(page, theme):
         }""")
 
 
-def _tooltips(page, output, theme):
+def _tooltips(page, output, scheme):
     from playwright.sync_api import expect
 
     page.set_viewport_size({"width": 420, "height": 900})
@@ -251,7 +250,7 @@ def _tooltips(page, output, theme):
     _check(glossary.get_attribute('aria-describedby') == tip.get_attribute('id'),
            "glossary focus lacks its accessible description")
     _tooltip_bounds(page, tip, "glossary focus")
-    page.screenshot(path=str(output / f"glossary-{theme}-420.png"), animations="disabled")
+    page.screenshot(path=str(output / f"glossary-{scheme}-420.png"), animations="disabled")
     page.keyboard.press('Escape')
     tip.wait_for(state="hidden")
     _check(not glossary.get_attribute('aria-describedby'), "Escape left a stale glossary description")
@@ -495,8 +494,7 @@ def _blog_browser(browser, server, path, output, offline):
     expect(page.locator('[data-blog-category-button="others"]')).to_have_attribute('aria-pressed', 'true')
     expect(visible).to_have_count(6)
 
-    # A category change in another tab follows the same storage event contract
-    # as the theme preference, without throwing away this tab's search text.
+    # Synchronizing categories between tabs preserves each tab's search text.
     sibling = context.new_page()
     sibling.goto(index_url, wait_until='networkidle')
     sibling.locator('[data-blog-category-button="bioseqdb"]').click()
@@ -512,22 +510,20 @@ def _blog_browser(browser, server, path, output, offline):
     page.locator('[data-blog-reset]').click()
 
     layouts = []
-    for theme in ('dark', 'light'):
-        if page.locator('html').get_attribute('data-theme') != theme:
-            page.locator('[data-theme-toggle]').click()
-            page.locator('[data-theme-toggle]').blur()
+    for scheme in ('dark', 'light'):
+        page.emulate_media(color_scheme=scheme)
         for width in WIDTHS:
             page.set_viewport_size({'width': width, 'height': 1000})
             page.evaluate('scrollTo(0,0)')
             _settle(page)
-            label = f'filtered-index/{theme}/{width}'
-            report = {'theme': theme, 'width': width, 'geometry': _layout(page, width, label)}
+            label = f'filtered-index/{scheme}/{width}'
+            report = {'scheme': scheme, 'width': width, 'geometry': _layout(page, width, label)}
             controls = page.locator('.blog-filters :is(input,select)').evaluate_all('nodes => nodes.map(node => { const r=node.getBoundingClientRect(); return {left:r.left,right:r.right,width:r.width}; })')
             _check(all(box['left'] >= 0 and box['right'] <= width and box['width'] >= 90 for box in controls),
                    f'{label}: a blog filter is clipped or too narrow')
             if width in (420, 1600):
-                page.screenshot(path=str(output / f'filters-{theme}-{width}.png'), full_page=True, animations='disabled')
-                if theme == 'light':
+                page.screenshot(path=str(output / f'filters-{scheme}-{width}.png'), full_page=True, animations='disabled')
+                if scheme == 'light':
                     report['contrast'] = _light_readability(page, label)
             layouts.append(report)
     _check(not errors, f'blog controls raised browser errors: {errors}')
@@ -584,17 +580,14 @@ def exercise_blog(browser, server, base_path, artifact_dir: Path):
     context.route('**/*', offline)
     page = context.new_page()
     page.on('pageerror', lambda error: errors.append(str(error)))
-    for theme in ('dark', 'light'):
+    for scheme in ('dark', 'light'):
         for name, route in (
             ('index', path('blog/')),
             ('post', path('blog/introducing-bioseqdb/')),
             ('butterflies', path('blog/comparing-butterfly-genomes-with-bioseqdb/')),
         ):
             page.goto(server.url_for(route), wait_until='networkidle')
-            if page.locator('html').get_attribute('data-theme') != theme:
-                page.locator('[data-theme-toggle]').click()
-                page.mouse.move(2, 990)
-                page.locator('[data-theme-toggle]').blur()
+            page.emulate_media(color_scheme=scheme)
             _check(page.locator('[data-site-header] .site-navigation a[href$="/blog/"]').count() == 1,
                    'Blog is missing from the unified header')
             if name == 'index':
@@ -612,23 +605,23 @@ def exercise_blog(browser, server, base_path, artifact_dir: Path):
                 page.set_viewport_size({'width': width, 'height': 1000})
                 page.evaluate('scrollTo(0,0)')
                 _settle(page)
-                label = f'{name}/{theme}/{width}'
-                report = {'page': name, 'theme': theme, 'width': width, 'geometry': _layout(page, width, label)}
+                label = f'{name}/{scheme}/{width}'
+                report = {'page': name, 'scheme': scheme, 'width': width, 'geometry': _layout(page, width, label)}
                 if name == 'butterflies':
                     report['alignment_table'] = _butterfly_results(page, width, label)
                 if width in (420, 1600):
-                    screenshot = output / f'{name}-{theme}-{width}.png'
+                    screenshot = output / f'{name}-{scheme}-{width}.png'
                     page.screenshot(path=str(screenshot), full_page=True, animations='disabled')
                     report['screenshot'] = screenshot.name
                     if name == 'butterflies':
-                        page.screenshot(path=str(output / f'{name}-opening-{theme}-{width}.png'),
+                        page.screenshot(path=str(output / f'{name}-opening-{scheme}-{width}.png'),
                                         animations='disabled')
-                    if theme == 'light':
+                    if scheme == 'light':
                         report['contrast'] = _light_readability(page, label)
                 reports.append(report)
             if name == 'post':
-                _copy_buttons(page, theme)
-                _tooltips(page, output, theme)
+                _copy_buttons(page, scheme)
+                _tooltips(page, output, scheme)
     _banner(page)
     _check(not errors, f'blog or banner raised browser errors: {errors}')
     context.close()

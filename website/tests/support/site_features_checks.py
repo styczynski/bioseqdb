@@ -1,4 +1,4 @@
-"""Offline browser checks for shared themes, contact, and interest analytics.
+"""Offline browser checks for light-only layout, contact, and interest analytics.
 
 Every third-party request is intercepted. These tests must never send analytics
 or a contact message to the live services, including when a check fails.
@@ -21,17 +21,11 @@ def _check(value, message):
         raise AssertionError(message)
 
 
-def _theme(page, expected):
-    page.wait_for_function(
-        "value => document.documentElement.dataset.theme === value", arg=expected)
-    control = page.locator("[data-theme-toggle]")
-    _check(control.count() == 1, "every page needs exactly one theme control")
-    label = control.get_attribute("aria-label") or ""
-    tooltip = control.get_attribute("title") or control.get_attribute("data-tooltip") or ""
-    _check(expected in label.lower() and "light" in label.lower() and "dark" in label.lower(),
-           f"theme control must explain current mode and next mode: {label}")
-    _check(bool(tooltip), "theme control has no explanatory tooltip")
-    return control
+def _check_light_page(page):
+    _check(page.locator("html").get_attribute("data-theme") == "light",
+           "every route must render the light palette")
+    _check(page.locator("[data-theme-toggle]").count() == 0,
+           "obsolete theme control is present")
 
 
 def _header_geometry(page, width):
@@ -39,14 +33,13 @@ def _header_geometry(page, width):
     geometry = page.evaluate("""() => {
       const header = document.querySelector('[data-site-header]');
       const selectors = '.site-brand,.site-navigation a,#doc-search,.site-version-button,' +
-        '.site-github,[data-theme-toggle],[data-contact-link]';
+        '.site-github,[data-contact-link]';
       const controls = [...header.querySelectorAll(selectors)].filter(node => {
         const style = getComputedStyle(node), box = node.getBoundingClientRect();
         return style.visibility !== 'hidden' && style.display !== 'none' && box.width && box.height;
       }).map(node => { const b = node.getBoundingClientRect(); return {
         name: node.getAttribute('aria-label') || node.textContent.trim(),
-        x: b.x, y: b.y, width: b.width, height: b.height,
-        theme: node.matches('[data-theme-toggle]'), github: node.matches('.site-github')
+        x: b.x, y: b.y, width: b.width, height: b.height
       }; });
       return {controls, overflow: document.documentElement.scrollWidth - innerWidth};
     }""")
@@ -60,20 +53,23 @@ def _header_geometry(page, width):
             overlap_y = min(current["y"] + current["height"], other["y"] + other["height"]) - max(current["y"], other["y"])
             _check(overlap_x <= 1 or overlap_y <= 1,
                    f"header controls overlap at {width}px: {current['name']} / {other['name']}")
-    toggle = next(item for item in controls if item["theme"])
-    github = next((item for item in controls if item["github"]), None)
-    if github:
-        _check(toggle["x"] >= github["x"] + github["width"] - 1,
-               f"theme control is not to the right of GitHub at {width}px")
     return geometry
 
 
 def _light_readability(page, label):
     """Sample text over flat surfaces, with alpha compositing for inherited layers."""
     samples = page.evaluate("""() => {
+      const ctx = document.createElement('canvas').getContext('2d', {willReadFrequently:true});
+      const colors = new Map();
       const parse = value => {
-        const values = value.match(/[\\d.]+/g)?.map(Number);
-        return values?.length >= 3 ? [...values.slice(0,3), values[3] ?? 1] : [0,0,0,0];
+        if (!colors.has(value)) {
+          ctx.clearRect(0,0,1,1);
+          ctx.fillStyle = value;
+          ctx.fillRect(0,0,1,1);
+          const [r,g,b,a] = ctx.getImageData(0,0,1,1).data;
+          colors.set(value, [r,g,b,a/255]);
+        }
+        return colors.get(value);
       };
       const over = (front, back) => {
         const a = front[3] + back[3] * (1-front[3]);
@@ -112,13 +108,13 @@ def _light_readability(page, label):
 
 
 def exercise_site_features(browser, server, base_path, version, artifact_dir: Path):
-    """Run after the existing dark checks, using independent browser storage."""
+    """Exercise shared behavior with a legacy preference and a dark OS appearance."""
     root = base_path.rstrip("/")
     path = lambda suffix="": root + "/" + suffix.lstrip("/")
     reports = []
     external_requests = []
     endpoint_state = {"response": "failure", "requests": []}
-    context = browser.new_context(viewport={"width": 1600, "height": 1000})
+    context = browser.new_context(viewport={"width": 1600, "height": 1000}, color_scheme="dark")
 
     def offline(route):
         url = route.request.url
@@ -146,20 +142,12 @@ def exercise_site_features(browser, server, base_path, version, artifact_dir: Pa
             external_requests.append(url)
             route.abort()
 
+    context.add_init_script("localStorage.setItem('bioseq-theme', 'dark')")
     context.route("**/*", offline)
     page = context.new_page()
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto(server.url_for(path()), wait_until="networkidle")
-    toggle = _theme(page, "dark")
-    _check(page.evaluate("localStorage.getItem('bioseq-theme')") in (None, "dark"),
-           "an unconfigured visitor did not start in dark mode")
-    toggle.click()
-    _theme(page, "light")
-    _check(page.evaluate("localStorage.getItem('bioseq-theme')") == "light", "light preference was not saved")
-    page.reload(wait_until="networkidle")
-    _theme(page, "light")
-
     routes = {
         "landing": path(), "benchmarks": path("benchmarks/"),
         "tutorial": path(f"{version}/tutorials/getting_started/"),
@@ -172,7 +160,7 @@ def exercise_site_features(browser, server, base_path, version, artifact_dir: Pa
     artifact_dir.mkdir(parents=True, exist_ok=True)
     for name, route in routes.items():
         page.goto(server.url_for(route), wait_until="networkidle")
-        _theme(page, "light")
+        _check_light_page(page)
         _check(page.locator('[data-site-header] [data-contact-link]').count() == 1,
                f"{name}: header is missing Contact me")
         for width in WIDTHS:
@@ -198,10 +186,7 @@ def exercise_site_features(browser, server, base_path, version, artifact_dir: Pa
             _check("×" in tooltip.inner_text(), "light benchmark tooltip lost comparison data")
             page.screenshot(path=str(artifact_dir / "benchmark-tooltip.png"), animations="disabled")
             page.keyboard.press("Escape")
-    page.locator('[data-theme-toggle]').click()
-    _theme(page, "dark")
     page.goto(server.url_for(path()), wait_until="networkidle")
-    _theme(page, "dark")
     _exercise_interest_events(page, server, path, version)
     _exercise_contact(page, server, path, endpoint_state)
     _check(not errors, f"new features generated page errors: {errors}")
@@ -209,7 +194,7 @@ def exercise_site_features(browser, server, base_path, version, artifact_dir: Pa
            f"unexpected third-party requests: {external_requests}")
     context.close()
 
-    # Both privacy-mode storage exceptions must leave the toggle usable.
+    # Private browsing must render the same light site.
     blocked = browser.new_context()
     blocked.route("**/*", offline)
     blocked.add_init_script("""Object.defineProperty(window, 'localStorage', {
@@ -217,9 +202,7 @@ def exercise_site_features(browser, server, base_path, version, artifact_dir: Pa
     });""")
     blocked_page = blocked.new_page()
     blocked_page.goto(server.url_for(path()), wait_until="networkidle")
-    _theme(blocked_page, "dark").click()
-    _theme(blocked_page, "light").click()
-    _theme(blocked_page, "dark")
+    _check_light_page(blocked_page)
     blocked.close()
     _exercise_thanks(browser, offline, server, path, artifact_dir)
     (artifact_dir / "report.json").write_text(json.dumps({"layouts": reports}, indent=2) + "\n")
@@ -310,8 +293,7 @@ def _exercise_thanks(browser, offline, server, path, artifact_dir):
     page.clock.pause_at(datetime(2026, 1, 1))
     page.goto(server.url_for(path('contact_thanks/')), wait_until='load')
     _check(page.locator('[data-countdown-number]').inner_text() == '6', "confirmation timer did not start at six")
-    _theme(page, 'dark').click()
-    _theme(page, 'light')
+    _check_light_page(page)
     _header_geometry(page, 420)
     page.screenshot(path=str(artifact_dir / 'thanks-420.png'), animations='disabled')
     # Let the first animation frame after the three-second boundary run.
@@ -327,5 +309,5 @@ def _exercise_thanks(browser, offline, server, path, artifact_dir):
     _check(urlsplit(page.url).path == path('contact_thanks/'), "confirmation redirected before its six-second countdown")
     page.clock.run_for(200)
     page.wait_for_url(server.url_for(path()))
-    _theme(page, 'light')
+    _check_light_page(page)
     context.close()

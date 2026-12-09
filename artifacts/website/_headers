@@ -1,6 +1,9 @@
 /assets/*
   Cache-Control: public, max-age=172800, immutable
 
+/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/figures/*
+  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; frame-ancestors 'none'
+
 /v0.1/entities.1f8c4f73ad8621f1376d2d4b006e94aee0c549ff91e947b1055615c7a2e2ef44.json
   Cache-Control: public, max-age=172800, immutable
 

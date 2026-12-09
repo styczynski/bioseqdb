@@ -66,9 +66,8 @@ def main():
             else:
                 route.continue_()
 
-        def context(touch=True, theme='dark', width=420, height=760):
-            ctx = browser.new_context(viewport={'width': width, 'height': height}, is_mobile=touch, has_touch=touch, reduced_motion='reduce')
-            ctx.add_init_script(f"localStorage.setItem('bioseq-theme', {json.dumps(theme)});")
+        def context(touch=True, scheme='dark', width=420, height=760):
+            ctx = browser.new_context(viewport={'width': width, 'height': height}, is_mobile=touch, has_touch=touch, reduced_motion='reduce', color_scheme=scheme)
             ctx.route('**/*', route_local)
             page = ctx.new_page()
             page.on('pageerror', lambda error: errors.append(str(error)))
@@ -103,8 +102,8 @@ def main():
             bounds(page, popup)
             return href
 
-        for theme in ('dark', 'light'):
-            ctx, page = context(theme=theme)
+        for scheme in ('dark', 'light'):
+            ctx, page = context(scheme=scheme)
             open_page(page, '/blog/introducing-bioseqdb/')
             glossary = page.locator('a[data-glossary-description]')
             popup = page.locator('#blog-glossary-tip')
@@ -127,14 +126,14 @@ def main():
                   and abs(promotion['after']['y'] - promotion['top']) < 1,
                   f"Popover position animated during touch promotion: {promotion}")
             bounds(page, popup)
-            position_promotions.append({'theme': theme, **promotion})
+            position_promotions.append({'os_scheme': scheme, **promotion})
             page.keyboard.press('Escape')
             expect(popup).to_be_hidden()
             tap(page, first, popup)
             expect(popup).to_contain_text(first.get_attribute('data-glossary-description'))
             page.wait_for_timeout(250)
             expect(popup).to_be_visible()
-            page.screenshot(path=str(args.output / f'glossary-{theme}-420.png'))
+            page.screenshot(path=str(args.output / f'glossary-{scheme}-420.png'))
             popup.get_by_role('button', name='Close link details').tap()
             expect(popup).to_be_hidden()
             check(not first.get_attribute('aria-expanded'), 'Close left stale expanded state')
@@ -156,7 +155,7 @@ def main():
             expect(popup).to_be_hidden()
             expect(entity_popup).not_to_have_attribute('aria-busy', 'true')
             check('could not be loaded' not in entity_popup.inner_text(), 'Generated SQL detail failed to load')
-            page.screenshot(path=str(args.output / f'sql-{theme}-420.png'))
+            page.screenshot(path=str(args.output / f'sql-{scheme}-420.png'))
             page.keyboard.press('Escape')
             social = page.locator('a[data-social-description]').first
             tap(page, social, popup)
@@ -178,7 +177,7 @@ def main():
                 expect(entity_popup).to_contain_text('Default')
                 bounds(page, entity_popup.locator('.link-popover-actions'))
                 if width in (320, 568, 1600):
-                    page.screenshot(path=str(args.output / f'setting-{theme}-{width}.png'))
+                    page.screenshot(path=str(args.output / f'setting-{scheme}-{width}.png'))
                 page.keyboard.press('Escape')
             page.set_viewport_size({'width': 320, 'height': 390})
             long_setting = refs.filter(has_text='sequence_minimizer_sort.algorithm').first
@@ -188,7 +187,7 @@ def main():
             check(content.evaluate('node => node.scrollHeight > node.clientHeight'), 'Long setting did not scroll within the short viewport')
             content.evaluate('node => node.scrollTop = node.scrollHeight')
             bounds(page, entity_popup.locator('.link-popover-actions'))
-            page.screenshot(path=str(args.output / f'long-setting-{theme}-320.png'))
+            page.screenshot(path=str(args.output / f'long-setting-{scheme}-320.png'))
             page.keyboard.press('Escape')
             # Simulate modified pointer/keyboard activations without following
             # their destinations; the handler must leave them untouched.
@@ -204,7 +203,7 @@ def main():
               return result;
             }''')
             check(native == [False, False, False], 'Keyboard, modified, or hybrid-device mouse click was intercepted')
-            checks.append(f'{theme}: glossary, SQL, social, GitHub source, 7 viewport sizes, dismissal and switching')
+            checks.append(f'{scheme}: glossary, SQL, social, GitHub source, 7 viewport sizes, dismissal and switching')
             ctx.close()
 
         # A slow/failed tooltip dataset must not trap users or reopen a dismissed dialog.
@@ -249,7 +248,7 @@ def main():
         browser.close()
     check(not errors, f'Browser errors: {errors}')
     (args.output / 'report.json').write_text(json.dumps({'checks': checks, 'errors': errors, 'position_promotions': position_promotions}, indent=2) + '\n')
-    print(f'Touch popover audit passed: {len(checks)} groups; dark/light, 7 viewport sizes')
+    print(f'Touch popover audit passed: {len(checks)} groups; both OS appearances, 7 viewport sizes')
 
 
 if __name__ == '__main__':

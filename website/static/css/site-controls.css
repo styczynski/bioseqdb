@@ -1,4 +1,4 @@
-/* Shared header actions keep theme and contact within reach on every page. */
+/* Shared header actions keep project links within reach on every page. */
 .site-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .site-actions .site-github { display: inline-flex !important; align-items: center; gap: 8px; }
 .site-actions .site-github svg { flex: none; }
@@ -8,8 +8,6 @@
 .site-icon-button:focus-visible { outline: 2px solid var(--theme-46b8de, #46b8de); outline-offset: 3px; }
 .site-action-tooltip { position: absolute; right: 0; top: calc(100% + 10px); z-index: 110; width: max-content; max-width: min(240px, calc(100vw - 24px)); padding: 9px 12px; border: 1px solid var(--theme-ffffff-a0_14, rgba(255,255,255,.14)); border-radius: 9px; background: var(--theme-0e2337, #0e2337); color: var(--theme-e9f1f8, #e9f1f8); box-shadow: 0 8px 28px var(--theme-000000-a0_25, rgba(0,0,0,.25)); font-size: 12px; line-height: 1.5; text-align: left; white-space: normal; pointer-events: none; visibility: hidden; opacity: 0; transition: opacity .12s; }
 .site-icon-button:is(:hover, :focus-visible) .site-action-tooltip { visibility: visible; opacity: 1; }
-.theme-moon, html[data-theme="light"] .theme-sun { display: none; }
-html[data-theme="light"] .theme-moon { display: block; }
 .landing-contact-link { display: inline-flex; align-items: center; gap: 9px; }
 @media (max-width: 1300px) { .site-header-inner { gap: 16px; } .site-contact-label { display: none; } }
 @media (max-width: 1100px) {

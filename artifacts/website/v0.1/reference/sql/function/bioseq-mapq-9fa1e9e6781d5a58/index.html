@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="dark" prefix="og: https://ogp.me/ns# article: https://ogp.me/ns/article#">
+<html lang="en" data-theme="light" prefix="og: https://ogp.me/ns# article: https://ogp.me/ns/article#">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -24,43 +24,9 @@
   </DataObject>
 </PageMap>
 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.googletagmanager.com 'sha256-mtbtm4cibi1OtJ8S0SrK7pAdSdsr6FYsYs/aRUxsL4U='; script-src-attr 'none'; style-src 'self'; font-src 'self'; img-src 'self' data: https://img.shields.io https://www.googletagmanager.com https://*.google-analytics.com; media-src 'self'; connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com https://formserve.io; object-src 'none'; base-uri 'none'; frame-src 'none'; worker-src 'self'; manifest-src 'self'; form-action 'self' https://formserve.io">
-<script data-theme-bootstrap>/* Apply the saved choice before styles paint. Dark is the deliberate default. */
-(() => {
-  const key = "bioseq-theme";
-  const root = document.documentElement;
-  const read = () => {
-    try { return localStorage.getItem(key) === "light" ? "light" : "dark"; }
-    catch { return "dark"; }
-  };
-  const apply = (theme) => {
-    root.dataset.theme = theme;
-    const button = document.querySelector("[data-theme-toggle]");
-    if (button) {
-      const label = theme === "light" ? button.dataset.lightLabel : button.dataset.darkLabel;
-      button.setAttribute("aria-label", label);
-      button.setAttribute("title", label);
-      button.setAttribute("aria-pressed", String(theme === "light"));
-      const tooltip = button.querySelector("[data-theme-tooltip]");
-      if (tooltip) tooltip.textContent = label;
-    }
-    document.dispatchEvent(new CustomEvent("bioseq:themechange", { detail: { theme } }));
-  };
-  apply(read());
-  document.addEventListener("DOMContentLoaded", () => {
-    apply(root.dataset.theme);
-    document.querySelector("[data-theme-toggle]")?.addEventListener("click", () => {
-      const theme = root.dataset.theme === "light" ? "dark" : "light";
-      apply(theme);
-      try { localStorage.setItem(key, theme); } catch { /* The toggle still works in this tab. */ }
-    });
-  }, { once: true });
-  window.addEventListener("storage", (event) => {
-    if (event.key === key || event.key === null) apply(read());
-  });
-})();
-</script>
-<script defer src="/assets/b9c0cd899a4238e71b8cbe6f9b3a369480f0e009e9c4d577216dc269f838ccd6/js/analytics.js"></script>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.googletagmanager.com; script-src-attr 'none'; style-src 'self'; font-src 'self'; img-src 'self' data: https://img.shields.io https://www.googletagmanager.com https://*.google-analytics.com; media-src 'self'; connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com https://formserve.io; object-src 'none'; base-uri 'none'; frame-src 'none'; worker-src 'self'; manifest-src 'self'; form-action 'self' https://formserve.io">
+<meta name="color-scheme" content="light">
+<script defer src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/js/analytics.js"></script>
 
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
 <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
@@ -93,16 +59,16 @@
 
 
 
-<link rel="icon" href="/assets/b9c0cd899a4238e71b8cbe6f9b3a369480f0e009e9c4d577216dc269f838ccd6/favicon.svg">
-<link rel="preload" href="/assets/b9c0cd899a4238e71b8cbe6f9b3a369480f0e009e9c4d577216dc269f838ccd6/fonts/space-grotesk-var.woff2" as="font" type="font/woff2" crossorigin="anonymous">
-<link rel="preload" href="/assets/b9c0cd899a4238e71b8cbe6f9b3a369480f0e009e9c4d577216dc269f838ccd6/fonts/ibm-plex-sans-var.woff2" as="font" type="font/woff2" crossorigin="anonymous">
+<link rel="icon" href="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/favicon.svg">
+<link rel="preload" href="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/fonts/squares-bold.woff2" as="font" type="font/woff2" crossorigin="anonymous">
+<link rel="preload" href="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/fonts/type-light-sans.woff2" as="font" type="font/woff2" crossorigin="anonymous">
 
-<link rel="stylesheet" href="/assets/b9c0cd899a4238e71b8cbe6f9b3a369480f0e009e9c4d577216dc269f838ccd6/css/page-a3f1a0f9000099a224d5841e178062ab482ccee6abc953fd54463dff7c3c3922.css">
-
-
+<link rel="stylesheet" href="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/css/page-e74b2a692ff16295abb1a616c43b1af12f5f0cfb9338472f3845e2c720ba9c88.css">
 
 
-<link rel="stylesheet" href="/assets/b9c0cd899a4238e71b8cbe6f9b3a369480f0e009e9c4d577216dc269f838ccd6/css/page-5337f6708f4144b008e0a390acfbc7c74a315fcd9ec9b6c13f719ed0b03edaa5.css" data-shared-styles>
+
+
+<link rel="stylesheet" href="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/css/page-f1f35772fba98118a3e5e3ff0b830d66e3bf729773234969e1ca53164ea2eb35.css" data-shared-styles>
 
 
 
@@ -119,7 +85,7 @@
   <div class="site-header-inner">
     <button type="button" data-menu class="site-menu" aria-label="Documentation menu"><span></span><span></span><span></span></button>
     <a data-nav class="site-brand" href="/" aria-label="BioseqDB home">
-      <img src="/assets/b9c0cd899a4238e71b8cbe6f9b3a369480f0e009e9c4d577216dc269f838ccd6/bioseq-mark.svg" width="30" height="30" alt="">
+      <img src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/bioseq-mark.svg" width="96" height="48" alt="">
       <span>Bioseq<span>DB</span></span>
     </a>
     <nav data-topnav class="site-navigation" aria-label="Main navigation">
@@ -152,11 +118,6 @@
         <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.86c-2.78.6-3.37-1.18-3.37-1.18-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.64-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.58 9.58 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.76c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"></path></svg>
         <span class="site-github-label">GitHub</span>
       </a>
-      <button type="button" class="site-icon-button" data-theme-toggle aria-pressed="false" data-dark-label="Dark mode. Switch to light mode." data-light-label="Light mode. Switch to dark mode." aria-label="Dark mode. Switch to light mode." title="Dark mode. Switch to light mode.">
-        <svg class="theme-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.7"></circle><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"></path></svg>
-        <svg class="theme-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 15.3A8.5 8.5 0 0 1 8.7 4 8.5 8.5 0 1 0 20 15.3Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"></path></svg>
-        <span data-theme-tooltip class="site-action-tooltip" aria-hidden="true">Dark mode. Switch to light mode.</span>
-      </button>
     </div>
   </div>
   
@@ -279,65 +240,64 @@ ROLLBACK;</code></pre></figure></div>
   </div>
 
   <!-- ============ SITE FOOTER ============ -->
-  <footer data-screen-label="Docs · Footer" class="dd-s0237">
-    <div aria-hidden="true" class="dd-s0238">BioseqDB</div>
+  <footer data-screen-label="Docs · Footer" class="site-footer">
+    <div aria-hidden="true" class="footer-wordmark">BioseqDB</div>
 
-    <div class="dd-s0239">
-      <div data-footcols class="dd-s0240">
+    <div class="footer-main">
+      <div data-footcols class="footer-columns">
         <div>
-          <div class="dd-s0241">
-            <img src="/assets/b9c0cd899a4238e71b8cbe6f9b3a369480f0e009e9c4d577216dc269f838ccd6/bioseq-mark.svg" width="32" height="32" alt="BioseqDB logo" class="dd-s0007">
-            <span class="dd-s0242">Bioseq<span class="dd-s0243">DB</span></span>
-            <span class="dd-s0244">DOCS</span>
+          <div class="footer-brand">
+            <a href="/" aria-label="BioseqDB home"><img src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/bioseq-mark.svg" width="96" height="48" alt="BioseqDB logo"></a>
+            <span class="footer-brand-name">Bioseq<span>DB</span></span>
+            <span class="footer-context">DOCS</span>
           </div>
-          <p class="dd-s0245">SQL-native search for biological sequence data. Load, store, and query FASTA and FASTQ beside their metadata.</p>
-          <span class="dd-s0246"><span class="dd-s0247"></span>Free &amp; open source</span>
+          <p class="footer-summary">SQL-native search for biological sequence data. Load, store, and query FASTA and FASTQ beside their metadata.</p>
+          <span class="footer-status"><span class="footer-status-dot"></span>Free &amp; open source</span>
         </div>
 
         <div>
-          <div class="dd-s0248">Documentation</div>
-          <div class="dd-s0249">
+          <div class="footer-heading">Documentation</div>
+          <div class="footer-list">
             
-            <a href="/v0.1/tutorials/getting_started/" class="dd-s0250 dd-h009">Getting started with BioseqDB</a><a href="/v0.1/tutorials/project_introduction/" class="dd-s0250 dd-h009">Introduction</a><a href="/v0.1/tutorials/project_biology/" class="dd-s0250 dd-h009">Biological foundations of sequence analysis</a><a href="/v0.1/tutorials/project_alignment_foundations/" class="dd-s0250 dd-h009">Sequence alignment and search strategies</a><a href="/v0.1/tutorials/project_minimizers/" class="dd-s0250 dd-h009">Minimizer extraction</a><a href="/v0.1/tutorials/project_chaining/" class="dd-s0250 dd-h009">Chaining seed anchors</a><a href="/v0.1/tutorials/project_final_alignment_postprocessing_and_preprocessing/" class="dd-s0250 dd-h009">Final alignment and postprocessing</a><a href="/v0.1/tutorials/project_sequence_abstractions/" class="dd-s0250 dd-h009">Sequence representations and lazy evaluation</a><a href="/v0.1/tutorials/project_postgres_custom_scan/" class="dd-s0250 dd-h009">PostgreSQL API and custom scans</a><a href="/v0.1/tutorials/project_postgres_storage/" class="dd-s0250 dd-h009">Physical sequence storage in PostgreSQL</a><a href="/v0.1/tutorials/project_index_storage/" class="dd-s0250 dd-h009">Persistent sequence indexes</a><a href="/v0.1/tutorials/project_benchmarking/" class="dd-s0250 dd-h009">Benchmarking and performance evaluation</a><a href="/v0.1/tutorials/project_conclusion/" class="dd-s0250 dd-h009">Conclusions</a><a href="/v0.1/tutorials/project_configuration_reference/" class="dd-s0250 dd-h009">Configuration reference (settings available in BioseqDB)</a><a href="/v0.1/tutorials/bibliography/" class="dd-s0250 dd-h009">Bibliography</a><a href="/v0.1/reference/cpp/" class="dd-s0250 dd-h009">C++</a><a href="/v0.1/reference/sql/" class="dd-s0250 dd-h009">SQL</a>
+            <a href="/v0.1/tutorials/getting_started/" class="footer-link">Getting started with BioseqDB</a><a href="/v0.1/tutorials/project_introduction/" class="footer-link">Introduction</a><a href="/v0.1/tutorials/project_biology/" class="footer-link">Biological foundations of sequence analysis</a><a href="/v0.1/tutorials/project_alignment_foundations/" class="footer-link">Sequence alignment and search strategies</a><a href="/v0.1/tutorials/project_minimizers/" class="footer-link">Minimizer extraction</a><a href="/v0.1/tutorials/project_chaining/" class="footer-link">Chaining seed anchors</a><a href="/v0.1/tutorials/project_final_alignment_postprocessing_and_preprocessing/" class="footer-link">Final alignment and postprocessing</a><a href="/v0.1/tutorials/project_sequence_abstractions/" class="footer-link">Sequence representations and lazy evaluation</a><a href="/v0.1/tutorials/project_postgres_custom_scan/" class="footer-link">PostgreSQL API and custom scans</a><a href="/v0.1/tutorials/project_postgres_storage/" class="footer-link">Physical sequence storage in PostgreSQL</a><a href="/v0.1/tutorials/project_index_storage/" class="footer-link">Persistent sequence indexes</a><a href="/v0.1/tutorials/project_benchmarking/" class="footer-link">Benchmarking and performance evaluation</a><a href="/v0.1/tutorials/project_conclusion/" class="footer-link">Conclusions</a><a href="/v0.1/tutorials/project_configuration_reference/" class="footer-link">Configuration reference (settings available in BioseqDB)</a><a href="/v0.1/tutorials/bibliography/" class="footer-link">Bibliography</a><a href="/v0.1/reference/cpp/" class="footer-link">C++</a><a href="/v0.1/reference/sql/" class="footer-link">SQL</a>
             
           </div>
         </div>
 
         <div>
-          <div class="dd-s0248">Explore</div>
-          <div class="dd-s0249">
-            <a href="/" class="dd-s0250 dd-h009">Product home</a>
-            <a href="/#workflow" class="dd-s0250 dd-h009">Workflow</a>
-            <a href="/#examples" class="dd-s0250 dd-h009">Examples</a>
-            <a href="/#index" class="dd-s0250 dd-h009">Index</a>
-            <a href="/#scale" class="dd-s0250 dd-h009">Scale</a>
+          <div class="footer-heading">Explore</div>
+          <div class="footer-list">
+            <a href="/" class="footer-link">Product home</a>
+            <a href="/#workflow" class="footer-link">Workflow</a>
+            <a href="/#examples" class="footer-link">Examples</a>
+            <a href="/#index" class="footer-link">Index</a>
+            <a href="/#scale" class="footer-link">Scale</a>
           </div>
         </div>
 
         <div>
-          <div class="dd-s0248">Project</div>
-          <div class="dd-s0249">
-            <a data-nav href="/v0.1/tutorials/getting_started/" class="dd-s0250 dd-h009">Documentation</a>
-            <a href="https://github.com/styczynski/bioseqdb" rel="noreferrer" class="dd-s0251">GitHub</a>
-            <span class="dd-s0252">Alpha &middot; v0.1</span>
+          <div class="footer-heading">Project</div>
+          <div class="footer-list">
+            <a data-nav href="/v0.1/tutorials/getting_started/" class="footer-link">Documentation</a>
+            <a href="https://github.com/styczynski/bioseqdb" rel="noreferrer" class="footer-link">GitHub</a>
+            <span class="footer-meta">Alpha &middot; v0.1</span>
           </div>
         </div>
       </div>
     </div>
 
-    <div class="dd-s0253">
-      <div class="dd-s0254"></div>
-      <div class="dd-s0255">
-        <span class="dd-s0256">&copy; 2026 BioseqDB Piotr Styczyński</span>
-        <nav class="site-footer-links dd-s0257">
-          <a href="https://github.com/styczynski/bioseqdb/blob/main/LICENSE" rel="noreferrer" class="dd-s0258 dd-h010">License (Apache 2.0)</a>
-          <a href="/versions/" class="dd-s0258 dd-h010">Versions</a>
-          <a href="https://www.crunchbase.com/organization/bioseq-db" rel="noreferrer" class="dd-s0258 dd-h010 site-footer-profile">Crunchbase</a>
-          <a href="https://medium.com/@styczynski" rel="noreferrer" class="dd-s0258 dd-h010 site-footer-profile">Medium</a>
-          <a href="https://www.linkedin.com/company/bioseqdb/" rel="noreferrer" class="dd-s0258 dd-h010 site-footer-profile">BioseqDB LinkedIn</a>
-          <a href="https://www.linkedin.com/in/piotrstyczynski" rel="noreferrer" class="dd-s0258 dd-h010 site-footer-profile">Author LinkedIn</a>
-          <a href="https://github.com/styczynski" rel="noreferrer" class="dd-s0258 dd-h010 site-footer-profile">Author GitHub</a>
-          <a data-totop href="#page-top" class="dd-s0258 dd-h010">Back to top ↑</a>
+    <div class="footer-bottom">
+      <div class="footer-legal">
+        <span class="footer-copyright">&copy; 2026 BioseqDB Piotr Styczyński</span>
+        <nav class="site-footer-links footer-links">
+          <a href="https://github.com/styczynski/bioseqdb/blob/main/LICENSE" rel="noreferrer" class="footer-link">License (Apache 2.0)</a>
+          <a href="/versions/" class="footer-link">Versions</a>
+          <a href="https://www.crunchbase.com/organization/bioseq-db" rel="noreferrer" class="footer-link site-footer-profile">Crunchbase</a>
+          <a href="https://medium.com/@styczynski" rel="noreferrer" class="footer-link site-footer-profile">Medium</a>
+          <a href="https://www.linkedin.com/company/bioseqdb/" rel="noreferrer" class="footer-link site-footer-profile">BioseqDB LinkedIn</a>
+          <a href="https://www.linkedin.com/in/piotrstyczynski" rel="noreferrer" class="footer-link site-footer-profile">Author LinkedIn</a>
+          <a href="https://github.com/styczynski" rel="noreferrer" class="footer-link site-footer-profile">Author GitHub</a>
+          <a data-totop href="#page-top" class="footer-link">Back to top ↑</a>
         </nav>
       </div>
     </div>
@@ -353,14 +313,14 @@ ROLLBACK;</code></pre></figure></div>
 
 <div id="entity-pop"></div>
 <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","@id":"https://bioseqdb.com/v0.1/reference/sql/function/bioseq-mapq-9fa1e9e6781d5a58/#article","name":"bioseq.mapq","description":"Mapping quality of the current mmsearch alignment.","url":"https://bioseqdb.com/v0.1/reference/sql/function/bioseq-mapq-9fa1e9e6781d5a58/","inLanguage":"en","publisher":{"@id":"https://bioseqdb.com/#organization"},"isPartOf":{"@id":"https://bioseqdb.com/#website"},"image":"https://bioseqdb.com/v0.1/reference/sql/function/bioseq-mapq-9fa1e9e6781d5a58/thumbnail.jpg","thumbnailUrl":"https://bioseqdb.com/v0.1/reference/sql/function/bioseq-mapq-9fa1e9e6781d5a58/thumbnail.jpg","datePublished":"2026-08-10T02:58:57+02:00","dateModified":"2026-10-05T12:18:01+02:00","headline":"bioseq.mapq","mainEntityOfPage":{"@type":"WebPage","@id":"https://bioseqdb.com/v0.1/reference/sql/function/bioseq-mapq-9fa1e9e6781d5a58/"},"author":{"@type":"Person","name":"Piotr Styczyński","url":"https://github.com/styczynski"},"articleSection":"entity"},{"@type":"WebSite","@id":"https://bioseqdb.com/#website","url":"https://bioseqdb.com/","name":"BioseqDB","inLanguage":"en","publisher":{"@id":"https://bioseqdb.com/#organization"}},{"@type":"Organization","@id":"https://bioseqdb.com/#organization","name":"BioseqDB","url":"https://bioseqdb.com/","description":"Independent open-source project developing a PostgreSQL extension for biological sequence storage and alignment. Published benchmarks report speedups of up to 120× for selected workloads and baselines.","logo":{"@type":"ImageObject","url":"https://bioseqdb.com/bioseq-mark.svg"},"sameAs":["https://github.com/styczynski/bioseqdb","https://www.linkedin.com/company/bioseqdb/","https://www.crunchbase.com/organization/bioseq-db"],"subjectOf":{"@type":"WebPage","url":"https://bioseqdb.com/benchmarks/","name":"BioseqDB benchmarks"}},{"@type":"BreadcrumbList","@id":"https://bioseqdb.com/v0.1/reference/sql/function/bioseq-mapq-9fa1e9e6781d5a58/#breadcrumbs","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://bioseqdb.com/"},{"@type":"ListItem","position":2,"name":"v0.1","item":"https://bioseqdb.com/v0.1/"},{"@type":"ListItem","position":3,"name":"Reference","item":"https://bioseqdb.com/v0.1/reference/"},{"@type":"ListItem","position":4,"name":"SQL","item":"https://bioseqdb.com/v0.1/reference/sql/"},{"@type":"ListItem","position":5,"name":"bioseq.mapq","item":"https://bioseqdb.com/v0.1/reference/sql/function/bioseq-mapq-9fa1e9e6781d5a58/"}]}]}</script>
-<script defer src="/assets/b9c0cd899a4238e71b8cbe6f9b3a369480f0e009e9c4d577216dc269f838ccd6/js/prism-init.js"></script>
-<script defer src="/assets/b9c0cd899a4238e71b8cbe6f9b3a369480f0e009e9c4d577216dc269f838ccd6/vendor/prism/prism.min.js"></script>
-<script defer src="/assets/b9c0cd899a4238e71b8cbe6f9b3a369480f0e009e9c4d577216dc269f838ccd6/js/prism-languages.js"></script>
-<script defer src="/assets/b9c0cd899a4238e71b8cbe6f9b3a369480f0e009e9c4d577216dc269f838ccd6/js/main.js"></script>
-<script type="module" src="/assets/b9c0cd899a4238e71b8cbe6f9b3a369480f0e009e9c4d577216dc269f838ccd6/js/content-runtime.mjs"></script>
-<script type="module" src="/assets/b9c0cd899a4238e71b8cbe6f9b3a369480f0e009e9c4d577216dc269f838ccd6/js/site-header.mjs"></script>
-<script type="module" src="/assets/b9c0cd899a4238e71b8cbe6f9b3a369480f0e009e9c4d577216dc269f838ccd6/js/announcement.mjs"></script>
-<script type="module" src="/assets/b9c0cd899a4238e71b8cbe6f9b3a369480f0e009e9c4d577216dc269f838ccd6/js/docs-design.mjs"></script>
+<script defer src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/js/prism-init.js"></script>
+<script defer src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/vendor/prism/prism.min.js"></script>
+<script defer src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/js/prism-languages.js"></script>
+<script defer src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/js/main.js"></script>
+<script type="module" src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/js/content-runtime.mjs"></script>
+<script type="module" src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/js/site-header.mjs"></script>
+<script type="module" src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/js/announcement.mjs"></script>
+<script type="module" src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/js/docs-design.mjs"></script>
 
 </body>
 </html>

@@ -47,7 +47,7 @@ The first answer contains only note 12. Note 14 never gets a chance because the 
 
 The ID is a tie-breaker, which makes the example reproducible if two distances become equal. PostgreSQL does not promise which tied rows a limited query will choose unless the ordering distinguishes them. That matters for tests and for a reader trying the example twice. [PostgreSQL's LIMIT documentation](https://www.postgresql.org/docs/current/queries-limit.html) describes this behaviour.
 
-![Study eligibility is applied separately to text and vector candidates before their ranked results are combined.](/assets/b9c0cd899a4238e71b8cbe6f9b3a369480f0e009e9c4d577216dc269f838ccd6/figures/blog/search-candidates.svg)
+![Study eligibility is applied separately to text and vector candidates before their ranked results are combined.](/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/figures/blog/search-candidates.svg)
 
 ## Where an approximate index changes the problem
 

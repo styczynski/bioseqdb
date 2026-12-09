@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="dark" prefix="og: https://ogp.me/ns# article: https://ogp.me/ns/article#">
+<html lang="en" data-theme="light" prefix="og: https://ogp.me/ns# article: https://ogp.me/ns/article#">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,12 +8,12 @@
 <link rel="canonical" href="{{ page.canonical }}">
 {% if page.pagemap_html %}{{ page.pagemap_html }}{% endif %}
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.googletagmanager.com; script-src-attr 'none'; style-src 'self'; font-src 'self'; img-src 'self' data: https://img.shields.io https://www.googletagmanager.com https://*.google-analytics.com; media-src 'self'; connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com https://formserve.io; object-src 'none'; base-uri 'none'; frame-src 'none'; worker-src 'self'; manifest-src 'self'; form-action 'self' https://formserve.io">
-<script src="{{ site.assets_base_url }}js/theme.js"></script>
+<meta name="color-scheme" content="light">
 <script defer src="{{ site.assets_base_url }}js/analytics.js"></script>
 {% include "social-metadata.html.j2" %}
 <link rel="icon" href="{{ site.favicon_url }}">
-<link rel="preload" href="{{ site.assets_base_url }}fonts/space-grotesk-var.woff2" as="font" type="font/woff2" crossorigin="anonymous">
-<link rel="preload" href="{{ site.assets_base_url }}fonts/ibm-plex-sans-var.woff2" as="font" type="font/woff2" crossorigin="anonymous">
+<link rel="preload" href="{{ site.assets_base_url }}fonts/squares-bold.woff2" as="font" type="font/woff2" crossorigin="anonymous">
+<link rel="preload" href="{{ site.assets_base_url }}fonts/type-light-sans.woff2" as="font" type="font/woff2" crossorigin="anonymous">
 {% block extra_head %}{% endblock %}
 <link rel="stylesheet" href="{{ site.prism_css_url }}">
 <link rel="stylesheet" href="{{ site.css_url }}">
@@ -26,6 +26,8 @@
 <link rel="stylesheet" href="{{ site.assets_base_url }}css/announcement.css">
 <link rel="stylesheet" href="{{ site.assets_base_url }}css/theme.css">
 {% block extra_css %}{% endblock %}
+<link rel="stylesheet" href="{{ site.assets_base_url }}css/shell.css">
+<link rel="stylesheet" href="{{ site.assets_base_url }}css/interior-redesign.css">
 </head>
 <body id="page-top" class="{% block body_class %}docs-design-page{% endblock %}">
 {% block skip_link %}<a class="skip-link" href="#doc-main">Skip to main content</a>{% endblock %}

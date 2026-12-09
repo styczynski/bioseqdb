@@ -4,8 +4,7 @@
 Requires Matplotlib (3.10 used for the checked-in figures). No network requests.
 Run from this directory:
     python render_charts.py --output ../../figures/blog/seqkit-workflows
-The SVGs are transparent and switch palettes with the embedding page's
-color-scheme. The measured GC denominator is A+C+G+T; N remains in lengths.
+The SVGs use a transparent background and the light website palette. The measured GC denominator is A+C+G+T; N remains in lengths.
 """
 from __future__ import annotations
 
@@ -21,28 +20,21 @@ import matplotlib.pyplot as plt
 from matplotlib.ticker import FuncFormatter, MultipleLocator
 
 ROOT = Path(__file__).resolve().parent
-DARK = {
-    'text': '#eef4f9', 'muted': '#a9bccb', 'grid': '#28425b',
-    'human': '#74c8a8', 'mouse': '#65b9dd', 'zebrafish': '#f4a467',
-    'A': '#74c8a8', 'C': '#65b9dd', 'G': '#f4a467',
-    'T': '#b4a0e5', 'N': '#94a9ba', 'bar_text': '#071320',
-}
-# Canonical BioseqDB theme_palette.light_color mappings for the nine chart paints.
-# Kept here so this downloadable script can regenerate SVGs without the repository.
-LIGHT = {
-    '#eef4f9': '#173247', '#a9bccb': '#405c72', '#28425b': '#bfcedc',
-    '#74c8a8': '#167251', '#65b9dd': '#146c91', '#f4a467': '#a25216',
-    '#b4a0e5': '#482e8a', '#94a9ba': '#425d73', '#071320': '#f5f8fc',
+COLORS = {
+    'text': '#161915', 'muted': '#4b5048', 'grid': '#d7d7d7',
+    'human': '#458800', 'mouse': '#1e69f6', 'zebrafish': '#d13d00',
+    'A': '#91fe04', 'C': '#1e69f6', 'G': '#ff4b00',
+    'T': '#9300ff', 'N': '#999e96',
 }
 LABELS = {'human': 'Human (hg38)', 'mouse': 'Mouse (mm39)',
           'zebrafish': 'Zebrafish (danRer11)'}
 plt.rcParams.update({
     'font.family': 'DejaVu Sans', 'font.size': 14,
-    'text.color': DARK['text'], 'axes.labelcolor': DARK['text'],
-    'xtick.color': DARK['muted'], 'ytick.color': DARK['muted'],
-    'axes.edgecolor': DARK['grid'], 'axes.spines.top': False,
+    'text.color': COLORS['text'], 'axes.labelcolor': COLORS['text'],
+    'xtick.color': COLORS['muted'], 'ytick.color': COLORS['muted'],
+    'axes.edgecolor': COLORS['grid'], 'axes.spines.top': False,
     'axes.spines.right': False, 'axes.spines.left': False,
-    'axes.spines.bottom': False, 'grid.color': DARK['grid'],
+    'axes.spines.bottom': False, 'grid.color': COLORS['grid'],
     'svg.fonttype': 'none', 'svg.hashsalt': 'bioseqdb-seqkit-ucsc-chrm',
     'savefig.transparent': True,
 })
@@ -60,7 +52,7 @@ def prepare(width=12, height=6):
 def heading(fig, title, subtitle):
     fig.text(.04, .94, title, ha='left', va='top', fontsize=21, weight='bold')
     fig.text(.04, .86, subtitle, ha='left', va='top', fontsize=13,
-             color=DARK['muted'])
+             color=COLORS['muted'])
 
 
 def write_svg(fig, path, label, description):
@@ -68,17 +60,12 @@ def write_svg(fig, path, label, description):
     plt.close(fig)
     source = path.read_text().replace("font-family: 'DejaVu Sans'", "font-family: Arial, sans-serif")
     source = re.sub(r'width="([0-9.]+)pt" height="([0-9.]+)pt"', r'width="\1" height="\2"', source, count=1)
-    source = source.replace('<svg ', '<svg role="img" aria-labelledby="chart-title chart-description" ', 1)
-    for dark in LIGHT:
-        source = source.replace('fill: '+dark, 'fill: var(--theme-'+dark[1:]+', '+dark+')')
-        source = source.replace('stroke: '+dark, 'stroke: var(--theme-'+dark[1:]+', '+dark+')')
-    used_tokens = sorted(set(re.findall(r'var\((--theme-[0-9a-f]+),', source)))
-    declarations = ''.join(token+':'+LIGHT['#'+token.removeprefix('--theme-')]+';'
-                           for token in used_tokens)
-    style = '<style id="bioseq-light-palette">@media(prefers-color-scheme:light){:root{' + declarations + '}}</style>'
+    source = source.replace('<svg ', '<svg data-bioseq-palette="explicit" role="img" aria-labelledby="chart-title chart-description" ', 1)
     from html import escape
     first_end = source.index('>', source.index('<svg ')) + 1
-    source = source[:first_end] + '\n'+style+'\n<title id="chart-title">'+escape(label)+'</title>\n<desc id="chart-description">'+escape(description)+'</desc>\n' + source[first_end:]
+    source = source[:first_end] + '\n<title id="chart-title">'+escape(label)+'</title>\n<desc id="chart-description">'+escape(description)+'</desc>\n' + source[first_end:]
+    # Matplotlib leaves a space before the first newline of reusable marker paths.
+    source = re.sub(r'(<path id="[^"]+" d="[^"\n]*?)[ \t]+$', r'\1', source, flags=re.MULTILINE)
     path.write_text(source)
     parsed = ET.fromstring(source)
     assert parsed.attrib.get('viewBox')
@@ -92,7 +79,7 @@ def render(measurements, output):
     heading(fig, 'Three mitochondrial chromosomes from UCSC',
             'The bars cover chrM, not a species\' whole nuclear genome.')
     for i, row in enumerate(genomes):
-        ax.barh(i, row['length'], height=.48, color=DARK[row['species']])
+        ax.barh(i, row['length'], height=.48, color=COLORS[row['species']])
         ax.text(row['length']+230, i, f"{row['length']:,} bp", va='center', fontsize=15)
     ax.set_yticks(range(3), [LABELS[r['species']] for r in genomes])
     ax.invert_yaxis()
@@ -112,11 +99,11 @@ def render(measurements, output):
         left = 0
         for base in 'ACGTN':
             count = row['counts'][base]
-            ax.barh(i, count, left=left, height=.55, color=DARK[base],
+            ax.barh(i, count, left=left, height=.55, color=COLORS[base],
                     label=base if i == 0 else None)
             if count >= 500:
                 ax.text(left+count/2, i, f'{count:,}', ha='center', va='center',
-                        color=DARK['bar_text'], fontsize=12, weight='bold')
+                        color="#ffffff" if base in {"C", "T"} else COLORS["text"], fontsize=12, weight='bold')
             left += count
     ax.set_yticks(range(3), [LABELS[r['species']] for r in genomes])
     ax.invert_yaxis()
@@ -128,9 +115,9 @@ def render(measurements, output):
     legend = ax.legend(ncol=5, loc='lower left', bbox_to_anchor=(0,1.04),
                        frameon=False, handlelength=1, columnspacing=1.35)
     for text in legend.get_texts():
-        text.set_color(DARK['text'])
+        text.set_color(COLORS['text'])
     fig.text(.04, .055, 'hg38 has 1 unresolved N. Its segment is too small to see at this scale.',
-             fontsize=12, color=DARK['muted'])
+             fontsize=12, color=COLORS['muted'])
     write_svg(fig, output/'base-composition.svg', 'Base composition of UCSC mitochondrial sequences',
               'Stacked counts of A, C, G, T and N. The single N in hg38 is included but too small to resolve visually. Exact counts are printed inside the A/C/G/T segments.')
 
@@ -141,12 +128,12 @@ def render(measurements, output):
     for species, marker in [('human','o'), ('mouse','s'), ('zebrafish','^')]:
         rows = [w for w in measurements['windows'] if w['species'] == species]
         ax.plot([(r['start0']+r['end0'])/2000 for r in rows],
-                [r['gc_percent'] for r in rows], color=DARK[species], marker=marker,
+                [r['gc_percent'] for r in rows], color=COLORS[species], marker=marker,
                 markersize=5.5, linewidth=2.1, label=LABELS[species])
         last = rows[-1]
         ax.plot([(last['start0']+last['end0'])/2000], [last['gc_percent']],
-                color=DARK[species], marker=marker, markersize=10, markerfacecolor='none',
-                markeredgecolor=DARK[species], markeredgewidth=1.5)
+                color=COLORS[species], marker=marker, markersize=10, markerfacecolor='none',
+                markeredgecolor=COLORS[species], markeredgewidth=1.5)
     ax.set_xlim(0,17)
     ax.set_ylim(20,55)
     ax.xaxis.set_major_locator(MultipleLocator(2))
@@ -157,11 +144,11 @@ def render(measurements, output):
     legend = ax.legend(ncol=3, loc='lower left', bbox_to_anchor=(0,1.06),
                        frameon=False, handlelength=1.7, columnspacing=1.1, fontsize=12)
     for text in legend.get_texts():
-        text.set_color(DARK['text'])
+        text.set_color(COLORS['text'])
     fig.text(.04, .105, 'Final windows: human 569 bp, mouse 299 bp, zebrafish 596 bp (larger markers).',
-             fontsize=12, color=DARK['muted'])
+             fontsize=12, color=COLORS['muted'])
     fig.text(.04, .055, 'GC = 100 x (G + C) / (A + C + G + T). Positions are not aligned between species.',
-             fontsize=12, color=DARK['muted'])
+             fontsize=12, color=COLORS['muted'])
     write_svg(fig, output/'gc-windows.svg', 'GC content in mitochondrial chromosome windows',
               'Seventeen windows for each species, plotted at their physical midpoint. Final windows have 569,299 and596 bases. GC excludes N. Lines connect neighboring summaries, not aligned positions across species.')
 

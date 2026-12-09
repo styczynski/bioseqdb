@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="128" viewBox="0 0 96 48" role="img" aria-labelledby="title">
+  <title id="title">bioseq</title>
+  <rect width="57" height="48" fill="#91fe04"/>
+  <g fill="#131514" fill-rule="evenodd">
+    <path d="M18 13h4v7h6l4 4v5l-4 4H18zm4 11v5h4.5l1.5-1.5v-2L26.5 24z"/>
+    <path d="M34 14h4v4h-4zm0 6h4v13h-4z"/>
+    <path d="M43.5 20h6l3.5 3.5v6L49.5 33h-6L40 29.5v-6zm1.5 4-1 1v3l1 1h3l1-1v-3l-1-1z"/>
+    <path d="M58 20h9v3.5h-8v1.3h5.5l3 3v2.2l-3 3H55v-3.5h8.5v-1.3H58l-3-3V23z"/>
+    <path d="M73 20h6l3.5 3.5V28h-9v1.5h8V33H73l-3.5-3.5v-6zm.5 3.5v1.7h5v-1.7z"/>
+    <path d="M87 20h9v18h-4v-5h-5l-3.5-3.5v-6zm1.5 4-1 1v3l1 1H92v-5z"/>
+  </g>
+</svg>

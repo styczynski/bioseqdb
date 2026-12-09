@@ -20,7 +20,7 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "papers/src/content/bioseqdb/thesis"
+SOURCE = ROOT / "papers/src/content/bioseqdb/thesis_old"
 DEST = ROOT / "website/v0.1/tutorials"
 MANIFEST = ROOT / "website/project_import_manifest.json"
 TOKENS: dict[str, str] = {}
@@ -830,7 +830,7 @@ def main() -> None:
         bib += "\n\n" + "\n\n".join(f'<a id="ref-{key}"></a>\n\n**[{len(CITATIONS) + i}]** {body}' for i, (key, body) in enumerate(REFERENCE_NOTES, 1))
     write_page("bibliography", "Bibliography", 200, bib)
     omitted = [dict(e, reason="Walkthrough replaced by the README tutorial" if "walkthrough" in e["path"] else "Printed front matter or publication boilerplate") for e in data["entries"] if e["path"] not in {x["path"] for x in entries}]
-    MANIFEST.write_text(json.dumps({"entrypoint": "papers/src/content/bioseqdb/thesis/main.tex", "inputs": list(INPUTS.values()), "pages": pages, "omitted": omitted, "omitted_main_sections": ["title-page metadata", "abstract", "printed table of contents", "chapter roadmap generated from metadata", "walkthrough-appendix pointer"], "text_policy": "Author sentences are preserved; thesis becomes project. Formatting, citations, references, executable setup, and reserved-word quoting are publication adaptations.", "sql_examples": SQL_AUDIT, "algorithms": ALGORITHM_AUDIT}, indent=2) + "\n")
+    MANIFEST.write_text(json.dumps({"entrypoint": (SOURCE / "main.tex").relative_to(ROOT).as_posix(), "inputs": list(INPUTS.values()), "pages": pages, "omitted": omitted, "omitted_main_sections": ["title-page metadata", "abstract", "printed table of contents", "chapter roadmap generated from metadata", "walkthrough-appendix pointer"], "text_policy": "Author sentences are preserved; thesis becomes project. Formatting, citations, references, executable setup, and reserved-word quoting are publication adaptations.", "sql_examples": SQL_AUDIT, "algorithms": ALGORITHM_AUDIT}, indent=2) + "\n")
 
 
 def cli() -> None:

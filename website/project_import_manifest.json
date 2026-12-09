@@ -1,5 +1,5 @@
 {
-  "entrypoint": "papers/src/content/bioseqdb/thesis/main.tex",
+  "entrypoint": "papers/src/content/bioseqdb/thesis_old/main.tex",
   "inputs": [
     {
       "path": "main.bib",

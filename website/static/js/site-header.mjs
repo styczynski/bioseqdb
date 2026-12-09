@@ -90,12 +90,6 @@ function search() {
       input.removeAttribute("aria-activedescendant");
     }
   };
-  const setFocusStyle = (focused) => {
-    box.style.borderColor = focused ?
-      "var(--theme-46b8de-a0_55, rgba(70,184,222,0.55))" : "var(--theme-ffffff-a0_14, rgba(255,255,255,0.14))";
-    box.style.background = focused ?
-      "var(--theme-46b8de-a0_06, rgba(70,184,222,0.06))" : "var(--theme-ffffff-a0_04, rgba(255,255,255,0.04))";
-  };
   const setSelected = (next) => {
     if (!options.length) {
       selected = -1;
@@ -106,7 +100,6 @@ function search() {
     options.forEach((option, index) => {
       const active = index === selected;
       option.setAttribute("aria-selected", active ? "true" : "false");
-      option.style.background = active ? "var(--theme-46b8de-a0_09, rgba(70,184,222,0.09))" : "transparent";
       if (active) {
         input.setAttribute("aria-activedescendant", option.id);
         option.scrollIntoView({ block: "nearest" });
@@ -226,7 +219,6 @@ function search() {
     return loadPromise;
   };
   const open = async () => {
-    setFocusStyle(true);
     setOpen(true);
     if (!url) {
       renderMessage(root.dataset.searchUnavailable || "");
@@ -242,7 +234,6 @@ function search() {
   };
   const close = (blur = false) => {
     setOpen(false);
-    setFocusStyle(false);
     if (blur) input.blur();
   };
 

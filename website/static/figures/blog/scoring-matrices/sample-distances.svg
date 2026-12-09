@@ -2,7 +2,6 @@
 <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
   "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
 <svg data-bioseq-palette="explicit" role="img" aria-labelledby="chart-title chart-description" xmlns:xlink="http://www.w3.org/1999/xlink" width="792" height="720" viewBox="0 0 792 720" xmlns="http://www.w3.org/2000/svg" version="1.1">
-<style id="bioseq-light-palette">@media(prefers-color-scheme:light){:root{--theme-071320:#f5f8fc;--theme-a9bccb:#405c72;--theme-eef4f9:#173247;}}</style>
 <title id="chart-title">Callable-site p-distances for eight cohort samples</title>
 <desc id="chart-description">Each cell is a pairwise mismatch percentage, with Ns and gaps removed from that pair&#x27;s denominator. It is a descriptive distance, not a divergence time.</desc>
 
@@ -44,55 +43,55 @@ z
    </g>
    <g clip-path="url(#p181de5ca14)">
     <image xlink:href="data:image/png;base64,
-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" id="imagef7ba19ce61" transform="scale(1 -1) translate(0 -432)" x="203.48496" y="-115.2" width="432" height="432"/>
+iVBORw0KGgoAAAANSUhEUgAAAbAAAAGwCAYAAADITjAqAAAH1klEQVR4nO3XzaqWVRiA4bW3n1vdRYllEik0CW3SvIY6qFNp0iCIjqFxo06hUTRwVsOaG1HiJMiIUMoC3bn/vs5BCLkfrusI1mK9a93vs/Pjl8fbNdAXH95eE31y+/010V/3Nmui/Ssna6LN+TXS4T87a6JrNw/XRLvPewEA8CwEDIAkAQMgScAASBIwAJIEDIAkAQMgScAASBIwAJIEDIAkAQMgScAASBIwAJIEDIAkAQMgScAASBIwAJIEDIAkAQMgScAASBIwAJIEDIAkAQMgScAASBIwAJIEDIAkAQMgScAASBIwAJIEDIAkAQMgScAASBIwAJIEDIAkAQMgScAASBIwAJIEDIAkAQMgScAASBIwAJIEDIAkAQMgScAASBIwAJIEDIAkAQMgScAASBIwAJIEDIAkAQMgScAASBIwAJI2u2fXSOf299ZEu3vbNdGZofvanF8jTT2vazeP1kS/fjv0PXzeCwCAZyFgACQJGABJAgZAkoABkCRgACQJGABJAgZAkoABkCRgACQJGABJAgZAkoABkCRgACQJGABJAgZAkoABkCRgACQJGABJAgZAkoABkCRgACQJGABJAgZAkoABkCRgACQJGABJAgZAkoABkCRgACQJGABJAgZAkoABkCRgACQJGABJAgZAkoABkCRgACQJGABJAgZAkoABkCRgACQJGABJAgZAkoABkCRgACQJGABJAgZAkoABkCRgACQJGABJAgZAkoABkLQ59/Lpmujq9ctrorMvbNdEY/f14sz7denGyZro4Z3NmmjvpZn3ywQGQJKAAZAkYAAkCRgASQIGQJKAAZAkYAAkCRgASQIGQJKAAZAkYAAkCRgASQIGQJKAAZAkYAAkCRgASQIGQJKAAZAkYAAkCRgASQIGQJKAAZAkYAAkCRgASQIGQJKAAZAkYAAkCRgASQIGQJKAAZAkYAAkCRgASQIGQJKAAZAkYAAkCRgASQIGQJKAAZAkYAAkCRgASQIGQJKAAZAkYAAkCRgASQIGQJKAAZAkYAAkCRgASQIGQJKAAZAkYAAkCRgASQIGQNLm+GBnTfTg10drotPDmee1ubBdE126cbIm+vPnM2uik6H36/jfNZIJDIAkAQMgScAASBIwAJIEDIAkAQMgScAASBIwAJIEDIAkAQMgScAASBIwAJIEDIAkAQMgScAASBIwAJIEDIAkAQMgScAASBIwAJIEDIAkAQMgScAASBIwAJIEDIAkAQMgScAASBIwAJIEDIAkAQMgScAASBIwAJIEDIAkAQMgScAASBIwAJIEDIAkAQMgScAASBIwAJIEDIAkAQMgScAASBIwAJIEDIAkAQMgScAASBIwAJIEDIAkAQMgScAASBIwAJIEDICkzZM/Zjbst7sP1kRHj3fWRK+/e7Qm+v37s2ui44OZ3+HU+3VyOHNfM+sFwHgCBkCSgAGQJGAAJAkYAEkCBkCSgAGQJGAAJAkYAEkCBkCSgAGQJGAAJAkYAEkCBkCSgAGQJGAAJAkYAEkCBkCSgAGQJGAAJAkYAEkCBkCSgAGQJGAAJAkYAEkCBkCSgAGQJGAAJAkYAEkCBkCSgAGQJGAAJAkYAEkCBkCSgAGQJGAAJAkYAEkCBkCSgAGQJGAAJAkYAEkCBkCSgAGQJGAAJAkYAEkCBkCSgAGQJGAAJAkYAEkCBkCSgAGQJGAAJAkYAEmbi2+drInefu/NNdGr7xyviR7e2ayJ9l87XRPt7m3XREePd9ZEp4cz92UCAyBJwABIEjAAkgQMgCQBAyBJwABIEjAAkgQMgCQBAyBJwABIEjAAkgQMgCQBAyBJwABIEjAAkgQMgCQBAyBJwABIEjAAkgQMgCQBAyBJwABIEjAAkgQMgCQBAyBJwABIEjAAkgQMgCQBAyBJwABIEjAAkgQMgCQBAyBJwABIEjAAkgQMgCQBAyBJwABIEjAAkgQMgCQBAyBJwABIEjAAkgQMgCQBAyBJwABIEjAAkgQMgCQBAyBJwABIEjAAkgQMgCQBAyBp56NXvt6ugT67f2tN9PmtH9ZEP333y5rojeuX10SXr11cE92/+2BN9PTJ4ZrIBAZAkoABkCRgACQJGABJAgZAkoABkCRgACQJGABJAgZAkoABkCRgACQJGABJAgZAkoABkCRgACQJGABJAgZAkoABkCRgACQJGABJAgZAkoABkCRgACQJGABJAgZAkoABkCRgACQJGABJAgZAkoABkCRgACQJGABJAgZAkoABkCRgACQJGABJAgZAkoABkCRgACQJGABJAgZAkoABkCRgACQJGABJAgZAkoABkCRgACQJGABJAgZAkoABkCRgACQJGABJAgZA0s7BwePtGujTq9+siT7+6oM10aN7Z9ZE+1dO10SbCyOfjfX075n/9KdHz3sF/4+ZpwXAeAIGQJKAAZAkYAAkCRgASQIGQJKAAZAkYAAkCRgASQIGQJKAAZAkYAAkCRgASQIGQJKAAZAkYAAkCRgASQIGQJKAAZAkYAAkCRgASQIGQJKAAZAkYAAkCRgASQIGQJKAAZAkYAAkCRgASQIGQJKAAZAkYAAkCRgASQIGQJKAAZAkYAAkCRgASQIGQJKAAZAkYAAkCRgASQIGQJKAAZAkYAAkCRgASQIGQJKAAZAkYAAkCRgASQIGQJKAAZAkYAAkCRgAq+g/eENknHS+QJUAAAAASUVORK5CYII=" id="imagea1fd4107c7" transform="scale(1 -1) translate(0 -432)" x="203.48496" y="-115.2" width="432" height="432"/>
    </g>
    <g id="matplotlib.axis_1">
     <g id="xtick_1">
      <g id="line2d_1"/>
      <g id="text_1">
-      <text style="font-size: 11px; font-family: Arial, sans-serif; fill: var(--theme-a9bccb, #a9bccb)" transform="translate(182.17885 608.79869) rotate(-45)">KF161060.1</text>
+      <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; fill: #4b5048" transform="translate(182.17885 608.79869) rotate(-45)">KF161060.1</text>
      </g>
     </g>
     <g id="xtick_2">
      <g id="line2d_2"/>
      <g id="text_2">
-      <text style="font-size: 11px; font-family: Arial, sans-serif; fill: var(--theme-a9bccb, #a9bccb)" transform="translate(236.17885 608.79869) rotate(-45)">KF161202.1</text>
+      <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; fill: #4b5048" transform="translate(236.17885 608.79869) rotate(-45)">KF161202.1</text>
      </g>
     </g>
     <g id="xtick_3">
      <g id="line2d_3"/>
      <g id="text_3">
-      <text style="font-size: 11px; font-family: Arial, sans-serif; fill: var(--theme-a9bccb, #a9bccb)" transform="translate(290.17885 608.79869) rotate(-45)">KF161344.1</text>
+      <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; fill: #4b5048" transform="translate(290.17885 608.79869) rotate(-45)">KF161344.1</text>
      </g>
     </g>
     <g id="xtick_4">
      <g id="line2d_4"/>
      <g id="text_4">
-      <text style="font-size: 11px; font-family: Arial, sans-serif; fill: var(--theme-a9bccb, #a9bccb)" transform="translate(344.17885 608.79869) rotate(-45)">KF161486.1</text>
+      <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; fill: #4b5048" transform="translate(344.17885 608.79869) rotate(-45)">KF161486.1</text>
      </g>
     </g>
     <g id="xtick_5">
      <g id="line2d_5"/>
      <g id="text_5">
-      <text style="font-size: 11px; font-family: Arial, sans-serif; fill: var(--theme-a9bccb, #a9bccb)" transform="translate(398.17885 608.79869) rotate(-45)">KF161628.1</text>
+      <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; fill: #4b5048" transform="translate(398.17885 608.79869) rotate(-45)">KF161628.1</text>
      </g>
     </g>
     <g id="xtick_6">
      <g id="line2d_6"/>
      <g id="text_6">
-      <text style="font-size: 11px; font-family: Arial, sans-serif; fill: var(--theme-a9bccb, #a9bccb)" transform="translate(452.17885 608.79869) rotate(-45)">KF161770.1</text>
+      <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; fill: #4b5048" transform="translate(452.17885 608.79869) rotate(-45)">KF161770.1</text>
      </g>
     </g>
     <g id="xtick_7">
      <g id="line2d_7"/>
      <g id="text_7">
-      <text style="font-size: 11px; font-family: Arial, sans-serif; fill: var(--theme-a9bccb, #a9bccb)" transform="translate(506.17885 608.79869) rotate(-45)">KF161912.1</text>
+      <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; fill: #4b5048" transform="translate(506.17885 608.79869) rotate(-45)">KF161912.1</text>
      </g>
     </g>
     <g id="xtick_8">
      <g id="line2d_8"/>
      <g id="text_8">
-      <text style="font-size: 11px; font-family: Arial, sans-serif; fill: var(--theme-a9bccb, #a9bccb)" transform="translate(560.17885 608.79869) rotate(-45)">KF162054.1</text>
+      <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; fill: #4b5048" transform="translate(560.17885 608.79869) rotate(-45)">KF162054.1</text>
      </g>
     </g>
    </g>
@@ -100,49 +99,49 @@ iVBORw0KGgoAAAANSUhEUgAAAbAAAAGwCAYAAADITjAqAAAH6UlEQVR4nO3XPcsXVBzH4WP+M2/L8AEx
     <g id="ytick_1">
      <g id="line2d_9"/>
      <g id="text_9">
-      <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: end; fill: var(--theme-a9bccb, #a9bccb)" x="194.48496" y="146.379141" transform="rotate(-0 194.48496 146.379141)">KF161060.1</text>
+      <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: end; fill: #4b5048" x="194.48496" y="146.379141" transform="rotate(-0 194.48496 146.379141)">KF161060.1</text>
      </g>
     </g>
     <g id="ytick_2">
      <g id="line2d_10"/>
      <g id="text_10">
-      <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: end; fill: var(--theme-a9bccb, #a9bccb)" x="194.48496" y="200.379141" transform="rotate(-0 194.48496 200.379141)">KF161202.1</text>
+      <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: end; fill: #4b5048" x="194.48496" y="200.379141" transform="rotate(-0 194.48496 200.379141)">KF161202.1</text>
      </g>
     </g>
     <g id="ytick_3">
      <g id="line2d_11"/>
      <g id="text_11">
-      <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: end; fill: var(--theme-a9bccb, #a9bccb)" x="194.48496" y="254.379141" transform="rotate(-0 194.48496 254.379141)">KF161344.1</text>
+      <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: end; fill: #4b5048" x="194.48496" y="254.379141" transform="rotate(-0 194.48496 254.379141)">KF161344.1</text>
      </g>
     </g>
     <g id="ytick_4">
      <g id="line2d_12"/>
      <g id="text_12">
-      <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: end; fill: var(--theme-a9bccb, #a9bccb)" x="194.48496" y="308.379141" transform="rotate(-0 194.48496 308.379141)">KF161486.1</text>
+      <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: end; fill: #4b5048" x="194.48496" y="308.379141" transform="rotate(-0 194.48496 308.379141)">KF161486.1</text>
      </g>
     </g>
     <g id="ytick_5">
      <g id="line2d_13"/>
      <g id="text_13">
-      <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: end; fill: var(--theme-a9bccb, #a9bccb)" x="194.48496" y="362.379141" transform="rotate(-0 194.48496 362.379141)">KF161628.1</text>
+      <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: end; fill: #4b5048" x="194.48496" y="362.379141" transform="rotate(-0 194.48496 362.379141)">KF161628.1</text>
      </g>
     </g>
     <g id="ytick_6">
      <g id="line2d_14"/>
      <g id="text_14">
-      <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: end; fill: var(--theme-a9bccb, #a9bccb)" x="194.48496" y="416.379141" transform="rotate(-0 194.48496 416.379141)">KF161770.1</text>
+      <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: end; fill: #4b5048" x="194.48496" y="416.379141" transform="rotate(-0 194.48496 416.379141)">KF161770.1</text>
      </g>
     </g>
     <g id="ytick_7">
      <g id="line2d_15"/>
      <g id="text_15">
-      <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: end; fill: var(--theme-a9bccb, #a9bccb)" x="194.48496" y="470.379141" transform="rotate(-0 194.48496 470.379141)">KF161912.1</text>
+      <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: end; fill: #4b5048" x="194.48496" y="470.379141" transform="rotate(-0 194.48496 470.379141)">KF161912.1</text>
      </g>
     </g>
     <g id="ytick_8">
      <g id="line2d_16"/>
      <g id="text_16">
-      <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: end; fill: var(--theme-a9bccb, #a9bccb)" x="194.48496" y="524.379141" transform="rotate(-0 194.48496 524.379141)">KF162054.1</text>
+      <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: end; fill: #4b5048" x="194.48496" y="524.379141" transform="rotate(-0 194.48496 524.379141)">KF162054.1</text>
      </g>
     </g>
    </g>
@@ -158,9 +157,9 @@ Q 216.038866 134.677031 216.038866 136.877031
 L 216.038866 147.522969 
 Q 216.038866 149.722969 218.238866 149.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="230.48496" y="145.235313" transform="rotate(-0 230.48496 145.235313)">0.00</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="230.48496" y="145.235313" transform="rotate(-0 230.48496 145.235313)">0.00</text>
    </g>
    <g id="text_18">
     <g id="patch_4">
@@ -174,9 +173,9 @@ Q 270.038866 134.677031 270.038866 136.877031
 L 270.038866 147.522969 
 Q 270.038866 149.722969 272.238866 149.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="284.48496" y="145.235313" transform="rotate(-0 284.48496 145.235313)">0.18</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="284.48496" y="145.235313" transform="rotate(-0 284.48496 145.235313)">0.18</text>
    </g>
    <g id="text_19">
     <g id="patch_5">
@@ -190,9 +189,9 @@ Q 324.038866 134.677031 324.038866 136.877031
 L 324.038866 147.522969 
 Q 324.038866 149.722969 326.238866 149.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="338.48496" y="145.235313" transform="rotate(-0 338.48496 145.235313)">0.05</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="338.48496" y="145.235313" transform="rotate(-0 338.48496 145.235313)">0.05</text>
    </g>
    <g id="text_20">
     <g id="patch_6">
@@ -206,9 +205,9 @@ Q 378.038866 134.677031 378.038866 136.877031
 L 378.038866 147.522969 
 Q 378.038866 149.722969 380.238866 149.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="392.48496" y="145.235313" transform="rotate(-0 392.48496 145.235313)">0.09</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="392.48496" y="145.235313" transform="rotate(-0 392.48496 145.235313)">0.09</text>
    </g>
    <g id="text_21">
     <g id="patch_7">
@@ -222,9 +221,9 @@ Q 432.038866 134.677031 432.038866 136.877031
 L 432.038866 147.522969 
 Q 432.038866 149.722969 434.238866 149.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="446.48496" y="145.235313" transform="rotate(-0 446.48496 145.235313)">0.07</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="446.48496" y="145.235313" transform="rotate(-0 446.48496 145.235313)">0.07</text>
    </g>
    <g id="text_22">
     <g id="patch_8">
@@ -238,9 +237,9 @@ Q 486.038866 134.677031 486.038866 136.877031
 L 486.038866 147.522969 
 Q 486.038866 149.722969 488.238866 149.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="500.48496" y="145.235313" transform="rotate(-0 500.48496 145.235313)">0.06</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="500.48496" y="145.235313" transform="rotate(-0 500.48496 145.235313)">0.06</text>
    </g>
    <g id="text_23">
     <g id="patch_9">
@@ -254,9 +253,9 @@ Q 540.038866 134.677031 540.038866 136.877031
 L 540.038866 147.522969 
 Q 540.038866 149.722969 542.238866 149.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="554.48496" y="145.235313" transform="rotate(-0 554.48496 145.235313)">0.07</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="554.48496" y="145.235313" transform="rotate(-0 554.48496 145.235313)">0.07</text>
    </g>
    <g id="text_24">
     <g id="patch_10">
@@ -270,9 +269,9 @@ Q 594.038866 134.677031 594.038866 136.877031
 L 594.038866 147.522969 
 Q 594.038866 149.722969 596.238866 149.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="608.48496" y="145.235313" transform="rotate(-0 608.48496 145.235313)">0.08</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="608.48496" y="145.235313" transform="rotate(-0 608.48496 145.235313)">0.08</text>
    </g>
    <g id="text_25">
     <g id="patch_11">
@@ -286,9 +285,9 @@ Q 216.038866 188.677031 216.038866 190.877031
 L 216.038866 201.522969 
 Q 216.038866 203.722969 218.238866 203.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="230.48496" y="199.235313" transform="rotate(-0 230.48496 199.235313)">0.18</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="230.48496" y="199.235313" transform="rotate(-0 230.48496 199.235313)">0.18</text>
    </g>
    <g id="text_26">
     <g id="patch_12">
@@ -302,9 +301,9 @@ Q 270.038866 188.677031 270.038866 190.877031
 L 270.038866 201.522969 
 Q 270.038866 203.722969 272.238866 203.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="284.48496" y="199.235313" transform="rotate(-0 284.48496 199.235313)">0.00</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="284.48496" y="199.235313" transform="rotate(-0 284.48496 199.235313)">0.00</text>
    </g>
    <g id="text_27">
     <g id="patch_13">
@@ -318,9 +317,9 @@ Q 324.038866 188.677031 324.038866 190.877031
 L 324.038866 201.522969 
 Q 324.038866 203.722969 326.238866 203.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="338.48496" y="199.235313" transform="rotate(-0 338.48496 199.235313)">0.15</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="338.48496" y="199.235313" transform="rotate(-0 338.48496 199.235313)">0.15</text>
    </g>
    <g id="text_28">
     <g id="patch_14">
@@ -334,9 +333,9 @@ Q 378.038866 188.677031 378.038866 190.877031
 L 378.038866 201.522969 
 Q 378.038866 203.722969 380.238866 203.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="392.48496" y="199.235313" transform="rotate(-0 392.48496 199.235313)">0.19</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="392.48496" y="199.235313" transform="rotate(-0 392.48496 199.235313)">0.19</text>
    </g>
    <g id="text_29">
     <g id="patch_15">
@@ -350,9 +349,9 @@ Q 432.038866 188.677031 432.038866 190.877031
 L 432.038866 201.522969 
 Q 432.038866 203.722969 434.238866 203.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="446.48496" y="199.235313" transform="rotate(-0 446.48496 199.235313)">0.16</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="446.48496" y="199.235313" transform="rotate(-0 446.48496 199.235313)">0.16</text>
    </g>
    <g id="text_30">
     <g id="patch_16">
@@ -366,9 +365,9 @@ Q 486.038866 188.677031 486.038866 190.877031
 L 486.038866 201.522969 
 Q 486.038866 203.722969 488.238866 203.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="500.48496" y="199.235313" transform="rotate(-0 500.48496 199.235313)">0.14</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="500.48496" y="199.235313" transform="rotate(-0 500.48496 199.235313)">0.14</text>
    </g>
    <g id="text_31">
     <g id="patch_17">
@@ -382,9 +381,9 @@ Q 540.038866 188.677031 540.038866 190.877031
 L 540.038866 201.522969 
 Q 540.038866 203.722969 542.238866 203.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="554.48496" y="199.235313" transform="rotate(-0 554.48496 199.235313)">0.17</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="554.48496" y="199.235313" transform="rotate(-0 554.48496 199.235313)">0.17</text>
    </g>
    <g id="text_32">
     <g id="patch_18">
@@ -398,9 +397,9 @@ Q 594.038866 188.677031 594.038866 190.877031
 L 594.038866 201.522969 
 Q 594.038866 203.722969 596.238866 203.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="608.48496" y="199.235313" transform="rotate(-0 608.48496 199.235313)">0.18</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="608.48496" y="199.235313" transform="rotate(-0 608.48496 199.235313)">0.18</text>
    </g>
    <g id="text_33">
     <g id="patch_19">
@@ -414,9 +413,9 @@ Q 216.038866 242.677031 216.038866 244.877031
 L 216.038866 255.522969 
 Q 216.038866 257.722969 218.238866 257.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="230.48496" y="253.235313" transform="rotate(-0 230.48496 253.235313)">0.05</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="230.48496" y="253.235313" transform="rotate(-0 230.48496 253.235313)">0.05</text>
    </g>
    <g id="text_34">
     <g id="patch_20">
@@ -430,9 +429,9 @@ Q 270.038866 242.677031 270.038866 244.877031
 L 270.038866 255.522969 
 Q 270.038866 257.722969 272.238866 257.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="284.48496" y="253.235313" transform="rotate(-0 284.48496 253.235313)">0.15</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="284.48496" y="253.235313" transform="rotate(-0 284.48496 253.235313)">0.15</text>
    </g>
    <g id="text_35">
     <g id="patch_21">
@@ -446,9 +445,9 @@ Q 324.038866 242.677031 324.038866 244.877031
 L 324.038866 255.522969 
 Q 324.038866 257.722969 326.238866 257.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="338.48496" y="253.235313" transform="rotate(-0 338.48496 253.235313)">0.00</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="338.48496" y="253.235313" transform="rotate(-0 338.48496 253.235313)">0.00</text>
    </g>
    <g id="text_36">
     <g id="patch_22">
@@ -462,9 +461,9 @@ Q 378.038866 242.677031 378.038866 244.877031
 L 378.038866 255.522969 
 Q 378.038866 257.722969 380.238866 257.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="392.48496" y="253.235313" transform="rotate(-0 392.48496 253.235313)">0.05</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="392.48496" y="253.235313" transform="rotate(-0 392.48496 253.235313)">0.05</text>
    </g>
    <g id="text_37">
     <g id="patch_23">
@@ -478,9 +477,9 @@ Q 432.038866 242.677031 432.038866 244.877031
 L 432.038866 255.522969 
 Q 432.038866 257.722969 434.238866 257.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="446.48496" y="253.235313" transform="rotate(-0 446.48496 253.235313)">0.04</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="446.48496" y="253.235313" transform="rotate(-0 446.48496 253.235313)">0.04</text>
    </g>
    <g id="text_38">
     <g id="patch_24">
@@ -494,9 +493,9 @@ Q 486.038866 242.677031 486.038866 244.877031
 L 486.038866 255.522969 
 Q 486.038866 257.722969 488.238866 257.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="500.48496" y="253.235313" transform="rotate(-0 500.48496 253.235313)">0.03</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="500.48496" y="253.235313" transform="rotate(-0 500.48496 253.235313)">0.03</text>
    </g>
    <g id="text_39">
     <g id="patch_25">
@@ -510,9 +509,9 @@ Q 540.038866 242.677031 540.038866 244.877031
 L 540.038866 255.522969 
 Q 540.038866 257.722969 542.238866 257.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="554.48496" y="253.235313" transform="rotate(-0 554.48496 253.235313)">0.04</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="554.48496" y="253.235313" transform="rotate(-0 554.48496 253.235313)">0.04</text>
    </g>
    <g id="text_40">
     <g id="patch_26">
@@ -526,9 +525,9 @@ Q 594.038866 242.677031 594.038866 244.877031
 L 594.038866 255.522969 
 Q 594.038866 257.722969 596.238866 257.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="608.48496" y="253.235313" transform="rotate(-0 608.48496 253.235313)">0.05</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="608.48496" y="253.235313" transform="rotate(-0 608.48496 253.235313)">0.05</text>
    </g>
    <g id="text_41">
     <g id="patch_27">
@@ -542,9 +541,9 @@ Q 216.038866 296.677031 216.038866 298.877031
 L 216.038866 309.522969 
 Q 216.038866 311.722969 218.238866 311.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="230.48496" y="307.235313" transform="rotate(-0 230.48496 307.235313)">0.09</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="230.48496" y="307.235313" transform="rotate(-0 230.48496 307.235313)">0.09</text>
    </g>
    <g id="text_42">
     <g id="patch_28">
@@ -558,9 +557,9 @@ Q 270.038866 296.677031 270.038866 298.877031
 L 270.038866 309.522969 
 Q 270.038866 311.722969 272.238866 311.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="284.48496" y="307.235313" transform="rotate(-0 284.48496 307.235313)">0.19</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="284.48496" y="307.235313" transform="rotate(-0 284.48496 307.235313)">0.19</text>
    </g>
    <g id="text_43">
     <g id="patch_29">
@@ -574,9 +573,9 @@ Q 324.038866 296.677031 324.038866 298.877031
 L 324.038866 309.522969 
 Q 324.038866 311.722969 326.238866 311.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="338.48496" y="307.235313" transform="rotate(-0 338.48496 307.235313)">0.05</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="338.48496" y="307.235313" transform="rotate(-0 338.48496 307.235313)">0.05</text>
    </g>
    <g id="text_44">
     <g id="patch_30">
@@ -590,9 +589,9 @@ Q 378.038866 296.677031 378.038866 298.877031
 L 378.038866 309.522969 
 Q 378.038866 311.722969 380.238866 311.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="392.48496" y="307.235313" transform="rotate(-0 392.48496 307.235313)">0.00</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="392.48496" y="307.235313" transform="rotate(-0 392.48496 307.235313)">0.00</text>
    </g>
    <g id="text_45">
     <g id="patch_31">
@@ -606,9 +605,9 @@ Q 432.038866 296.677031 432.038866 298.877031
 L 432.038866 309.522969 
 Q 432.038866 311.722969 434.238866 311.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="446.48496" y="307.235313" transform="rotate(-0 446.48496 307.235313)">0.06</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="446.48496" y="307.235313" transform="rotate(-0 446.48496 307.235313)">0.06</text>
    </g>
    <g id="text_46">
     <g id="patch_32">
@@ -622,9 +621,9 @@ Q 486.038866 296.677031 486.038866 298.877031
 L 486.038866 309.522969 
 Q 486.038866 311.722969 488.238866 311.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="500.48496" y="307.235313" transform="rotate(-0 500.48496 307.235313)">0.07</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="500.48496" y="307.235313" transform="rotate(-0 500.48496 307.235313)">0.07</text>
    </g>
    <g id="text_47">
     <g id="patch_33">
@@ -638,9 +637,9 @@ Q 540.038866 296.677031 540.038866 298.877031
 L 540.038866 309.522969 
 Q 540.038866 311.722969 542.238866 311.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="554.48496" y="307.235313" transform="rotate(-0 554.48496 307.235313)">0.08</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="554.48496" y="307.235313" transform="rotate(-0 554.48496 307.235313)">0.08</text>
    </g>
    <g id="text_48">
     <g id="patch_34">
@@ -654,9 +653,9 @@ Q 594.038866 296.677031 594.038866 298.877031
 L 594.038866 309.522969 
 Q 594.038866 311.722969 596.238866 311.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="608.48496" y="307.235313" transform="rotate(-0 608.48496 307.235313)">0.08</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="608.48496" y="307.235313" transform="rotate(-0 608.48496 307.235313)">0.08</text>
    </g>
    <g id="text_49">
     <g id="patch_35">
@@ -670,9 +669,9 @@ Q 216.038866 350.677031 216.038866 352.877031
 L 216.038866 363.522969 
 Q 216.038866 365.722969 218.238866 365.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="230.48496" y="361.235313" transform="rotate(-0 230.48496 361.235313)">0.07</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="230.48496" y="361.235313" transform="rotate(-0 230.48496 361.235313)">0.07</text>
    </g>
    <g id="text_50">
     <g id="patch_36">
@@ -686,9 +685,9 @@ Q 270.038866 350.677031 270.038866 352.877031
 L 270.038866 363.522969 
 Q 270.038866 365.722969 272.238866 365.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="284.48496" y="361.235313" transform="rotate(-0 284.48496 361.235313)">0.16</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="284.48496" y="361.235313" transform="rotate(-0 284.48496 361.235313)">0.16</text>
    </g>
    <g id="text_51">
     <g id="patch_37">
@@ -702,9 +701,9 @@ Q 324.038866 350.677031 324.038866 352.877031
 L 324.038866 363.522969 
 Q 324.038866 365.722969 326.238866 365.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="338.48496" y="361.235313" transform="rotate(-0 338.48496 361.235313)">0.04</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="338.48496" y="361.235313" transform="rotate(-0 338.48496 361.235313)">0.04</text>
    </g>
    <g id="text_52">
     <g id="patch_38">
@@ -718,9 +717,9 @@ Q 378.038866 350.677031 378.038866 352.877031
 L 378.038866 363.522969 
 Q 378.038866 365.722969 380.238866 365.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="392.48496" y="361.235313" transform="rotate(-0 392.48496 361.235313)">0.06</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="392.48496" y="361.235313" transform="rotate(-0 392.48496 361.235313)">0.06</text>
    </g>
    <g id="text_53">
     <g id="patch_39">
@@ -734,9 +733,9 @@ Q 432.038866 350.677031 432.038866 352.877031
 L 432.038866 363.522969 
 Q 432.038866 365.722969 434.238866 365.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="446.48496" y="361.235313" transform="rotate(-0 446.48496 361.235313)">0.00</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="446.48496" y="361.235313" transform="rotate(-0 446.48496 361.235313)">0.00</text>
    </g>
    <g id="text_54">
     <g id="patch_40">
@@ -750,9 +749,9 @@ Q 486.038866 350.677031 486.038866 352.877031
 L 486.038866 363.522969 
 Q 486.038866 365.722969 488.238866 365.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="500.48496" y="361.235313" transform="rotate(-0 500.48496 361.235313)">0.04</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="500.48496" y="361.235313" transform="rotate(-0 500.48496 361.235313)">0.04</text>
    </g>
    <g id="text_55">
     <g id="patch_41">
@@ -766,9 +765,9 @@ Q 540.038866 350.677031 540.038866 352.877031
 L 540.038866 363.522969 
 Q 540.038866 365.722969 542.238866 365.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="554.48496" y="361.235313" transform="rotate(-0 554.48496 361.235313)">0.05</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="554.48496" y="361.235313" transform="rotate(-0 554.48496 361.235313)">0.05</text>
    </g>
    <g id="text_56">
     <g id="patch_42">
@@ -782,9 +781,9 @@ Q 594.038866 350.677031 594.038866 352.877031
 L 594.038866 363.522969 
 Q 594.038866 365.722969 596.238866 365.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="608.48496" y="361.235313" transform="rotate(-0 608.48496 361.235313)">0.06</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="608.48496" y="361.235313" transform="rotate(-0 608.48496 361.235313)">0.06</text>
    </g>
    <g id="text_57">
     <g id="patch_43">
@@ -798,9 +797,9 @@ Q 216.038866 404.677031 216.038866 406.877031
 L 216.038866 417.522969 
 Q 216.038866 419.722969 218.238866 419.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="230.48496" y="415.235313" transform="rotate(-0 230.48496 415.235313)">0.06</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="230.48496" y="415.235313" transform="rotate(-0 230.48496 415.235313)">0.06</text>
    </g>
    <g id="text_58">
     <g id="patch_44">
@@ -814,9 +813,9 @@ Q 270.038866 404.677031 270.038866 406.877031
 L 270.038866 417.522969 
 Q 270.038866 419.722969 272.238866 419.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="284.48496" y="415.235313" transform="rotate(-0 284.48496 415.235313)">0.14</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="284.48496" y="415.235313" transform="rotate(-0 284.48496 415.235313)">0.14</text>
    </g>
    <g id="text_59">
     <g id="patch_45">
@@ -830,9 +829,9 @@ Q 324.038866 404.677031 324.038866 406.877031
 L 324.038866 417.522969 
 Q 324.038866 419.722969 326.238866 419.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="338.48496" y="415.235313" transform="rotate(-0 338.48496 415.235313)">0.03</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="338.48496" y="415.235313" transform="rotate(-0 338.48496 415.235313)">0.03</text>
    </g>
    <g id="text_60">
     <g id="patch_46">
@@ -846,9 +845,9 @@ Q 378.038866 404.677031 378.038866 406.877031
 L 378.038866 417.522969 
 Q 378.038866 419.722969 380.238866 419.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="392.48496" y="415.235313" transform="rotate(-0 392.48496 415.235313)">0.07</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="392.48496" y="415.235313" transform="rotate(-0 392.48496 415.235313)">0.07</text>
    </g>
    <g id="text_61">
     <g id="patch_47">
@@ -862,9 +861,9 @@ Q 432.038866 404.677031 432.038866 406.877031
 L 432.038866 417.522969 
 Q 432.038866 419.722969 434.238866 419.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="446.48496" y="415.235313" transform="rotate(-0 446.48496 415.235313)">0.04</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="446.48496" y="415.235313" transform="rotate(-0 446.48496 415.235313)">0.04</text>
    </g>
    <g id="text_62">
     <g id="patch_48">
@@ -878,9 +877,9 @@ Q 486.038866 404.677031 486.038866 406.877031
 L 486.038866 417.522969 
 Q 486.038866 419.722969 488.238866 419.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="500.48496" y="415.235313" transform="rotate(-0 500.48496 415.235313)">0.00</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="500.48496" y="415.235313" transform="rotate(-0 500.48496 415.235313)">0.00</text>
    </g>
    <g id="text_63">
     <g id="patch_49">
@@ -894,9 +893,9 @@ Q 540.038866 404.677031 540.038866 406.877031
 L 540.038866 417.522969 
 Q 540.038866 419.722969 542.238866 419.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="554.48496" y="415.235313" transform="rotate(-0 554.48496 415.235313)">0.05</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="554.48496" y="415.235313" transform="rotate(-0 554.48496 415.235313)">0.05</text>
    </g>
    <g id="text_64">
     <g id="patch_50">
@@ -910,9 +909,9 @@ Q 594.038866 404.677031 594.038866 406.877031
 L 594.038866 417.522969 
 Q 594.038866 419.722969 596.238866 419.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="608.48496" y="415.235313" transform="rotate(-0 608.48496 415.235313)">0.05</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="608.48496" y="415.235313" transform="rotate(-0 608.48496 415.235313)">0.05</text>
    </g>
    <g id="text_65">
     <g id="patch_51">
@@ -926,9 +925,9 @@ Q 216.038866 458.677031 216.038866 460.877031
 L 216.038866 471.522969 
 Q 216.038866 473.722969 218.238866 473.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="230.48496" y="469.235313" transform="rotate(-0 230.48496 469.235313)">0.07</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="230.48496" y="469.235313" transform="rotate(-0 230.48496 469.235313)">0.07</text>
    </g>
    <g id="text_66">
     <g id="patch_52">
@@ -942,9 +941,9 @@ Q 270.038866 458.677031 270.038866 460.877031
 L 270.038866 471.522969 
 Q 270.038866 473.722969 272.238866 473.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="284.48496" y="469.235313" transform="rotate(-0 284.48496 469.235313)">0.17</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="284.48496" y="469.235313" transform="rotate(-0 284.48496 469.235313)">0.17</text>
    </g>
    <g id="text_67">
     <g id="patch_53">
@@ -958,9 +957,9 @@ Q 324.038866 458.677031 324.038866 460.877031
 L 324.038866 471.522969 
 Q 324.038866 473.722969 326.238866 473.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="338.48496" y="469.235313" transform="rotate(-0 338.48496 469.235313)">0.04</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="338.48496" y="469.235313" transform="rotate(-0 338.48496 469.235313)">0.04</text>
    </g>
    <g id="text_68">
     <g id="patch_54">
@@ -974,9 +973,9 @@ Q 378.038866 458.677031 378.038866 460.877031
 L 378.038866 471.522969 
 Q 378.038866 473.722969 380.238866 473.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="392.48496" y="469.235313" transform="rotate(-0 392.48496 469.235313)">0.08</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="392.48496" y="469.235313" transform="rotate(-0 392.48496 469.235313)">0.08</text>
    </g>
    <g id="text_69">
     <g id="patch_55">
@@ -990,9 +989,9 @@ Q 432.038866 458.677031 432.038866 460.877031
 L 432.038866 471.522969 
 Q 432.038866 473.722969 434.238866 473.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="446.48496" y="469.235313" transform="rotate(-0 446.48496 469.235313)">0.05</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="446.48496" y="469.235313" transform="rotate(-0 446.48496 469.235313)">0.05</text>
    </g>
    <g id="text_70">
     <g id="patch_56">
@@ -1006,9 +1005,9 @@ Q 486.038866 458.677031 486.038866 460.877031
 L 486.038866 471.522969 
 Q 486.038866 473.722969 488.238866 473.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="500.48496" y="469.235313" transform="rotate(-0 500.48496 469.235313)">0.05</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="500.48496" y="469.235313" transform="rotate(-0 500.48496 469.235313)">0.05</text>
    </g>
    <g id="text_71">
     <g id="patch_57">
@@ -1022,9 +1021,9 @@ Q 540.038866 458.677031 540.038866 460.877031
 L 540.038866 471.522969 
 Q 540.038866 473.722969 542.238866 473.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="554.48496" y="469.235313" transform="rotate(-0 554.48496 469.235313)">0.00</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="554.48496" y="469.235313" transform="rotate(-0 554.48496 469.235313)">0.00</text>
    </g>
    <g id="text_72">
     <g id="patch_58">
@@ -1038,9 +1037,9 @@ Q 594.038866 458.677031 594.038866 460.877031
 L 594.038866 471.522969 
 Q 594.038866 473.722969 596.238866 473.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="608.48496" y="469.235313" transform="rotate(-0 608.48496 469.235313)">0.07</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="608.48496" y="469.235313" transform="rotate(-0 608.48496 469.235313)">0.07</text>
    </g>
    <g id="text_73">
     <g id="patch_59">
@@ -1054,9 +1053,9 @@ Q 216.038866 512.677031 216.038866 514.877031
 L 216.038866 525.522969 
 Q 216.038866 527.722969 218.238866 527.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="230.48496" y="523.235313" transform="rotate(-0 230.48496 523.235313)">0.08</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="230.48496" y="523.235313" transform="rotate(-0 230.48496 523.235313)">0.08</text>
    </g>
    <g id="text_74">
     <g id="patch_60">
@@ -1070,9 +1069,9 @@ Q 270.038866 512.677031 270.038866 514.877031
 L 270.038866 525.522969 
 Q 270.038866 527.722969 272.238866 527.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="284.48496" y="523.235313" transform="rotate(-0 284.48496 523.235313)">0.18</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="284.48496" y="523.235313" transform="rotate(-0 284.48496 523.235313)">0.18</text>
    </g>
    <g id="text_75">
     <g id="patch_61">
@@ -1086,9 +1085,9 @@ Q 324.038866 512.677031 324.038866 514.877031
 L 324.038866 525.522969 
 Q 324.038866 527.722969 326.238866 527.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="338.48496" y="523.235313" transform="rotate(-0 338.48496 523.235313)">0.05</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="338.48496" y="523.235313" transform="rotate(-0 338.48496 523.235313)">0.05</text>
    </g>
    <g id="text_76">
     <g id="patch_62">
@@ -1102,9 +1101,9 @@ Q 378.038866 512.677031 378.038866 514.877031
 L 378.038866 525.522969 
 Q 378.038866 527.722969 380.238866 527.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="392.48496" y="523.235313" transform="rotate(-0 392.48496 523.235313)">0.08</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="392.48496" y="523.235313" transform="rotate(-0 392.48496 523.235313)">0.08</text>
    </g>
    <g id="text_77">
     <g id="patch_63">
@@ -1118,9 +1117,9 @@ Q 432.038866 512.677031 432.038866 514.877031
 L 432.038866 525.522969 
 Q 432.038866 527.722969 434.238866 527.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="446.48496" y="523.235313" transform="rotate(-0 446.48496 523.235313)">0.06</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="446.48496" y="523.235313" transform="rotate(-0 446.48496 523.235313)">0.06</text>
    </g>
    <g id="text_78">
     <g id="patch_64">
@@ -1134,9 +1133,9 @@ Q 486.038866 512.677031 486.038866 514.877031
 L 486.038866 525.522969 
 Q 486.038866 527.722969 488.238866 527.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="500.48496" y="523.235313" transform="rotate(-0 500.48496 523.235313)">0.05</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="500.48496" y="523.235313" transform="rotate(-0 500.48496 523.235313)">0.05</text>
    </g>
    <g id="text_79">
     <g id="patch_65">
@@ -1150,9 +1149,9 @@ Q 540.038866 512.677031 540.038866 514.877031
 L 540.038866 525.522969 
 Q 540.038866 527.722969 542.238866 527.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="554.48496" y="523.235313" transform="rotate(-0 554.48496 523.235313)">0.07</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="554.48496" y="523.235313" transform="rotate(-0 554.48496 523.235313)">0.07</text>
    </g>
    <g id="text_80">
     <g id="patch_66">
@@ -1166,9 +1165,9 @@ Q 594.038866 512.677031 594.038866 514.877031
 L 594.038866 525.522969 
 Q 594.038866 527.722969 596.238866 527.722969 
 z
-" style="fill: var(--theme-071320, #071320); opacity: 0.86"/>
+" style="fill: #ffffff; opacity: 0.86"/>
     </g>
-    <text style="font-size: 11px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="608.48496" y="523.235313" transform="rotate(-0 608.48496 523.235313)">0.00</text>
+    <text style="font-size: 11px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="608.48496" y="523.235313" transform="rotate(-0 608.48496 523.235313)">0.00</text>
    </g>
   </g>
   <g id="axes_2">
@@ -1182,105 +1181,105 @@ z
 " style="fill: none"/>
    </g>
    <image xlink:href="data:image/png;base64,
-iVBORw0KGgoAAAANSUhEUgAAABUAAAGwCAYAAABGsS5/AAABxElEQVR4nO2cwY3kMAwE5d52HhfFBnH5x3O7uBzUj0EVAyhALoNky5h5/nz//TmXK7eB/0vo/Wr6XofmOvEIPZ/yTJsWfPwIvV61S4Hf037ZULj2s4DWhgK2nwW0ed2kwfbr0ou1nwW0ziiw/SygtUuR7X9518e1nwW0ziiw/SygdUax7b/g40fo9aoNBfye1oYCtp8FtHm968PazwJaoznZflx6ufazgNalF2w/C2jtUmz7BR8/Qq9XbSjXK2xozVFk+3FGce1nAa0zCmw/C2jtUmj7rx+4sfazgNYZBbafBbT+5I5sP36P4trPAlqXXrb9F3z8CL1ePeffdWiuE4/Q8ynPtM9z/Y+wzuccP2xobShg+1lA+zzOKKz9LKA9xxnFtf/YULj2s4DWtQdsPwtozVFk+8eLGa79LKB17QHbzwJacxTZ/mOO4trPAlrXHrD9LKA1R5HtH3MU134W0NpQyPaPDYVrPwtofaXA9rOA1hlFtn+cUVz7WUDrXR/YfhbQ+vGAbP/x4wHXfhbQuvaA7WcBrTmKbP+Yo7j2s4DWtQdsPwtozVFk+485ims/C2hde8D2s4DWHEW2f8xRXPtZQH8BBtomw8ZU1pgAAAAASUVORK5CYII=" id="imagece9d3b14c0" transform="scale(1 -1) translate(0 -432)" x="657" y="-115" width="21" height="432"/>
+iVBORw0KGgoAAAANSUhEUgAAABUAAAGwCAYAAABGsS5/AAABxUlEQVR4nO2aQW4EIRADWcv//220hwAT5Q/tw8jlB5TEFOpuYD7f78+zhqNp4H+AzsfPmYdqHrmArpeI8nM+41CNExfQ9ZZv6kuVKrb/3OblC+h4zNgzHnVDzdjTbP8yofTaVwJqelSxfSWgpkdV27/NyxfQ8ZixZzzqhpqxp9v+p3j5AjoeU1CK96mZUIrtKwH1c+lRtfaVgJoeNR7NIxf2q0XpNVAz9hTbVwJqjubd9lfx8gV0PGZLjUfdUF+eOIvtPzwe9NpXAmp6VLF9JaBmSzXbv/SoXvtKQE1BKbavBNT8Klpt/zQvX0DHY8ae4n1qCkqxfSWgPr+nePkCOh7v3/nXA40TF9AViCko41E31HvTo2rtKwH1oUcV298Mvb32lYCasafYvhJQc45qtn/oUb32lYCaLVVsXwmomaSb7Z/NTW+tfSWgpqAU21cCasaeZvubm95e+0pATUEZj+aRC/vVovQaqOlRxfaVgJoe1Wx/88dMr30loOaPmWL7SkDNXV+z/cMDd699JaCmRxXbVwJqelSz/UOP6rWvBNQUlGL7SkDN2NNsf3PX12tfCagZe4rtKwE1T5zN9g/nqF77SkD/AG2rpej9eRCFAAAAAElFTkSuQmCC" id="image16890b0483" transform="scale(1 -1) translate(0 -432)" x="657" y="-115" width="21" height="432"/>
    <g id="matplotlib.axis_3"/>
    <g id="matplotlib.axis_4">
     <g id="ytick_9">
      <g id="line2d_17">
       <defs>
-       <path id="mc689478950" d="M 0 0 
+       <path id="mcf8accfde4" d="M 0 0
 L 3.5 0 
-" style="stroke: var(--theme-a9bccb, #a9bccb); stroke-width: 0.8"/>
+" style="stroke: #4b5048; stroke-width: 0.8"/>
       </defs>
       <g>
-       <use xlink:href="#mc689478950" x="678.31056" y="547.2" style="fill: var(--theme-a9bccb, #a9bccb); stroke: var(--theme-a9bccb, #a9bccb); stroke-width: 0.8"/>
+       <use xlink:href="#mcf8accfde4" x="678.31056" y="547.2" style="fill: #4b5048; stroke: #4b5048; stroke-width: 0.8"/>
       </g>
      </g>
      <g id="text_81">
-      <text style="font-size: 13px; font-family: Arial, sans-serif; text-anchor: start; fill: var(--theme-a9bccb, #a9bccb)" x="685.31056" y="552.138984" transform="rotate(-0 685.31056 552.138984)">0.000%</text>
+      <text style="font-size: 13px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: start; fill: #4b5048" x="685.31056" y="552.138984" transform="rotate(-0 685.31056 552.138984)">0.000%</text>
      </g>
     </g>
     <g id="ytick_10">
      <g id="line2d_18">
       <g>
-       <use xlink:href="#mc689478950" x="678.31056" y="489.48271" style="fill: var(--theme-a9bccb, #a9bccb); stroke: var(--theme-a9bccb, #a9bccb); stroke-width: 0.8"/>
+       <use xlink:href="#mcf8accfde4" x="678.31056" y="489.48271" style="fill: #4b5048; stroke: #4b5048; stroke-width: 0.8"/>
       </g>
      </g>
      <g id="text_82">
-      <text style="font-size: 13px; font-family: Arial, sans-serif; text-anchor: start; fill: var(--theme-a9bccb, #a9bccb)" x="685.31056" y="494.421694" transform="rotate(-0 685.31056 494.421694)">0.025%</text>
+      <text style="font-size: 13px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: start; fill: #4b5048" x="685.31056" y="494.421694" transform="rotate(-0 685.31056 494.421694)">0.025%</text>
      </g>
     </g>
     <g id="ytick_11">
      <g id="line2d_19">
       <g>
-       <use xlink:href="#mc689478950" x="678.31056" y="431.765419" style="fill: var(--theme-a9bccb, #a9bccb); stroke: var(--theme-a9bccb, #a9bccb); stroke-width: 0.8"/>
+       <use xlink:href="#mcf8accfde4" x="678.31056" y="431.765419" style="fill: #4b5048; stroke: #4b5048; stroke-width: 0.8"/>
       </g>
      </g>
      <g id="text_83">
-      <text style="font-size: 13px; font-family: Arial, sans-serif; text-anchor: start; fill: var(--theme-a9bccb, #a9bccb)" x="685.31056" y="436.704404" transform="rotate(-0 685.31056 436.704404)">0.050%</text>
+      <text style="font-size: 13px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: start; fill: #4b5048" x="685.31056" y="436.704404" transform="rotate(-0 685.31056 436.704404)">0.050%</text>
      </g>
     </g>
     <g id="ytick_12">
      <g id="line2d_20">
       <g>
-       <use xlink:href="#mc689478950" x="678.31056" y="374.048129" style="fill: var(--theme-a9bccb, #a9bccb); stroke: var(--theme-a9bccb, #a9bccb); stroke-width: 0.8"/>
+       <use xlink:href="#mcf8accfde4" x="678.31056" y="374.048129" style="fill: #4b5048; stroke: #4b5048; stroke-width: 0.8"/>
       </g>
      </g>
      <g id="text_84">
-      <text style="font-size: 13px; font-family: Arial, sans-serif; text-anchor: start; fill: var(--theme-a9bccb, #a9bccb)" x="685.31056" y="378.987113" transform="rotate(-0 685.31056 378.987113)">0.075%</text>
+      <text style="font-size: 13px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: start; fill: #4b5048" x="685.31056" y="378.987113" transform="rotate(-0 685.31056 378.987113)">0.075%</text>
      </g>
     </g>
     <g id="ytick_13">
      <g id="line2d_21">
       <g>
-       <use xlink:href="#mc689478950" x="678.31056" y="316.330839" style="fill: var(--theme-a9bccb, #a9bccb); stroke: var(--theme-a9bccb, #a9bccb); stroke-width: 0.8"/>
+       <use xlink:href="#mcf8accfde4" x="678.31056" y="316.330839" style="fill: #4b5048; stroke: #4b5048; stroke-width: 0.8"/>
       </g>
      </g>
      <g id="text_85">
-      <text style="font-size: 13px; font-family: Arial, sans-serif; text-anchor: start; fill: var(--theme-a9bccb, #a9bccb)" x="685.31056" y="321.269823" transform="rotate(-0 685.31056 321.269823)">0.100%</text>
+      <text style="font-size: 13px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: start; fill: #4b5048" x="685.31056" y="321.269823" transform="rotate(-0 685.31056 321.269823)">0.100%</text>
      </g>
     </g>
     <g id="ytick_14">
      <g id="line2d_22">
       <g>
-       <use xlink:href="#mc689478950" x="678.31056" y="258.613548" style="fill: var(--theme-a9bccb, #a9bccb); stroke: var(--theme-a9bccb, #a9bccb); stroke-width: 0.8"/>
+       <use xlink:href="#mcf8accfde4" x="678.31056" y="258.613548" style="fill: #4b5048; stroke: #4b5048; stroke-width: 0.8"/>
       </g>
      </g>
      <g id="text_86">
-      <text style="font-size: 13px; font-family: Arial, sans-serif; text-anchor: start; fill: var(--theme-a9bccb, #a9bccb)" x="685.31056" y="263.552533" transform="rotate(-0 685.31056 263.552533)">0.125%</text>
+      <text style="font-size: 13px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: start; fill: #4b5048" x="685.31056" y="263.552533" transform="rotate(-0 685.31056 263.552533)">0.125%</text>
      </g>
     </g>
     <g id="ytick_15">
      <g id="line2d_23">
       <g>
-       <use xlink:href="#mc689478950" x="678.31056" y="200.896258" style="fill: var(--theme-a9bccb, #a9bccb); stroke: var(--theme-a9bccb, #a9bccb); stroke-width: 0.8"/>
+       <use xlink:href="#mcf8accfde4" x="678.31056" y="200.896258" style="fill: #4b5048; stroke: #4b5048; stroke-width: 0.8"/>
       </g>
      </g>
      <g id="text_87">
-      <text style="font-size: 13px; font-family: Arial, sans-serif; text-anchor: start; fill: var(--theme-a9bccb, #a9bccb)" x="685.31056" y="205.835242" transform="rotate(-0 685.31056 205.835242)">0.150%</text>
+      <text style="font-size: 13px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: start; fill: #4b5048" x="685.31056" y="205.835242" transform="rotate(-0 685.31056 205.835242)">0.150%</text>
      </g>
     </g>
     <g id="ytick_16">
      <g id="line2d_24">
       <g>
-       <use xlink:href="#mc689478950" x="678.31056" y="143.178968" style="fill: var(--theme-a9bccb, #a9bccb); stroke: var(--theme-a9bccb, #a9bccb); stroke-width: 0.8"/>
+       <use xlink:href="#mcf8accfde4" x="678.31056" y="143.178968" style="fill: #4b5048; stroke: #4b5048; stroke-width: 0.8"/>
       </g>
      </g>
      <g id="text_88">
-      <text style="font-size: 13px; font-family: Arial, sans-serif; text-anchor: start; fill: var(--theme-a9bccb, #a9bccb)" x="685.31056" y="148.117952" transform="rotate(-0 685.31056 148.117952)">0.175%</text>
+      <text style="font-size: 13px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: start; fill: #4b5048" x="685.31056" y="148.117952" transform="rotate(-0 685.31056 148.117952)">0.175%</text>
      </g>
     </g>
     <g id="text_89">
-     <text style="font-size: 13px; font-family: Arial, sans-serif; text-anchor: middle; fill: var(--theme-eef4f9, #eef4f9)" x="748.757123" y="331.2" transform="rotate(-90 748.757123 331.2)">Differing fraction</text>
+     <text style="font-size: 13px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: middle; fill: #161915" x="748.757123" y="331.2" transform="rotate(-90 748.757123 331.2)">Differing fraction</text>
     </g>
    </g>
    <g id="LineCollection_1"/>
   </g>
   <g id="text_90">
-   <text style="font-weight: 700; font-size: 21px; font-family: Arial, sans-serif; text-anchor: start; fill: var(--theme-eef4f9, #eef4f9)" x="63.36" y="44.756719" transform="rotate(-0 63.36 44.756719)">Eight samples, compared at callable positions</text>
+   <text style="font-weight: 700; font-size: 21px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: start; fill: #161915" x="63.36" y="44.756719" transform="rotate(-0 63.36 44.756719)">Eight samples, compared at callable positions</text>
   </g>
   <g id="text_91">
-   <text style="font-size: 12px; font-family: Arial, sans-serif; text-anchor: start; fill: var(--theme-a9bccb, #a9bccb)" x="63.36" y="72" transform="rotate(-0 63.36 72)">p-distance = differing bases / paired A/C/G/T sites</text>
+   <text style="font-size: 12px; font-family: 'Type Light Sans', Arial, sans-serif; text-anchor: start; fill: #4b5048" x="63.36" y="72" transform="rotate(-0 63.36 72)">p-distance = differing bases / paired A/C/G/T sites</text>
   </g>
  </g>
  <defs>
@@ -1288,4 +1287,5 @@ L 3.5 0
    <rect x="203.48496" y="115.2" width="432" height="432"/>
   </clipPath>
  </defs>
+<style id="bioseq-figure-type">@font-face{font-family:'Type Light Sans';src:url(data:font/woff2;base64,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) format('woff2');}</style>
 </svg>

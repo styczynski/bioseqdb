@@ -33,6 +33,17 @@ class SvgPaintReferences(unittest.TestCase):
         self.assertNotIn('--theme-ffaadd', themed)
         self.assertEqual(theme_svg(themed), themed)
 
+    def test_accented_svg_labels_share_hue_with_unfiltered_marks(self):
+        svg = ('<svg><g fill="#74c8a8"><text>Inherited label</text>'
+               '<path d="M0 0h8"/></g><text style="fill: #f4894f">Direct label</text>'
+               '<text fill="#eef4f9">Neutral label</text></svg>')
+        themed = theme_svg(svg)
+        self.assertIn('[fill="var(--theme-74c8a8, #74c8a8)"]', themed)
+        self.assertIn('[style*="fill: var(--theme-f4894f, #f4894f)"]', themed)
+        self.assertNotIn('[fill="var(--theme-eef4f9, #eef4f9)"]', themed)
+        self.assertIn('<path d="M0 0h8"/>', themed)
+        self.assertEqual(theme_svg(themed), themed)
+
     def test_explicit_scientific_palette_survives_regeneration(self):
         svg = ('<svg data-bioseq-palette="explicit">'
                '<style id="bioseq-light-palette">@media(prefers-color-scheme:light)'

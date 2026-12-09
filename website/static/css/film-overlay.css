@@ -1,0 +1,68 @@
+.film-window {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #d7d7d7;
+}
+
+.film-window > video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: grayscale(1) contrast(1.16);
+}
+
+.landing-design-page .ld-s0148 > .film-window {
+  position: absolute;
+  inset: 0;
+}
+
+.film-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+  color: #91fe04;
+  background-image: radial-gradient(circle, rgb(255 255 255 / 54%) .8px, transparent 1px);
+  background-size: 15px 15px;
+}
+
+/* Distinguish the instrument footage from the lime specimen display. */
+.ld-s0148 .film-overlay { color: #be21fb; }
+
+.film-overlay svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+}
+
+.film-overlay path { vector-effect: non-scaling-stroke; }
+.film-guides { color: #fff; opacity: .8; }
+.film-track { opacity: .66; }
+.film-nodes { fill: currentColor; }
+.film-reticle { stroke-width: 1.6; }
+.film-pulse { stroke-width: 2; stroke-dasharray: 4 46; }
+
+@keyframes film-signal {
+  to { stroke-dashoffset: -50; }
+}
+
+@keyframes film-focus {
+  0%, 15%, 100% { transform: translate(-8px, 2px); }
+  46%, 60% { transform: translate(10px, -6px); }
+  80% { transform: translate(1px, -1px); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .film-window[data-film-active] .film-pulse {
+    animation: film-signal 4s linear infinite;
+  }
+
+  .film-window[data-film-active] :is(.film-reticle, .film-trace) {
+    animation: film-focus 10s ease-in-out infinite;
+  }
+}
