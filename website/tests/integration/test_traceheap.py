@@ -63,9 +63,14 @@ def main() -> None:
                 destination = prefix / Path(setting(option)).relative_to("/")
                 if not destination.resolve().is_relative_to(prefix):
                     raise ValueError("PostgreSQL install destination escapes private prefix")
-            run(["make", "-C", str(demo), f"PG_CONFIG={config}", "-j2"])
-            run(["make", "-C", str(demo), f"PG_CONFIG={config}",
-                 f"DESTDIR={prefix}", "install"])
+            make = ["make", "-C", str(demo), f"PG_CONFIG={config}"]
+            if sys.platform == "darwin":
+                # PGXS can retain the SDK path from the machine that packaged PostgreSQL.
+                sdk = subprocess.check_output(
+                    ["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True).strip()
+                make.append(f"PG_SYSROOT={sdk}")
+            run([*make, "-j2"])
+            run([*make, f"DESTDIR={prefix}", "install"])
             run([sys.executable, str(ROOT / "cmake/run_private_postgres.py"),
                  "--pg-bin-dir", str(private_bin), "--database", "traceheap_tutorial",
                  "--log-dir", str(output / "cluster"), "--disable-prepared-transactions",

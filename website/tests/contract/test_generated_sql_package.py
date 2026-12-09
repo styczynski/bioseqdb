@@ -406,6 +406,19 @@ def _verify_c_symbol_naming(manifest: dict[str, Any], source: Path) -> None:
     if not isinstance(owners, list):
         raise RuntimeError(f"{source}: c_symbol_owners must be an array")
 
+    # The renderer ranks every function and procedure sharing a name by stable
+    # identity. Only these two arity dispatchers share an entry point.
+    by_name: dict[str, list[tuple[str, str]]] = {}
+    for entity in manifest["entities"]:
+        if entity["kind"] in {"function", "procedure"}:
+            by_name.setdefault(entity["name"], []).append(
+                (entity["stable_identity"], entity["routine_identity"]))
+    expected_symbols: dict[str, str] = {}
+    for name, routines in by_name.items():
+        split = len(routines) > 1 and name not in {"from_array", "mmsearch"}
+        for rank, (_, identity) in enumerate(sorted(routines)):
+            expected_symbols[identity] = f"{name}_overload_{rank}" if split else name
+
     standardized_name = re.compile(r"[a-z_][a-z0-9_]*")
     for index, raw_owner in enumerate(owners):
         if not isinstance(raw_owner, dict):
@@ -433,9 +446,7 @@ def _verify_c_symbol_naming(manifest: dict[str, Any], source: Path) -> None:
                 "nonstandard fmgr-info symbol"
             )
         for identity in identities:
-            qualified = identity.partition("(")[0]
-            leaf = qualified.rsplit(".", 1)[-1]
-            if leaf != symbol:
+            if expected_symbols.get(identity) != symbol:
                 raise RuntimeError(
                     f"{source}: SQL routine {identity!r} is bound to "
                     f"nonstandard C symbol {symbol!r}"

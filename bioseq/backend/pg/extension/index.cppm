@@ -979,6 +979,9 @@ float divergence(
     .parallel = bioseq::sql::parallel_safety::safe,
     .support = "bioseq_placeholder_support",
 })]]
+[[bioseq_sql::result({
+    .sql_type = bioseq::sql::custom_type<"bioseq.seq">,
+})]]
 /**
  * @brief CIGAR operations for the current mmsearch alignment.
  * The operations describe matches, mismatches and gaps when base alignment ran.
@@ -1011,9 +1014,6 @@ float divergence(
  * ROLLBACK;
  * ```
 */
-[[bioseq_sql::result({
-    .sql_type = bioseq::sql::custom_type<"bioseq.seq">,
-})]]
 Datum cigar(
         [[bioseq_sql::param({
             .sql_type = bioseq::sql::pg::anyelement,
