@@ -8,6 +8,16 @@ if(NOT BIOSEQ_BUILD_WEBSITE)
   return()
 endif()
 
+get_directory_property(_website_all_coordinates
+  DIRECTORY "${CMAKE_SOURCE_DIR}/bioseq"
+  DEFINITION BIOSEQ_TEMPLATE_FLATTEN_HAS_ALL_COORDINATES)
+if(NOT _website_all_coordinates)
+  message(FATAL_ERROR
+    "The website's runnable sequence examples use 8-, 16-, 32-, and 64-bit "
+    "storage widths. Configure with -DBIOSEQ_TEMPLATE_FLATTEN_PROFILE=all_coordinates "
+    "or another profile that includes all storage widths.")
+endif()
+
 # --- Generator + extension handles --------------------------------------------
 # The reusable isolated generator (GCC 16.1/libstdc++) is provisioned by the
 # root via bioseq_codegen.cmake. bioseq_codegen_project is the ExternalProject
@@ -1038,6 +1048,7 @@ file(WRITE "${_cluster_child}"
 "  --sql-manifest '${_cache_extension_sql_manifest}' \\\n"
 "  --sql-manifest '${_bioseq_extension_sql_manifest}' \\\n"
 "  --sql-documentation-manifest '${_bioseq_settings_documentation_manifest}' \\\n"
+"  --fixture-read-approvals '${_source_dir}/tests/fixtures/file-read-examples.sha256' \\\n"
 "  --cpp-entities '${_cpp_entities}' --sql-entities '${_sql_entities}' \\\n"
 "  --base-path '${_base_path}' --source-revision '${_revision}' \\\n"
 "  --staged-extension-sha256 \"$STAGED_EXTENSION_SHA256\" \\\n"
@@ -1086,6 +1097,7 @@ add_custom_command(
           "${_bioseq_extension_sql_manifest}"
           "${_bioseq_settings_documentation_manifest}"
           "${_landing_fasta}" "${_readme_fasta}" "${_seqkit_fasta}" "${_scoring_fasta}"
+          "${_source_dir}/tests/fixtures/file-read-examples.sha256"
           "${CMAKE_CURRENT_SOURCE_DIR}/tests/contract/test_sql_documentation_coverage.py"
           "${CMAKE_CURRENT_SOURCE_DIR}/tests/contract/test_setting_documentation.py"
           "${_source_dir}/tests/integration/test_external_example_acl.py"

@@ -35,7 +35,19 @@ import bioseq.postgres.table.sql_rows;
 
 export namespace bioseq::pg::sql_routines {
 
-/** Internal alignment status is populated by the owning custom scan. */
+/** Internal alignment status is populated by the owning custom scan.
+ *
+ * ```sql
+ * -- Read the export status recorded for each matching alignment.
+ * BEGIN;
+ * SET LOCAL bioseq.index.insert_maintenance.enabled = off;
+ * SELECT bioseq.create_sample_table('doc_alignment_targets', 1, 512, 'dna4', 42);
+ * SELECT bioseq_internal.export_alignment_status(t.seq) AS export_status
+ * FROM doc_alignment_targets AS t CROSS JOIN doc_alignment_targets AS q
+ * WHERE public.mmsearch(t.seq, q.seq[1:256]);
+ * ROLLBACK;
+ * ```
+ */
 [[bioseq_sql::function({
     .schema = bioseq::sql::fixed_schema<"bioseq_internal">,
     .create = bioseq::sql::create_mode::or_replace,
@@ -48,7 +60,19 @@ export namespace bioseq::pg::sql_routines {
 std::int64_t export_alignment_status(
     [[bioseq_sql::param({.sql_type = bioseq::sql::pg::anyelement})]] Datum sequence);
 
-/** Internal ordinal preserves one alignment's identity through SQL projections. */
+/** Internal ordinal preserves one alignment's identity through SQL projections.
+ *
+ * ```sql
+ * -- Read the ordinal assigned to each match from one query fragment.
+ * BEGIN;
+ * SET LOCAL bioseq.index.insert_maintenance.enabled = off;
+ * SELECT bioseq.create_sample_table('doc_alignment_targets', 1, 512, 'dna4', 42);
+ * SELECT bioseq_internal.alignment_ordinal(t.seq) AS match_ordinal
+ * FROM doc_alignment_targets AS t CROSS JOIN doc_alignment_targets AS q
+ * WHERE public.mmsearch(t.seq, q.seq[1:256]);
+ * ROLLBACK;
+ * ```
+ */
 [[bioseq_sql::function({
     .schema = bioseq::sql::fixed_schema<"bioseq_internal">,
     .create = bioseq::sql::create_mode::or_replace,
@@ -61,7 +85,19 @@ std::int64_t export_alignment_status(
 std::int64_t alignment_ordinal(
     [[bioseq_sql::param({.sql_type = bioseq::sql::pg::anyelement})]] Datum sequence);
 
-/** Return the exact retained query operand submitted to the owning alignment. */
+/** Return the exact retained query operand submitted to the owning alignment.
+ *
+ * ```sql
+ * -- Measure the retained query fragment from each matching alignment.
+ * BEGIN;
+ * SET LOCAL bioseq.index.insert_maintenance.enabled = off;
+ * SELECT bioseq.create_sample_table('doc_alignment_targets', 1, 512, 'dna4', 42);
+ * SELECT bioseq.len(bioseq_internal.alignment_query_sequence(t.seq)) AS query_length
+ * FROM doc_alignment_targets AS t CROSS JOIN doc_alignment_targets AS q
+ * WHERE public.mmsearch(t.seq, q.seq[1:256]);
+ * ROLLBACK;
+ * ```
+ */
 [[bioseq_sql::function({
     .schema = bioseq::sql::fixed_schema<"bioseq_internal">,
     .create = bioseq::sql::create_mode::or_replace,
@@ -75,7 +111,19 @@ std::int64_t alignment_ordinal(
 Datum alignment_query_sequence(
     [[bioseq_sql::param({.sql_type = bioseq::sql::pg::anyelement})]] Datum sequence);
 
-/** Return the exact retained reference operand submitted to the owning alignment. */
+/** Return the exact retained reference operand submitted to the owning alignment.
+ *
+ * ```sql
+ * -- Measure the full reference sequence used for each match.
+ * BEGIN;
+ * SET LOCAL bioseq.index.insert_maintenance.enabled = off;
+ * SELECT bioseq.create_sample_table('doc_alignment_targets', 1, 512, 'dna4', 42);
+ * SELECT bioseq.len(bioseq_internal.alignment_reference_sequence(t.seq)) AS reference_length
+ * FROM doc_alignment_targets AS t CROSS JOIN doc_alignment_targets AS q
+ * WHERE public.mmsearch(t.seq, q.seq[1:256]);
+ * ROLLBACK;
+ * ```
+ */
 [[bioseq_sql::function({
     .schema = bioseq::sql::fixed_schema<"bioseq_internal">,
     .create = bioseq::sql::create_mode::or_replace,
@@ -1722,6 +1770,15 @@ void scheduler_restart();
  * @remark website.field uptime_secs: Seconds elapsed since scheduler statistics were restarted.
  * @remark website.field async_persist_jobs_waiting: Number of asynchronous persistence queue slots in waiting or active states.
  * @remark website.field index_memory_reserved_bytes: Bytes currently reserved by the index memory admission controller.
+ * @remark website.field io_closed_spool_files: Number of private Bioseq I/O spool files closed by this backend.
+ * @remark website.field io_closed_spool_reserved_bytes: Sum of the final logical sizes reserved for those spool files, in bytes.
+ * @remark website.field io_input_slab_capacity_peak_bytes: Largest capacity in bytes of any one input slab observed by this backend.
+ * @remark website.field io_scalar_buffer_capacity_peak_bytes: Largest capacity in bytes of any one scalar buffer observed by this backend.
+ * @remark website.field io_output_wave_capacity_peak_bytes: Largest combined buffer capacity in bytes observed for a single output wave.
+ * @remark website.field io_sql_loads_completed: Number of SQL load operations completed by this backend.
+ * @remark website.field io_sql_writes_completed: Number of SQL write operations completed by this backend.
+ * @remark website.field io_resource_counters_valid: True when the I/O counters have stayed within range and their values fit in SQL bigint.
+ * @remark website.field backend_peak_rss_bytes: Peak resident memory in bytes over the backend process lifetime, or NULL when unavailable.
 */
 bioseq::postgres::support::table_rows<
 	bioseq::postgres::sql_rows::scheduler_stats_row>

@@ -15,7 +15,7 @@ If a database feature says it supports vectors, I still need to ask what I can p
 
 I find it easier to start with a sample record than with the word itself. Imagine a specimen with a free-text note, three measurements and a position on a laboratory diagram. All three belong to the sample, but searching the note, comparing measurements and drawing its position are separate tasks.
 
-![Three representations of a specimen record: searchable terms, numeric measurements and a geometric location. A separate row shows execution batches operating across records.](/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/figures/blog/vector-meanings.svg)
+![Three representations of a specimen record: searchable terms, numeric measurements and a geometric location. A separate row shows execution batches operating across records.](/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/figures/blog/vector-meanings.svg)
 
 ## The vector made of words
 

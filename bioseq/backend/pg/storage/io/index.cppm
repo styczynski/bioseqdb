@@ -98,7 +98,16 @@ import :load_runtime;
 export namespace bioseq::storage::load_pg::sql_routines {
 
 /** Arm one test-only import failure; zero clears it. Stages 1..6 cover the two
- * finishes, parent write, two publications, flush boundaries and index maintenance. */
+ * finishes, parent write, two publications, flush boundaries and index maintenance.
+ *
+ * ```sql
+ * -- Check whether the current role may call the import failure test hook.
+ * SELECT has_function_privilege(current_user, p.oid, 'EXECUTE') AS can_arm_failure
+ * FROM pg_catalog.pg_proc AS p
+ * JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+ * WHERE n.nspname = 'bioseq_internal' AND p.proname = 'arm_load_failure';
+ * ```
+ */
 [[bioseq_sql::function({
     .schema = bioseq::sql::fixed_schema<"bioseq_internal">,
     .create = bioseq::sql::create_mode::or_replace,
@@ -227,7 +236,15 @@ void arm_load_failure(std::int32_t stage) {
     return n;
 }
 
-/** Export a relation using inferred typed fields and the shared IO custom executor. */
+/** Export a relation using inferred typed fields and the shared IO custom executor.
+ *
+ * ```sql
+ * -- Prepare a relation export and inspect its source and destination parameter types.
+ * PREPARE doc_export_table(regclass, text) AS SELECT bioseq.write($1, $2);
+ * SELECT name, parameter_types FROM pg_prepared_statements WHERE name = 'doc_export_table';
+ * DEALLOCATE doc_export_table;
+ * ```
+ */
 [[bioseq_sql::function({
     .schema = bioseq::sql::fixed_schema<"bioseq">,
     .create = bioseq::sql::create_mode::or_replace,
@@ -255,7 +272,18 @@ void arm_load_failure(std::int32_t stage) {
     });
 }
 
-/** Export a SELECT once; direct helper lineage survives nested identity projections. */
+/** Export a SELECT once; direct helper lineage survives nested identity projections.
+ *
+ * ```sql
+ * -- Prepare a FASTA export from a SELECT with named header and sequence columns.
+ * PREPARE doc_export_query(text) AS
+ * SELECT bioseq.write($query$
+ *   SELECT 'example' AS header, 'ACGT'::bioseq.seq('dna4', 64) AS seq
+ * $query$::text, $1);
+ * SELECT name, parameter_types FROM pg_prepared_statements WHERE name = 'doc_export_query';
+ * DEALLOCATE doc_export_query;
+ * ```
+ */
 [[bioseq_sql::function({
     .schema = bioseq::sql::fixed_schema<"bioseq">,
     .create = bioseq::sql::create_mode::or_replace,

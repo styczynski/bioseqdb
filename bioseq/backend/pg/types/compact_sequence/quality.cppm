@@ -34,11 +34,23 @@ import :packed_output;
 import :letter;
 
 export namespace bioseq::pg_types {
+/**
+ * ```sql
+ * -- Read the count and total from the quality summary record.
+ * SELECT s.length, s.total
+ * FROM bioseq.quality_stats('!+5I'::bioseq.seq('phred42')) AS s;
+ * ```
+ */
 struct [[bioseq_sql::type({.schema = bioseq::sql::fixed_schema<"bioseq">})]] quality_stats_result {
+    /// @brief Number of scores in the quality sequence.
     [[bioseq_sql::column({.sql_type = bioseq::sql::pg::bigint})]] std::int64_t length;
+    /// @brief Lowest native quality score, or NULL for an empty sequence.
     [[bioseq_sql::column({.sql_type = bioseq::sql::pg::smallint})]] std::optional<std::int16_t> minimum;
+    /// @brief Highest native quality score, or NULL for an empty sequence.
     [[bioseq_sql::column({.sql_type = bioseq::sql::pg::smallint})]] std::optional<std::int16_t> maximum;
+    /// @brief Sum of the native quality scores, or zero for an empty sequence.
     [[bioseq_sql::column({.sql_type = bioseq::sql::pg::numeric})]] Numeric total;
+    /// @brief Arithmetic mean of the native quality scores, or NULL for an empty sequence.
     [[bioseq_sql::column({.sql_type = bioseq::sql::pg::numeric})]] std::optional<Numeric> mean;
 };
 }
@@ -172,7 +184,15 @@ export [[nodiscard]] std::optional<Datum> pg_quality_statistic_value(
 }
 
 export namespace bioseq::pg_types::sql_routines {
-/** Test-only counters for ordinary scalar calls (0 reset, 1 ranks, 2 reductions, 3 hits). */
+/** Test-only counters for ordinary scalar calls (0 reset, 1 ranks, 2 reductions, 3 hits).
+ *
+ * ```sql
+ * -- Inspect the test probe and its return type in the installed catalog.
+ * SELECT p.proname, pg_get_function_result(p.oid) AS result_type
+ * FROM pg_catalog.pg_proc AS p
+ * WHERE p.oid = 'bioseq_internal.quality_scalar_summary_probe(integer)'::regprocedure;
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq_internal">,
     .parallel = bioseq::sql::parallel_safety::restricted})]]
 [[bioseq_sql::revoke({.privileges = bioseq::sql::privileges::execute,
@@ -202,6 +222,13 @@ std::int64_t quality_scalar_summary_probe(std::int32_t action) {
     .volatility = bioseq::sql::volatility::immutable,
     .parallel = bioseq::sql::parallel_safety::safe,
     .support = "bioseq_symbol_count_support"})]]
+/** @brief Lowest native score in a quality sequence, or NULL for an empty sequence.
+ *
+ * ```sql
+ * -- Find the lowest score among four Phred quality letters.
+ * SELECT bioseq.min('!+5I'::bioseq.seq('phred42')) AS score;
+ * ```
+ */
 std::optional<std::int16_t> min(
     [[bioseq_sql::param({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]] Datum input) {
     const auto value = pg_quality_scalar_summary(input);
@@ -211,6 +238,13 @@ std::optional<std::int16_t> min(
     .volatility = bioseq::sql::volatility::immutable,
     .parallel = bioseq::sql::parallel_safety::safe,
     .support = "bioseq_symbol_count_support"})]]
+/** @brief Highest native score in a quality sequence, or NULL for an empty sequence.
+ *
+ * ```sql
+ * -- Find the highest score among four Phred quality letters.
+ * SELECT bioseq.max('!+5I'::bioseq.seq('phred42')) AS score;
+ * ```
+ */
 std::optional<std::int16_t> max(
     [[bioseq_sql::param({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]] Datum input) {
     const auto value = pg_quality_scalar_summary(input);
@@ -221,6 +255,13 @@ std::optional<std::int16_t> max(
     .parallel = bioseq::sql::parallel_safety::safe,
     .support = "bioseq_symbol_count_support"})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::pg::numeric})]]
+/** @brief Sum of the native scores in a quality sequence, or zero for an empty sequence.
+ *
+ * ```sql
+ * -- Add the scores of four Phred quality letters.
+ * SELECT bioseq.sum('!+5I'::bioseq.seq('phred42')) AS score;
+ * ```
+ */
 bioseq::postgres::support::numeric_result sum(
     [[bioseq_sql::param({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]] Datum input) {
     return bioseq::postgres::support::numeric_result::from_numeric(DatumGetNumeric(
@@ -231,6 +272,13 @@ bioseq::postgres::support::numeric_result sum(
     .parallel = bioseq::sql::parallel_safety::safe,
     .support = "bioseq_symbol_count_support"})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::pg::numeric})]]
+/** @brief Mean native score in a quality sequence, or NULL for an empty sequence.
+ *
+ * ```sql
+ * -- Average the scores of four Phred quality letters.
+ * SELECT bioseq.avg('!+5I'::bioseq.seq('phred42')) AS score;
+ * ```
+ */
 std::optional<bioseq::postgres::support::numeric_result> avg(
     [[bioseq_sql::param({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]] Datum input) {
     const auto value = pg_quality_statistic_value(pg_quality_scalar_summary(input), pg_quality_statistic::mean);
@@ -242,12 +290,26 @@ std::optional<bioseq::postgres::support::numeric_result> avg(
     .parallel = bioseq::sql::parallel_safety::safe,
     .support = "bioseq_symbol_count_support"})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.quality_stats_result">})]]
+/** @brief Length, minimum, maximum, sum, and mean of a quality sequence's native scores.
+ *
+ * ```sql
+ * -- Summarize all four quality letters in a single call.
+ * SELECT (bioseq.quality_stats('!+5I'::bioseq.seq('phred42'))).*;
+ * ```
+ */
 Datum quality_stats(
     [[bioseq_sql::param({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]] Datum input) {
     return *pg_quality_statistic_value(pg_quality_scalar_summary(input), pg_quality_statistic::all);
 }
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
+/** @brief Native integer score of a single quality letter.
+ *
+ * ```sql
+ * -- Decode the Phred score carried by the quality letter I.
+ * SELECT bioseq.quality_score('I'::bioseq.letter('phred42')) AS score;
+ * ```
+ */
 std::int16_t quality_score(
     [[bioseq_sql::param({.sql_type = bioseq::sql::custom_type<"bioseq.letter">})]] bioseq::pg_types::letter input) {
     if (!is_quality_alphabet_code(input.alphabet_code))

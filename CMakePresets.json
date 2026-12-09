@@ -498,7 +498,7 @@
           "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
           "BIOSEQ_WEBSITE_VERSION": "v0.1",
           "BIOSEQ_WEBSITE_VERSION_ARTIFACTS": "",
-          "BIOSEQ_TEMPLATE_FLATTEN_PROFILE": "all_alphabets_uint64",
+          "BIOSEQ_TEMPLATE_FLATTEN_PROFILE": "all_coordinates",
           "BIOSEQ_CODEGEN_C_COMPILER": "/opt/bioseq-package-toolchain/llvm-22/bin/clang",
           "BIOSEQ_CODEGEN_CXX_COMPILER": "/opt/bioseq-package-toolchain/llvm-22/bin/clang++",
           "BIOSEQ_CODEGEN_CLANG_BINARY": "/opt/bioseq-package-toolchain/llvm-22/bin/clang++",
@@ -521,7 +521,8 @@
           "BIOSEQ_TEST_INDEXES": "OFF",
           "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
           "BIOSEQ_WEBSITE_VERSION": "v0.1",
-          "BIOSEQ_WEBSITE_VERSION_ARTIFACTS": ""
+          "BIOSEQ_WEBSITE_VERSION_ARTIFACTS": "",
+          "BIOSEQ_TEMPLATE_FLATTEN_PROFILE": "all_coordinates"
         }
       },
       {

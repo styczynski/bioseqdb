@@ -216,7 +216,13 @@ export [[nodiscard]] Datum pg_convert_sequence(Datum input,
 
 export namespace bioseq::pg_types::sql_routines {
 
-/** Translate all complete codons in a requested reading frame, preserving stop positions. */
+/** Translate all complete codons in a requested reading frame, preserving stop positions.
+ *
+ * ```sql
+ * -- Translate a single complete codon with the default genetic code.
+ * SELECT bioseq.translate('ATG'::bioseq.seq('dna4', 64)) AS amino_acid;
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]]
@@ -240,7 +246,13 @@ Datum translate(
     return convert_sequence(source, conversion_destination(target_alphabet), conversion_direction::translate, options);
 }
 
-/** Synthesize canonical representative codons; this does not recover original codon choices. */
+/** Synthesize canonical representative codons; this does not recover original codon choices.
+ *
+ * ```sql
+ * -- Return a DNA codon for one methionine.
+ * SELECT bioseq.back_translate('M'::bioseq.seq('aa27', 64)) AS codon;
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]]

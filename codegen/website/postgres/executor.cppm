@@ -20,10 +20,16 @@ export module bioseq.codegen.website.postgres:executor;
 import bioseq.libpq.client;
 import bioseq.codegen.website.model;
 import bioseq.codegen.support;
+import bioseq.common.hashing;
 
 // Runs tutorial SQL and copies libpq results into the website model.
 // The result owns its text, so  rendering does not depend on a live connection.
 export namespace bioseq::codegen::website {
+
+struct fixture_read_approval {
+    std::string sql_sha256;
+    bool inspect_new_index_tables{};
+};
 
 /// @brief Settings for running each example in a separate database.
 ///
@@ -40,6 +46,7 @@ struct postgres_isolation_settings {
     std::vector<std::string> documented_function_schemas;
     std::vector<std::string> documented_function_identities;
     std::vector<std::string> restricted_sequence_relations;
+    std::map<std::string, fixture_read_approval> fixture_read_approvals;
 };
 
 /// @brief Runs tutorial SQL against a private PostgreSQL cluster.
@@ -213,6 +220,17 @@ public:
                     if (preflight_violation) {
                         result = std::unexpected(std::move(*preflight_violation));
                     } else {
+                        if (const auto* approval = approved_fixture_read(settings, example)) {
+                            (void)admin.execute("GRANT pg_read_server_files TO " + quoted_role);
+                            if (approval->inspect_new_index_tables) {
+                                bioseq::libpq::client_connection clone_admin(
+                                    bioseq::libpq::make_unix_socket_conninfo(
+                                        settings.socket_directory, clone, admin_role, settings.server_port));
+                                (void)clone_admin.execute(
+                                    "ALTER DEFAULT PRIVILEGES IN SCHEMA bioseq_internal "
+                                    "GRANT SELECT ON TABLES TO " + quoted_role);
+                            }
+                        }
                         role_connection.emplace(bioseq::libpq::make_unix_socket_conninfo(
                             settings.socket_directory, clone, role,
                             settings.server_port));
@@ -251,6 +269,21 @@ public:
     }
 
 private:
+    [[nodiscard]] static const fixture_read_approval* approved_fixture_read(
+        const postgres_isolation_settings& settings, const sql_example& example) {
+        const auto approval = settings.fixture_read_approvals.find(example.canonical_id);
+        if (approval == settings.fixture_read_approvals.end()) return nullptr;
+        // Frame all executable phases so a change to any SQL, or to a phase
+        // boundary, requires a new review. The disposable role owns one clone.
+        std::string payload;
+        for (const std::string* phase : {&example.setup_sql, &example.visible_sql,
+                                         &example.teardown_sql}) {
+            payload += std::to_string(phase->size()) + ":" + *phase;
+        }
+        return approval->second.sql_sha256 == bioseq::common::sha256_hex(payload)
+            ? &approval->second : nullptr;
+    }
+
     /// @brief Configures the session and runs setup and visible SQL.
     /// @param connection Session used for all example commands.
     /// @param example Parsed tutorial example.

@@ -124,6 +124,15 @@ class BundleError(RuntimeError):
     """Describe one fail-closed benchmark bundle generation error."""
 
 
+class OversizedInput(BundleError):
+    """Identify a JSON input that cannot be published within the size limit."""
+
+    def __init__(self, display_path: str) -> None:
+        super().__init__(
+            f"{display_path}: JSON exceeds the {_MAX_JSON_BYTES}-byte public limit"
+        )
+
+
 class UnsupportedReport(RuntimeError):
     """Describe a structurally valid report incompatible with public config."""
 
@@ -202,13 +211,20 @@ def _canonical_json(value: object) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"))
 
 
+def _read_json_bytes(path: Path, display_path: str) -> bytes:
+    """Read at most one byte past the limit, even if a file grows after stat."""
+
+    if path.stat().st_size > _MAX_JSON_BYTES:
+        raise OversizedInput(display_path)
+    with path.open("rb") as stream:
+        payload = stream.read(_MAX_JSON_BYTES + 1)
+    if len(payload) > _MAX_JSON_BYTES:
+        raise OversizedInput(display_path)
+    return payload
+
+
 def _strict_json(payload: bytes, display_path: str) -> object:
     """Parse RFC JSON while rejecting duplicate keys and non-finite numbers."""
-
-    if len(payload) > _MAX_JSON_BYTES:
-        _fail(
-            f"{display_path}: JSON exceeds the {_MAX_JSON_BYTES}-byte public limit"
-        )
 
     def unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
         result: dict[str, object] = {}
@@ -623,11 +639,12 @@ def _validate_raw_evidence(value: object, context: str) -> None:
 
 
 def _exact_object(
-    value: object, required: set[str] | frozenset[str], context: str
+    value: object, required: set[str] | frozenset[str], context: str,
+    *, optional: set[str] | frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
-    """Return an object only when its keys exactly match a schema definition."""
+    """Return an object only when its keys match a closed schema definition."""
 
-    if not isinstance(value, dict) or set(value) != set(required):
+    if not isinstance(value, dict) or not required <= value.keys() <= required | optional:
         _fail(f"{context}: fields do not match the framework schema")
     return value
 
@@ -689,6 +706,7 @@ def _validate_paired_evidence(value: object, context: str) -> None:
             "observed_paired_ratio", "accepted",
         },
         context,
+        optional={"median_summary"},
     )
     for key in ("location", "benchmark", "rule_name", "test_case", "metric"):
         _nonempty_string(evidence[key], f"{context}.{key}")
@@ -706,7 +724,12 @@ def _validate_paired_evidence(value: object, context: str) -> None:
             "paired_baseline", "warmup_repetitions", "blocking",
         },
         f"{context}.comparator",
+        optional={"paired_reduction"},
     )
+    if "paired_reduction" in comparator and comparator["paired_reduction"] not in (
+        "repeat_ratios", "ratio_of_medians",
+    ):
+        _fail(f"{context}.comparator.paired_reduction: unsupported reduction")
     if comparator["operator"] not in {"<", ">", "="}:
         _fail(f"{context}.comparator.operator: unsupported operator")
     for key in ("threshold_pct", "tolerance_pct"):
@@ -723,6 +746,19 @@ def _validate_paired_evidence(value: object, context: str) -> None:
         _fail(f"{context}.comparator.warmup_repetitions: must be non-negative")
     if not isinstance(comparator["blocking"], bool):
         _fail(f"{context}.comparator.blocking: must be a boolean")
+
+    if "median_summary" in evidence:
+        summary_context = f"{context}.median_summary"
+        summary = _exact_object(evidence["median_summary"], {"numerator", "denominator"},
+                                summary_context)
+        for side, spread in summary.items():
+            side_context = f"{summary_context}.{side}"
+            spread = _exact_object(spread, {"count", "min", "p50", "max", "mad"}, side_context)
+            if not _is_integer(spread["count"]) or spread["count"] < 1:
+                _fail(f"{side_context}.count: must be a positive integer")
+            for key in ("min", "p50", "max", "mad"):
+                if not _is_finite_number(spread[key]):
+                    _fail(f"{side_context}.{key}: must be a finite number")
 
     schedule_identity = _exact_object(
         evidence["schedule_identity"],
@@ -947,6 +983,24 @@ def _parse_created(value: object, context: str) -> int:
     return timestamp
 
 
+def _raw_evidence_has_no_samples(raw_evidence: dict[str, Any] | None) -> bool:
+    """Accept an unrequested sidecar or a finalized sidecar with zero records."""
+
+    if raw_evidence is None:
+        return True
+    empty_duration = {"count": 0, "min": None, "p50": None, "mean": None, "p95": None}
+    empty_fnv_checksum = "cbf29ce484222325"
+    return (
+        raw_evidence["complete"]
+        and raw_evidence["record_count"] == 0
+        and raw_evidence["cells"] == []
+        and raw_evidence["index_and_map_ns"] == empty_duration
+        and raw_evidence["outer_e2e_ns"] == empty_duration
+        and raw_evidence["append_order_checksum"] == empty_fnv_checksum
+        and raw_evidence["schedule_sorted_checksum"] == empty_fnv_checksum
+    )
+
+
 def _validate_report(
     artifact: Artifact,
     matrices: dict[str, ConfigBenchmark],
@@ -1003,6 +1057,13 @@ def _validate_report(
             validator(finding, f"{display_path}.{key}[{index}]")
 
     benchmarks = document["benchmarks"]
+    if (
+        benchmarks == {}
+        and not meta["history_eligible"]
+        and not any(document[key] for key in finding_validators)
+        and _raw_evidence_has_no_samples(raw_evidence)
+    ):
+        _unsupported_report(f"{display_path}: run recorded no benchmark samples")
     if not isinstance(benchmarks, dict) or not benchmarks:
         _fail(f"{display_path}: report benchmarks must be a non-empty object")
     for benchmark_key, benchmark in benchmarks.items():
@@ -1121,12 +1182,8 @@ def _artifact_from_file(
     resolved, relative = _resolve_repository_path(
         source, repository_root, f"benchmark {kind}", require_file=True
     )
-    if resolved.stat().st_size > _MAX_JSON_BYTES:
-        _fail(
-            f"{relative}: JSON exceeds the {_MAX_JSON_BYTES}-byte public limit"
-        )
     try:
-        payload = resolved.read_bytes()
+        payload = _read_json_bytes(resolved, relative.as_posix())
     except OSError as error:
         _fail(f"{relative}: cannot read benchmark JSON: {error}")
     document = _strict_json(payload, relative.as_posix())
@@ -1193,9 +1250,14 @@ def discover(
                 candidates.append(resolved_candidate)
                 seen_sources.add(resolved_candidate)
 
+    oversized: list[str] = []
     reports_pending: list[Artifact] = []
     for candidate in sorted(candidates):
-        artifact = _artifact_from_file(candidate, root, "reporting candidate")
+        try:
+            artifact = _artifact_from_file(candidate, root, "reporting candidate")
+        except OversizedInput as error:
+            oversized.append(str(error))
+            continue
         claims_report = _claims_report(artifact.document)
         claims_configuration = _claims_configuration(artifact.document)
         if claims_report and claims_configuration:
@@ -1274,7 +1336,8 @@ def discover(
     return DiscoveryResult(
         configurations=tuple(configurations),
         reports=tuple(reports),
-        excluded=tuple(sorted(excluded)),
+        # Keep oversize diagnostics visible when many unrelated receipts are found.
+        excluded=tuple(sorted(oversized) + sorted(excluded)),
     )
 
 
@@ -1354,8 +1417,8 @@ def _validated_override(path: Path, repository_root: Path) -> bytes:
         _fail(f"benchmark manifest override does not resolve: {path}: {error}")
     if path.is_symlink() or not resolved.is_file():
         _fail(f"benchmark manifest override is not a plain regular file: {path}")
-    payload = resolved.read_bytes()
     display_path = resolved.name
+    payload = _read_json_bytes(resolved, display_path)
     document = _strict_json(payload, display_path)
     _manifest_sources(document, display_path)
     return payload

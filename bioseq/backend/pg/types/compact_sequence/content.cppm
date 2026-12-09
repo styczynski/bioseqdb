@@ -582,6 +582,13 @@ bool seq_gt(
  * @param state Current non-NULL sequence state.
  * @param input Next non-NULL input or partial aggregate state.
  * @return The original state on equality, otherwise the lesser original Datum.
+ *
+ * ```sql
+ * -- Look up the transition function that seq_min applies to each input.
+ * SELECT a.aggtransfn::regprocedure AS transition
+ * FROM pg_catalog.pg_aggregate AS a
+ * WHERE a.aggfnoid = 'seq_min(bioseq.seq)'::regprocedure;
+ * ```
  */
 [[bioseq_sql::function({
     .schema = bioseq::sql::fixed_schema<"bioseq_internal">,
@@ -611,6 +618,13 @@ Datum seq_smaller(
  * @param state Current non-NULL sequence state.
  * @param input Next non-NULL input or partial aggregate state.
  * @return The original state on equality, otherwise the greater original Datum.
+ *
+ * ```sql
+ * -- Look up the transition function that seq_max applies to each input.
+ * SELECT a.aggtransfn::regprocedure AS transition
+ * FROM pg_catalog.pg_aggregate AS a
+ * WHERE a.aggfnoid = 'seq_max(bioseq.seq)'::regprocedure;
+ * ```
  */
 [[bioseq_sql::function({
     .schema = bioseq::sql::fixed_schema<"bioseq_internal">,

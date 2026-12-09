@@ -23,6 +23,9 @@ WEBSITE_ROOT = Path(__file__).resolve().parents[2]
 GENERATOR = WEBSITE_ROOT / "tools" / "generate_benchmark_bundle.py"
 REPORT_LITERAL = re.compile(r"report_[0-9]+\.json")
 
+sys.path.insert(0, str(GENERATOR.parent))
+import generate_benchmark_bundle as generator
+
 
 def _aggregate(value: int) -> dict[str, object]:
     return {
@@ -211,6 +214,55 @@ class BenchmarkBundleContract(unittest.TestCase):
             (self.output / "benchmarks-manifest.json").read_text(encoding="utf-8")
         )
 
+    def test_oversized_input_is_excluded_only_when_auto_discovered(self) -> None:
+        public = self.reporting / "public.json"
+        self._write_json(public, _report(1_700_000_000))
+        large = self.reporting / "large.json"
+        with large.open("wb") as stream:
+            stream.truncate(generator._MAX_JSON_BYTES + 1)
+
+        diagnostic = f"JSON exceeds the {generator._MAX_JSON_BYTES}-byte public limit"
+        summary = json.loads(self._run().stdout)
+        self.assertEqual(summary["report_count"], 1)
+        self.assertEqual(summary["excluded"], [f"reporting/large.json: {diagnostic}"])
+        self.assertEqual(self._manifest()["sources"], [
+            "benchmark-data/config/settings.json", "benchmark-data/reporting/public.json",
+        ])
+        self.assertEqual(large.stat().st_size, generator._MAX_JSON_BYTES + 1)
+
+        for index in range(generator._MAX_EXCLUSION_DIAGNOSTICS):
+            self._write_json(self.reporting / f"earlier-{index}.json", {})
+        crowded = json.loads(self._run().stdout)
+        self.assertIn(f"reporting/large.json: {diagnostic}", crowded["excluded"])
+        self.assertEqual(crowded["excluded_omitted"], 1)
+
+        self.assertIn(diagnostic, self._run(override=large, expect_success=False).stderr)
+        self.configuration = large
+        self.assertIn(diagnostic, self._run(expect_success=False).stderr)
+
+    def test_report_growing_past_limit_after_stat_is_excluded(self) -> None:
+        public = self.reporting / "growing.json"
+        size = len(self._write_json(public, _report(1_700_000_000)))
+        resolved = public.resolve()
+        original_open = Path.open
+
+        def grow_before_read(path: Path, mode: str):
+            if path == resolved and mode == "rb":
+                with original_open(path, "ab") as stream:
+                    stream.write(b" ")
+            return original_open(path, mode)
+
+        with mock.patch.object(generator, "_MAX_JSON_BYTES", size):
+            inputs = (self.repository, [self.reporting], [self.configuration])
+            self.assertEqual(len(generator.discover(*inputs).reports), 1)
+            with mock.patch.object(Path, "open", grow_before_read):
+                result = generator.discover(*inputs)
+
+        self.assertFalse(result.reports)
+        self.assertEqual(result.excluded, (
+            f"reporting/growing.json: JSON exceeds the {size}-byte public limit",
+        ))
+
     def test_incomplete_evidence_is_excluded_not_published(self) -> None:
         source = self.reporting / "interrupted.json"
         document = _report(1_700_000_000)
@@ -234,6 +286,83 @@ class BenchmarkBundleContract(unittest.TestCase):
         document["raw_evidence"]["complete"] = "false"
         self._write_json(source, document)
         self.assertIn("completion flag", self._run(expect_success=False).stderr)
+
+    def test_paired_median_evidence_matches_the_framework_schema(self) -> None:
+        source = self.reporting / "paired.json"
+        document = _report(1_700_000_000)
+        route = {"algorithm": "algo", "params": {"mode": "x"}, "tuple_index": 0,
+                 "test_case": "tiny", "region": "all", "metric": "wall_clock_ns"}
+        spread = {"count": 1, "min": 1, "p50": 1, "max": 1, "mad": 0}
+        evidence = {
+            "location": "config/settings.json", "benchmark": "bench_alpha",
+            "rule_name": "wall-clock-ratio", "test_case": "tiny", "metric": "wall_clock_ns",
+            "comparison_mode": "paired_iteration_ratio", "numerator_route": route,
+            "denominator_route": {**route, "params": {"mode": "y"}, "tuple_index": 1},
+            "comparator": {"operator": "=", "threshold_pct": 0, "tolerance_pct": 0,
+                           "aggregate": "p50", "paired_baseline": 1, "warmup_repetitions": 0,
+                           "blocking": True, "paired_reduction": "ratio_of_medians"},
+            "schedule_identity": {"mode": "item_major", "configured_seed": "0000000000000000",
+                                  "benchmark_index": 0, "test_case_index": 0, "group_index": 0},
+            "repeats": [{"repeat": 0, "included_after_warmup": True, "numerator_samples": [1],
+                         "denominator_samples": [1], "numerator_value": 1, "denominator_value": 1,
+                         "ratio": 1, "numerator_schedule": None, "denominator_schedule": None,
+                         "schedule_identity_matches": True}],
+            "inputs_present": [True, True], "observed_paired_ratio": 1,
+            "median_summary": {"numerator": spread, "denominator": spread}, "accepted": True,
+        }
+        document["paired_rule_evidence"] = [evidence]
+        self._write_json(source, document)
+        self.assertEqual(json.loads(self._run().stdout)["report_count"], 1)
+
+        for field, value, error in (
+            ("comparator", {**evidence["comparator"], "paired_reduction": "other"},
+             "unsupported reduction"),
+            ("median_summary", {"numerator": spread}, "fields do not match"),
+            ("median_summary", {"numerator": {**spread, "count": 0}, "denominator": spread},
+             "must be a positive integer"),
+            ("median_summary", {"numerator": spread, "denominator": {**spread, "mad": None}},
+             "must be a finite number"),
+        ):
+            with self.subTest(field=field, error=error):
+                document["paired_rule_evidence"] = [{**evidence, field: value}]
+                self._write_json(source, document)
+                self.assertIn(error, self._run(expect_success=False).stderr)
+
+    def test_completed_capture_without_samples_is_excluded(self) -> None:
+        source = self.reporting / "empty-capture.json"
+        document = _report(1_700_000_000)
+        document["meta"]["history_eligible"] = False
+        document["benchmarks"] = {}
+        empty_duration = {"count": 0, "min": None, "p50": None, "mean": None, "p95": None}
+        document["raw_evidence"] = {
+            "schema": 1, "path": "report_1.raw.jsonl", "run_id": "empty",
+            "complete": True, "record_count": 0, "prefix_bytes": 1, "cells": [],
+            "append_order_checksum": "cbf29ce484222325",
+            "schedule_sorted_checksum": "cbf29ce484222325",
+            "outer_e2e_ns": empty_duration, "index_and_map_ns": empty_duration,
+        }
+        for raw_evidence in (document["raw_evidence"], None):
+            with self.subTest(has_sidecar=raw_evidence is not None):
+                original = self._write_json(source, {**document, "raw_evidence": raw_evidence})
+                summary = json.loads(self._run().stdout)
+                self.assertEqual(summary["report_count"], 0)
+                self.assertEqual(summary["excluded"], [
+                    "reporting/empty-capture.json: run recorded no benchmark samples",
+                ])
+                self.assertEqual(source.read_bytes(), original)
+
+        for section, key, value in (
+            ("meta", "history_eligible", True),
+            ("raw_evidence", "record_count", 1),
+            ("raw_evidence", "schedule_sorted_checksum", "0000000000000000"),
+            ("raw_evidence", "outer_e2e_ns", {**empty_duration, "count": 1}),
+        ):
+            with self.subTest(key=key):
+                inconsistent = copy.deepcopy(document)
+                inconsistent[section][key] = value
+                self._write_json(source, inconsistent)
+                self.assertIn("benchmarks must be a non-empty object",
+                              self._run(expect_success=False).stderr)
 
     def test_rejected_e2e_samples_are_excluded_without_relaxing_timings(self) -> None:
         source = self.reporting / "rejected.json"

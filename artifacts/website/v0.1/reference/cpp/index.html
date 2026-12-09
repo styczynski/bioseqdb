@@ -26,7 +26,7 @@
 -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.googletagmanager.com; script-src-attr 'none'; style-src 'self'; font-src 'self'; img-src 'self' data: https://img.shields.io https://www.googletagmanager.com https://*.google-analytics.com; media-src 'self'; connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com https://formserve.io; object-src 'none'; base-uri 'none'; frame-src 'none'; worker-src 'self'; manifest-src 'self'; form-action 'self' https://formserve.io">
 <meta name="color-scheme" content="light">
-<script defer src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/js/analytics.js"></script>
+<script defer src="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/js/analytics.js"></script>
 
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
 <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
@@ -53,16 +53,18 @@
 <meta name="twitter:image:alt" content="Preview of C++ API on BioseqDB">
 
 
-<link rel="icon" href="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/favicon.svg">
-<link rel="preload" href="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/fonts/squares-bold.woff2" as="font" type="font/woff2" crossorigin="anonymous">
-<link rel="preload" href="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/fonts/type-light-sans.woff2" as="font" type="font/woff2" crossorigin="anonymous">
+<link rel="icon" href="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/favicon.svg">
+<link rel="preload" href="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/fonts/squares-bold.woff2" as="font" type="font/woff2" crossorigin="anonymous">
+<link rel="preload" href="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/fonts/type-light-sans.woff2" as="font" type="font/woff2" crossorigin="anonymous">
 
-<link rel="stylesheet" href="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/css/page-e74b2a692ff16295abb1a616c43b1af12f5f0cfb9338472f3845e2c720ba9c88.css">
-
-
+<link rel="stylesheet" href="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/css/page-e74b2a692ff16295abb1a616c43b1af12f5f0cfb9338472f3845e2c720ba9c88.css">
 
 
-<link rel="stylesheet" href="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/css/page-f1f35772fba98118a3e5e3ff0b830d66e3bf729773234969e1ca53164ea2eb35.css" data-shared-styles>
+
+
+<link rel="stylesheet" href="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/css/page-f1f35772fba98118a3e5e3ff0b830d66e3bf729773234969e1ca53164ea2eb35.css" data-shared-styles>
+
+
 
 
 
@@ -79,7 +81,7 @@
   <div class="site-header-inner">
     <button type="button" data-menu class="site-menu" aria-label="Documentation menu"><span></span><span></span><span></span></button>
     <a data-nav class="site-brand" href="/" aria-label="BioseqDB home">
-      <img src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/bioseq-mark.svg" width="96" height="48" alt="">
+      <img src="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/bioseq-mark.svg" width="96" height="48" alt="">
       <span>Bioseq<span>DB</span></span>
     </a>
     <nav data-topnav class="site-navigation" aria-label="Main navigation">
@@ -172,17 +174,93 @@
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/class/io-compact-sequence-view-dab38192a3cf24d8/"><span class="design-entity-heading"><code>bioseq::io::compact_sequence_view</code><span class="design-kind-badge">class</span></span><span class="design-entity-summary">Borrows one record&#39;s packed words from a batch.</span></a></li>
   
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/class/io-decoded-record-7748b33bb747c0ad/"><span class="design-entity-heading"><code>bioseq::io::decoded_record</code><span class="design-kind-badge">class</span></span><span class="design-entity-summary">Shared admitted record builder for canonical preservation, native load and replay.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/class/io-file-record-sequence-owner-dbbc0cb3a678e3f9/"><span class="design-entity-heading"><code>bioseq::io::file_record_sequence_owner</code><span class="design-kind-badge">class</span></span><span class="design-entity-summary">Oversized decoded sequence packs to private storage only after resident admission fails.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/class/io-record-sequence-owner-3a776857f405611a/"><span class="design-entity-heading"><code>bioseq::io::record_sequence_owner</code><span class="design-kind-badge">class</span></span><span class="design-entity-summary">Erased compact storage boundary; one alphabet is selected once per owned value.</span></a></li>
+  
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/class/io-sequence-batch-9dd2b131a8e4a9ed/"><span class="design-entity-heading"><code>bioseq::io::sequence_batch</code><span class="design-kind-badge">class</span></span><span class="design-entity-summary">Owns record headers, packed sequences, and qualities in shared buffers.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/class/io-typed-record-sequence-owner-bef6a3e0dde4c311/"><span class="design-entity-heading"><code>bioseq::io::typed_record_sequence_owner</code><span class="design-kind-badge">class</span></span><span class="design-entity-summary">Typed compact storage reuses existing rank packing, with no biological/quality cross product.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/concept/io-export-record-batch-f565c58126f39190/"><span class="design-entity-heading"><code>bioseq::io::export_record_batch</code><span class="design-kind-badge">concept</span></span><span class="design-entity-summary">Immutable row access after the owner freezes every backing allocation.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/concept/io-export-record-source-b12a6fc0b6748a8d/"><span class="design-entity-heading"><code>bioseq::io::export_record_source</code><span class="design-kind-badge">concept</span></span><span class="design-entity-summary">Caller-thread acquisition; detached batch views are safe for numerical workers.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/concept/io-sequence-batch-handler-f9bd946f12e76f2a/"><span class="design-entity-heading"><code>bioseq::io::sequence_batch_handler</code><span class="design-kind-badge">concept</span></span><span class="design-entity-summary">Handler contract for accepting a batch rvalue.</span></a></li>
   
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enum/io-alignment-classification-source-c5509de9c5d872ae/"><span class="design-entity-heading"><code>bioseq::io::alignment_classification_source</code><span class="design-kind-badge">enum</span></span><span class="design-entity-summary">Whether classification is an imported assertion or a verified scan result.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enum/io-cigar-form-a8da88e88db4ac89/"><span class="design-entity-heading"><code>bioseq::io::cigar_form</code><span class="design-kind-badge">enum</span></span><span class="design-entity-summary">Whether the supplied CIGAR already includes complete sequence clipping.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enum/io-column-value-kind-7ce989a36aa6305b/"><span class="design-entity-heading"><code>bioseq::io::column_value_kind</code><span class="design-kind-badge">enum</span></span><span class="design-entity-summary">Logical column category; alphabet identity distinguishes sequence families.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enum/io-coordinate-basis-142aed3d24c35d3f/"><span class="design-entity-heading"><code>bioseq::io::coordinate_basis</code><span class="design-kind-badge">enum</span></span><span class="design-entity-summary">Basis attached to a resolved coordinate field, independent of its value.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enum/io-preservation-storage-95bbd45d972f255c/"><span class="design-entity-heading"><code>bioseq::io::preservation_storage</code><span class="design-kind-badge">enum</span></span><span class="design-entity-summary">Native bytes can be inverted exactly; rank_hex preserves the original ranks.</span></a></li>
+  
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enum/io-reader-backend-79b264a958998bc0/"><span class="design-entity-heading"><code>bioseq::io::reader_backend</code><span class="design-kind-badge">enum</span></span><span class="design-entity-summary">Input backend selected for a read.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enum/io-record-error-code-c11dacb62afc0ef8/"><span class="design-entity-heading"><code>bioseq::io::record_error_code</code><span class="design-kind-badge">enum</span></span><span class="design-entity-summary">A source or codec failure enriched with the visible SQL row/column identity.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enum/io-record-field-role-017ebc9d4acd4baf/"><span class="design-entity-heading"><code>bioseq::io::record_field_role</code><span class="design-kind-badge">enum</span></span><span class="design-entity-summary">Bound field role; aliases resolve to this single vocabulary.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enum/io-record-orientation-cc7f5aeffc794954/"><span class="design-entity-heading"><code>bioseq::io::record_orientation</code><span class="design-kind-badge">enum</span></span><span class="design-entity-summary">Stored query orientation, independent of the alignment FLAG.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enum/bioseq-cache-provider-flags-c2bb083e2b2c3437/"><span class="design-entity-heading"><code>bioseq_cache_provider_flags</code><span class="design-kind-badge">enum</span></span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enum/bioseq-cache-provider-security-digest-format-7f797ee448f17fdb/"><span class="design-entity-heading"><code>bioseq_cache_provider_security_digest_format</code><span class="design-kind-badge">enum</span></span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enum/bioseq-cache-status-403afe6425a0d7f8/"><span class="design-entity-heading"><code>bioseq_cache_status</code><span class="design-kind-badge">enum</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/alignment-classification-source-explicit-flags-05e72eded6dbca0d/"><span class="design-entity-heading"><code>bioseq::io::alignment_classification_source::explicit_flags</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/alignment-classification-source-no-alignment-d68ac9e68df883f8/"><span class="design-entity-heading"><code>bioseq::io::alignment_classification_source::no_alignment</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/alignment-classification-source-scan-group-aa0abb605ed31e6c/"><span class="design-entity-heading"><code>bioseq::io::alignment_classification_source::scan_group</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/alignment-classification-source-unavailable-5096bfe09f90ad59/"><span class="design-entity-heading"><code>bioseq::io::alignment_classification_source::unavailable</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/cigar-form-alignment-core-570e41eb176ca37d/"><span class="design-entity-heading"><code>bioseq::io::cigar_form::alignment_core</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/cigar-form-sam-complete-76d28e4f1f86e033/"><span class="design-entity-heading"><code>bioseq::io::cigar_form::sam_complete</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/column-value-kind-alignment-record-8bc887c05607fc2f/"><span class="design-entity-heading"><code>bioseq::io::column_value_kind::alignment_record</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/column-value-kind-biological-sequence-69e19f182fce9767/"><span class="design-entity-heading"><code>bioseq::io::column_value_kind::biological_sequence</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/column-value-kind-boolean-9893002f36095418/"><span class="design-entity-heading"><code>bioseq::io::column_value_kind::boolean</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/column-value-kind-bytes-95dd183dc38a888f/"><span class="design-entity-heading"><code>bioseq::io::column_value_kind::bytes</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/column-value-kind-cigar-sequence-624f194a4ae5302a/"><span class="design-entity-heading"><code>bioseq::io::column_value_kind::cigar_sequence</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/column-value-kind-float32-c5a7103bb108f96f/"><span class="design-entity-heading"><code>bioseq::io::column_value_kind::float32</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/column-value-kind-float64-c596183bb0fa93d4/"><span class="design-entity-heading"><code>bioseq::io::column_value_kind::float64</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/column-value-kind-json-aa4cd647b189fa0e/"><span class="design-entity-heading"><code>bioseq::io::column_value_kind::json</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/column-value-kind-quality-sequence-258d576a0a9cb6b7/"><span class="design-entity-heading"><code>bioseq::io::column_value_kind::quality_sequence</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/column-value-kind-scalar-text-78a4d29555e5b3d6/"><span class="design-entity-heading"><code>bioseq::io::column_value_kind::scalar_text</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/column-value-kind-signed-integer-8de17bdb3931ace1/"><span class="design-entity-heading"><code>bioseq::io::column_value_kind::signed_integer</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/column-value-kind-text-276020e1db0f4a0b/"><span class="design-entity-heading"><code>bioseq::io::column_value_kind::text</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/column-value-kind-unsigned-integer-ed50632181aba9e6/"><span class="design-entity-heading"><code>bioseq::io::column_value_kind::unsigned_integer</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/coordinate-basis-none-9893af98b7469038/"><span class="design-entity-heading"><code>bioseq::io::coordinate_basis::none</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/coordinate-basis-sam-one-based-2de9f7887c98fc7a/"><span class="design-entity-heading"><code>bioseq::io::coordinate_basis::sam_one_based</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/coordinate-basis-zero-based-half-open-f003728ca8af3859/"><span class="design-entity-heading"><code>bioseq::io::coordinate_basis::zero_based_half_open</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/preservation-storage-native-d4e1cccc142d1222/"><span class="design-entity-heading"><code>bioseq::io::preservation_storage::native</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/preservation-storage-rank-hex-71a69e9b6a9e4a6d/"><span class="design-entity-heading"><code>bioseq::io::preservation_storage::rank_hex</code><span class="design-kind-badge">enum_value</span></span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/reader-backend-gzip-8641960c813ce73d/"><span class="design-entity-heading"><code>bioseq::io::reader_backend::gzip</code><span class="design-kind-badge">enum_value</span></span></a></li>
   
@@ -193,6 +271,82 @@
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/reader-backend-posix-read-d42bcdc0d4768e5d/"><span class="design-entity-heading"><code>bioseq::io::reader_backend::posix_read</code><span class="design-kind-badge">enum_value</span></span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/reader-backend-unknown-f8477c756b04b061/"><span class="design-entity-heading"><code>bioseq::io::reader_backend::unknown</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-error-code-invalid-record-8f1f8650353eec4a/"><span class="design-entity-heading"><code>bioseq::io::record_error_code::invalid_record</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-error-code-memory-pressure-4fc53a4df35dae42/"><span class="design-entity-heading"><code>bioseq::io::record_error_code::memory_pressure</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-alignment-67036fa217632741/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::alignment</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-auxiliary-03fbc97b42907e78/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::auxiliary</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-cigar-beac4a266c3f2e36/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::cigar</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-duplicate-317530d5cef95e7d/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::duplicate</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-fails-qc-134757e4e9f8b01e/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::fails_qc</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-first-segment-4d4137d288e54058/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::first_segment</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-flags-316c9d3cb04a9b5f/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::flags</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-header-708f4be5776dd7d9/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::header</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-last-segment-26e844afbf7e2302/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::last_segment</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-mapping-quality-571cddb5dd250a14/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::mapping_quality</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-mate-reference-e18c1aab92464087/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::mate_reference</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-mate-reversed-cb97c361da9aaa58/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::mate_reversed</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-mate-start-329353b24569bb8a/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::mate_start</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-mate-unmapped-647b059ca5f32fc6/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::mate_unmapped</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-metadata-b7a62e8b94a6ba89/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::metadata</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-omit-9ce34bbdd3585441/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::omit</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-paired-5d3db03d1ac6bba1/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::paired</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-proper-pair-46fd532b7d07df0b/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::proper_pair</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-qname-a4fb91ecfda92f04/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::qname</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-quality-121921a71312f66d/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::quality</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-query-end-ab71f5398c97cafa/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::query_end</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-query-length-d9171a218c9c6d65/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::query_length</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-query-start-c5ed99927341284f/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::query_start</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-reference-length-0344d6134db649de/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::reference_length</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-reference-name-b918030d072051e1/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::reference_name</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-reference-sequence-a911997131229fd3/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::reference_sequence</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-reversed-66529341afedc82a/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::reversed</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-secondary-57cd74b61dfaf7b6/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::secondary</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-sequence-c34423ae5ef5b211/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::sequence</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-supplementary-ccb10aaaa52b9463/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::supplementary</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-target-end-64048efc96f76adb/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::target_end</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-target-start-80cd11bf0e02b2ee/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::target_start</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-template-length-95b6c9ec54d9e4c3/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::template_length</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-field-role-unmapped-555b1a459d713af4/"><span class="design-entity-heading"><code>bioseq::io::record_field_role::unmapped</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-orientation-original-query-5305ea498e814399/"><span class="design-entity-heading"><code>bioseq::io::record_orientation::original_query</code><span class="design-kind-badge">enum_value</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/record-orientation-reference-forward-2bbe377911a8e8f0/"><span class="design-entity-heading"><code>bioseq::io::record_orientation::reference_forward</code><span class="design-kind-badge">enum_value</span></span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/enumerator/bioseq-cache-provider-complete-write-observation-30efe88ebe504e5f/"><span class="design-entity-heading"><code>bioseq_cache_provider_complete_write_observation</code><span class="design-kind-badge">enum_value</span></span></a></li>
   
@@ -211,6 +365,18 @@
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/cache-provider-abi-field-present-a76fd8e260654b8d/"><span class="design-entity-heading"><code>bioseq::cache::provider_abi_field_present</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Check that struct_size includes the whole field before reading it.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/cache-provider-abi-prefix-valid-50d952ca48a9e4c9/"><span class="design-entity-heading"><code>bioseq::cache::provider_abi_prefix_valid</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Check the pointer, struct size, interface version and PostgreSQL major version.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/compact-file-rank-source-borrow-c322bcde9200bf67/"><span class="design-entity-heading"><code>bioseq::io::compact_file_rank_source::borrow</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Resolve the physical alphabet once before emitting any decoded record.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/compact-file-rank-source-read-ee80c9bdf7cd7d1b/"><span class="design-entity-heading"><code>bioseq::io::compact_file_rank_source::read</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Decode bounded aligned word windows using the existing common packed view.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/compact-file-unit-sink-try-write-7a9d2b401fce6a07/"><span class="design-entity-heading"><code>bioseq::io::compact_file_unit_sink::try_write</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Consume a complete packed word without owning its source.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/compact-file-unit-sink-written-units-99038c22398c523b/"><span class="design-entity-heading"><code>bioseq::io::compact_file_unit_sink::written_units</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Report words accepted since this fresh stream was created.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/compact-file-word-buffer-append-d42b29b0db2b2e2d/"><span class="design-entity-heading"><code>bioseq::io::compact_file_word_buffer::append</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Receive a native compact word, preserving byte order on every host.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/compact-file-word-buffer-flush-1eaa5fd6e0c68ae8/"><span class="design-entity-heading"><code>bioseq::io::compact_file_word_buffer::flush</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Flush completed little-endian words as one positioned write.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/compact-sequence-view-begin-6b6f840ec9ae2b11/"><span class="design-entity-heading"><code>bioseq::io::compact_sequence_view::begin</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Return an iterator to the first packed storage unit.</span></a></li>
   
@@ -232,13 +398,119 @@
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/compact-sequence-view-size-580fbd56c7a7d3dd/"><span class="design-entity-heading"><code>bioseq::io::compact_sequence_view::size</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Return the number of packed storage units.</span></a></li>
   
-    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/io-read-decompressed-prefix-da03cfe010ccd555/"><span class="design-entity-heading"><code>bioseq::io::read_decompressed_prefix</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Reads up to</span></a></li>
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-append-auxiliary-bytes-17747e454443a8e9/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::append_auxiliary_bytes</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Append a bounded logical auxiliary fragment after growing its admission first.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-append-cigar-run-7083e49566d7b7e4/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::append_cigar_run</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Coalesce in two slots, staging completed runs into bounded resident/file-backed tiles.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-append-sequence-ranks-023d4de19293feaa/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::append_sequence_ranks</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Pack native/in-envelope rank tiles directly into the same admitted compact owner.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-attach-cigar-source-120fa380e14d7ea0/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::attach_cigar_source</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Bind an immutable compact/file-backed CIGAR recipe without materializing all runs.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-attach-native-sequence-2ce044b2266ae0e3/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::attach_native_sequence</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Attach a frozen already-admitted native owner without decoding or copying it.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-begin-auxiliary-225c9c8ae62aeb51/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::begin_auxiliary</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Begin one original or native-projection auxiliary payload.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-begin-cigar-1b3c269fb8eb378c/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::begin_cigar</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Begin the original CIGAR separately from any native long-CIGAR transport.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-begin-sequence-9b1311020ee542cb/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::begin_sequence</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Record original type/presence; allocate only when ranks must be restored now.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-charge-7d5e7ca042253e96/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::charge</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Charge every retained scalar/container increment against the existing controller.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-decoded-record-00b0e35c0fe6df2c/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::decoded_record</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Start empty without zero-filling byte staging; every exposed staging byte is written.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-decoded-record-9c9810be53691037/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::decoded_record</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Borrow a stable wave bank; every allocated child still owns its exact permit.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-decoded-record-3c43397c18e2d858/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::decoded_record</code><span class="design-kind-badge">function</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-end-auxiliary-347e16b7a9b1b472/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::end_auxiliary</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Write the standard little-endian count for a completed array payload.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-end-cigar-64d6fb550c165a10/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::end_cigar</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Flush pending canonical runs and seal immutable bounded replay storage.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-end-sequence-f6f8de261d1b7789/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::end_sequence</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Finish preserved ranks now; native-only descriptors wait for the native decoder.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-field-4154d1504d0aff5c/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::field</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Copy a scalar parser event into its exact normalized field.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-finish-record-5f8693c8dce0d3e9/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::finish_record</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Parser completion precedes native inversion; callers validate projection then freeze.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-freeze-620818adcef661ed/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::freeze</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Freeze private views after original ranks complete; reader must validate native projection against these views before invoking any public handler.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-integer-1bac32b9c6c9a5db/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::integer</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Read a validated decimal event without locale, coercion, or signed narrowing.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-metadata-1fd02740cc3b2ab8/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::metadata</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Retain scalar metadata or its text-format type declaration exactly once.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-needs-native-sequence-fc7baf85a3501d24/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::needs_native_sequence</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Whether the native reader must still supply this descriptor&#39;s exact ranks.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-operator-d49988fd008b0a77/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::operator=</code><span class="design-kind-badge">function</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-projected-auxiliary-6b88032b38b2896c/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::projected_auxiliary</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Projection snapshots remain available to the native consistency checker.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-read-cigar-tile-9c7820d317685ecd/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::read_cigar_tile</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Replay the existing canonical record codec in caller-provided bounded scratch.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-reset-native-sequence-7d0adefda0931b51/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::reset_native_sequence</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Drop a partial native inversion before caller-thread reference-dependent replay.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-retain-24cd229ee213fe3c/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::retain</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Keep one scalar at a stable address after successful admission.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-retain-admitted-2170a95b6a253ae1/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::retain_admitted</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Append one scalar whose allocation charge is already retained by this record.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-sequence-descriptor-1f886d57fa789f98/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::sequence_descriptor</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Borrow the original sequence descriptor for native inversion and projection checks.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-sequence-slot-505c353e982f4cdc/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::sequence_slot</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Three independent owners avoid a sequence-alphabet by quality-alphabet type product.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-sequence-source-aa4a172781e8b760/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::sequence_source</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Borrow one completed private sequence before unrelated native fields finish.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/decoded-record-stage-cigar-run-2a3918dca22c6480/"><span class="design-entity-heading"><code>bioseq::io::decoded_record::stage_cigar_run</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Append one completed run to fixed scratch; write whole tiles to the shared owner.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/file-record-sequence-owner-append-5382cb81135c2602/"><span class="design-entity-heading"><code>bioseq::io::file_record_sequence_owner::append</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Pack each bounded rank fragment through the same shared SIMD packer as resident values.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/file-record-sequence-owner-file-record-sequence-owner-alphabet-37071cb28b399b77/"><span class="design-entity-heading"><code>bioseq::io::file_record_sequence_owner::file_record_sequence_owner&lt;Alphabet&gt;</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Take exclusive private-file ownership and already admitted fixed packing scratch.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/file-record-sequence-owner-file-record-sequence-owner-alphabet-b6924f4fe9c3a789/"><span class="design-entity-heading"><code>bioseq::io::file_record_sequence_owner::file_record_sequence_owner&lt;Alphabet&gt;</code><span class="design-kind-badge">function</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/file-record-sequence-owner-finish-ba79800764d343e9/"><span class="design-entity-heading"><code>bioseq::io::file_record_sequence_owner::finish</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Freeze checked little-endian words before any worker borrows the source.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/file-record-sequence-owner-operator-83284f6d56689f95/"><span class="design-entity-heading"><code>bioseq::io::file_record_sequence_owner::operator=</code><span class="design-kind-badge">function</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/file-record-sequence-owner-source-cb5d695ab13ee0f4/"><span class="design-entity-heading"><code>bioseq::io::file_record_sequence_owner::source</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Borrow immutable file-backed ranks; pread makes independent worker windows safe.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/file-record-sequence-owner-words-7ec5e893604dd64e/"><span class="design-entity-heading"><code>bioseq::io::file_record_sequence_owner::words</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">File-backed storage has no resident word span; consumers use the common source API.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/io-is-sam-replay-header-line-aa10551e873f828d/"><span class="design-entity-heading"><code>bioseq::io::is_sam_replay_header_line</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Whether a native header line can be retained as non-geometric replay defaults.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/io-make-record-sequence-owner-0a38be2831660449/"><span class="design-entity-heading"><code>bioseq::io::make_record_sequence_owner</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Reserve compact capacity before selecting the typed owner; optional file backing serves required oversized reads.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/owned-auxiliary-field-finish-21836959d98946bb/"><span class="design-entity-heading"><code>bioseq::io::owned_auxiliary_field::finish</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Patch a B count before sealing the shared byte owner for immutable views.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/owned-auxiliary-field-operator-e2c800eff4c3073b/"><span class="design-entity-heading"><code>bioseq::io::owned_auxiliary_field::operator=</code><span class="design-kind-badge">function</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/owned-auxiliary-field-owned-auxiliary-field-3c68f3b0821b515c/"><span class="design-entity-heading"><code>bioseq::io::owned_auxiliary_field::owned_auxiliary_field</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Transfer frozen backing without invalidating its borrowed payload addresses.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/owned-auxiliary-field-owned-auxiliary-field-889238d975348975/"><span class="design-entity-heading"><code>bioseq::io::owned_auxiliary_field::owned_auxiliary_field</code><span class="design-kind-badge">function</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/owned-auxiliary-field-owned-auxiliary-field-b6d2e36860bd4eae/"><span class="design-entity-heading"><code>bioseq::io::owned_auxiliary_field::owned_auxiliary_field</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Bind one field identity before any payload allocation.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/owned-auxiliary-field-view-84f2cf506eb85715/"><span class="design-entity-heading"><code>bioseq::io::owned_auxiliary_field::view</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Borrow the frozen logical wire payload while its stable owner remains alive.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/io-read-alignment-records-68c8b383a3528238/"><span class="design-entity-heading"><code>bioseq::io::read_alignment_records</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Read full SAM/BAM semantics with parallel native decoding and backend-only delivery.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/io-read-decompressed-prefix-da03cfe010ccd555/"><span class="design-entity-heading"><code>bioseq::io::read_decompressed_prefix</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Read a bounded decoded prefix through the same source selection as stream_sequences_file.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/io-read-first-sequence-header-167f61a8ae0e696d/"><span class="design-entity-heading"><code>bioseq::io::read_first_sequence_header</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Read one raw header through bounded source windows, preserving large fields in admitted storage.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/io-read-sequences-file-5b0f9740c0f6d0a1/"><span class="design-entity-heading"><code>bioseq::io::read_sequences_file</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Reads a FASTA or FASTQ file and sends batches to</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/io-read-sequences-files-40499b22ac0d31c8/"><span class="design-entity-heading"><code>bioseq::io::read_sequences_files</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Read files in declaration order and return their combined record count.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/io-reader-backend-name-a3301116084a007f/"><span class="design-entity-heading"><code>bioseq::io::reader_backend_name</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Return the stable benchmark label for a selected reader backend.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/record-sequence-owner-append-8dafe7b16042c223/"><span class="design-entity-heading"><code>bioseq::io::record_sequence_owner::append</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Append a bounded logical-rank tile through the existing SIMD rank packer.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/record-sequence-owner-finish-fe89b601680e1e6e/"><span class="design-entity-heading"><code>bioseq::io::record_sequence_owner::finish</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Validate the final length and freeze padding.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/record-sequence-owner-source-24e62e1852c9f86b/"><span class="design-entity-heading"><code>bioseq::io::record_sequence_owner::source</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Borrow the frozen owner; the owner outlives all use of this descriptor.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/record-sequence-owner-words-99856d68b1e22663/"><span class="design-entity-heading"><code>bioseq::io::record_sequence_owner::words</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Borrow canonical compact native words for neutral replay persistence.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/record-sequence-owner-record-sequence-owner-659a703e2aa7bcdc/"><span class="design-entity-heading"><code>bioseq::io::record_sequence_owner::~record_sequence_owner</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Release one admitted typed compact allocation.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/io-sample-sequence-headers-22786175c74e7a2d/"><span class="design-entity-heading"><code>bioseq::io::sample_sequence_headers</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Sample up to</span></a></li>
   
@@ -273,6 +545,22 @@
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/sequence-batch-size-526cb8fdfe00fcc4/"><span class="design-entity-heading"><code>bioseq::io::sequence_batch::size</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Return the number of logical records in the batch.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/io-stream-sequences-file-752294f69bc733b5/"><span class="design-entity-heading"><code>bioseq::io::stream_sequences_file</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Reads FASTA or FASTQ on the calling thread and sends packed chunks to</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/typed-record-sequence-owner-append-f8ecb8affc4feb4a/"><span class="design-entity-heading"><code>bioseq::io::typed_record_sequence_owner::append</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Pack immediately; the input tile need not outlive this call.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/typed-record-sequence-owner-finish-7bbd5c5fa005de41/"><span class="design-entity-heading"><code>bioseq::io::typed_record_sequence_owner::finish</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Finalize exactly once and retain the compact padding count.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/typed-record-sequence-owner-operator-a92fc6bd070f11f5/"><span class="design-entity-heading"><code>bioseq::io::typed_record_sequence_owner::operator=</code><span class="design-kind-badge">function</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/typed-record-sequence-owner-read-1aca3f42f7a80e6a/"><span class="design-entity-heading"><code>bioseq::io::typed_record_sequence_owner::read</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Read only the requested subregion through the existing compact-range decoder.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/typed-record-sequence-owner-source-3e8003bbf12b663c/"><span class="design-entity-heading"><code>bioseq::io::typed_record_sequence_owner::source</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Export a worker-shareable immutable rank source after finalization.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/typed-record-sequence-owner-typed-record-sequence-owner-alphabet-cbe62c5adf95476f/"><span class="design-entity-heading"><code>bioseq::io::typed_record_sequence_owner::typed_record_sequence_owner&lt;Alphabet&gt;</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Take an already admitted exact allocation; address remains stable for the rank writer.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/typed-record-sequence-owner-typed-record-sequence-owner-alphabet-af63c9e90db9d6a1/"><span class="design-entity-heading"><code>bioseq::io::typed_record_sequence_owner::typed_record_sequence_owner&lt;Alphabet&gt;</code><span class="design-kind-badge">function</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/function/typed-record-sequence-owner-words-ea8d5804bff0b086/"><span class="design-entity-heading"><code>bioseq::io::typed_record_sequence_owner::words</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Return the owned compact words for exact internal replay.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/namespace/bioseq-8fce0e2924c84b4e/"><span class="design-entity-heading"><code>bioseq</code><span class="design-kind-badge">namespace</span></span></a></li>
   
@@ -310,7 +598,41 @@
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/struct/tupletableslot-048a160541b8d873/"><span class="design-entity-heading"><code>TupleTableSlot</code><span class="design-kind-badge">struct</span></span></a></li>
   
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/struct/io-alignment-record-view-bdd233d0b858e8bd/"><span class="design-entity-heading"><code>bioseq::io::alignment_record_view</code><span class="design-kind-badge">struct</span></span><span class="design-entity-summary">Format-facing alignment facts, separate from numerical scoring state.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/struct/io-auxiliary-binding-c1361906ce63fb9e/"><span class="design-entity-heading"><code>bioseq::io::auxiliary_binding</code><span class="design-kind-badge">struct</span></span><span class="design-entity-summary">One explicit auxiliary binding; the tag is runtime data, not a template axis.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/struct/io-auxiliary-field-view-2900ccc6f3b7bc2d/"><span class="design-entity-heading"><code>bioseq::io::auxiliary_field_view</code><span class="design-kind-badge">struct</span></span><span class="design-entity-summary">Checked auxiliary payload in logical little-endian storage.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/struct/io-compact-file-rank-source-5e8396eff9523385/"><span class="design-entity-heading"><code>bioseq::io::compact_file_rank_source</code><span class="design-kind-badge">struct</span></span><span class="design-entity-summary">One frozen sequence range in a sealed private compact file.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/struct/io-compact-file-unit-sink-b201c9d9e674e0f3/"><span class="design-entity-heading"><code>bioseq::io::compact_file_unit_sink</code><span class="design-kind-badge">struct</span></span><span class="design-entity-summary">Existing packer concept implemented by an immutable private-file word stream.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/struct/io-compact-file-word-buffer-9fedefe815f11178/"><span class="design-entity-heading"><code>bioseq::io::compact_file_word_buffer</code><span class="design-kind-badge">struct</span></span><span class="design-entity-summary">Bounded native-word sink behind the existing checked rank packer.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/struct/io-export-record-identity-48732452cf885eb9/"><span class="design-entity-heading"><code>bioseq::io::export_record_identity</code><span class="design-kind-badge">struct</span></span><span class="design-entity-summary">Export-local identities and known scores, with no database keys or pointers.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/struct/io-export-record-view-f6c4256b82577222/"><span class="design-entity-heading"><code>bioseq::io::export_record_view</code><span class="design-kind-badge">struct</span></span><span class="design-entity-summary">Borrowed immutable row; absent sequence differs from a present empty source.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/struct/io-owned-auxiliary-field-1f0c562a1952f635/"><span class="design-entity-heading"><code>bioseq::io::owned_auxiliary_field</code><span class="design-kind-badge">struct</span></span><span class="design-entity-summary">Typed auxiliary payload using the shared admitted byte buffer and private-file fallback.</span></a></li>
+  
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/struct/io-packed-sequence-chunk-b454a91de17f8f9a/"><span class="design-entity-heading"><code>bioseq::io::packed_sequence_chunk</code><span class="design-kind-badge">struct</span></span><span class="design-entity-summary">Packed sequence words passed to a streaming sink.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/struct/io-preserved-sequence-descriptor-d9c18c1cc46c579c/"><span class="design-entity-heading"><code>bioseq::io::preserved_sequence_descriptor</code><span class="design-kind-badge">struct</span></span><span class="design-entity-summary">Plain restored sequence shape with its logical ranks delivered separately.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/struct/io-record-column-f05740f678723f8c/"><span class="design-entity-heading"><code>bioseq::io::record_column</code><span class="design-kind-badge">struct</span></span><span class="design-entity-summary">Source-owned column description with stable public names, never database OIDs.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/struct/io-record-error-6e83e3fcd5424b80/"><span class="design-entity-heading"><code>bioseq::io::record_error</code><span class="design-kind-badge">struct</span></span><span class="design-entity-summary">Error coordinates are stable across retained-row replay and admission retries.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/struct/io-record-header-context-0c613d959e15728b/"><span class="design-entity-heading"><code>bioseq::io::record_header_context</code><span class="design-kind-badge">struct</span></span><span class="design-entity-summary">Original file header preserved once, without an earlier Bioseq manifest.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/struct/io-record-source-metadata-69c76cfcf46920e9/"><span class="design-entity-heading"><code>bioseq::io::record_source_metadata</code><span class="design-kind-badge">struct</span></span><span class="design-entity-summary">Immutable call-level metadata owned and admitted by the source, never per-row.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/struct/io-reference-descriptor-309e7be032b5e603/"><span class="design-entity-heading"><code>bioseq::io::reference_descriptor</code><span class="design-kind-badge">struct</span></span><span class="design-entity-summary">A source reference in original symbols; projected wire names are derived later.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/struct/io-sam-header-field-aa7ec7e3ae4c26d2/"><span class="design-entity-heading"><code>bioseq::io::sam_header_field</code><span class="design-kind-badge">struct</span></span><span class="design-entity-summary">One source SAM header attribute, excluding record separators.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/struct/io-scalar-field-view-93351b2ac278d615/"><span class="design-entity-heading"><code>bioseq::io::scalar_field_view</code><span class="design-kind-badge">struct</span></span><span class="design-entity-summary">Scalar text is serialized deterministically by its source thread.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/struct/bioseq-cache-api-69e8587cf440dfde/"><span class="design-entity-heading"><code>bioseq_cache_api</code><span class="design-kind-badge">struct</span></span></a></li>
   
@@ -394,6 +716,8 @@
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/type_alias/cache-bioseq-cache-status-3e231fdb7e299c2f/"><span class="design-entity-heading"><code>bioseq::cache::bioseq_cache_status</code><span class="design-kind-badge">type_alias</span></span></a></li>
   
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/type_alias/compact-file-unit-sink-storage-unit-d4ff2d3bf9b146e9/"><span class="design-entity-heading"><code>bioseq::io::compact_file_unit_sink::storage_unit</code><span class="design-kind-badge">type_alias</span></span></a></li>
+  
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/type_alias/compact-sequence-view-const-iterator-b1b24c213d72f4a9/"><span class="design-entity-heading"><code>bioseq::io::compact_sequence_view::const_iterator</code><span class="design-kind-badge">type_alias</span></span><span class="design-entity-summary">Read-only iterator over packed storage words.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/type_alias/compact-sequence-view-iterator-0b7635ec1bbc01a9/"><span class="design-entity-heading"><code>bioseq::io::compact_sequence_view::iterator</code><span class="design-kind-badge">type_alias</span></span><span class="design-entity-summary">Read-only iterator over packed storage words.</span></a></li>
@@ -402,13 +726,31 @@
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/type_alias/compact-sequence-view-traits-34465f57907ddc76/"><span class="design-entity-heading"><code>bioseq::io::compact_sequence_view::traits</code><span class="design-kind-badge">type_alias</span></span><span class="design-entity-summary">Traits of the packed sequence range represented by this view.</span></a></li>
   
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/type_alias/file-record-sequence-owner-configuration-6e6893105a88f0b6/"><span class="design-entity-heading"><code>bioseq::io::file_record_sequence_owner::configuration</code><span class="design-kind-badge">type_alias</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/type_alias/file-record-sequence-owner-rank-writer-1674284be1e32138/"><span class="design-entity-heading"><code>bioseq::io::file_record_sequence_owner::rank_writer</code><span class="design-kind-badge">type_alias</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/type_alias/file-record-sequence-owner-traits-d53cae33326ad641/"><span class="design-entity-heading"><code>bioseq::io::file_record_sequence_owner::traits</code><span class="design-kind-badge">type_alias</span></span></a></li>
+  
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/type_alias/sequence-batch-sequence-range-58e78e1857a083c7/"><span class="design-entity-heading"><code>bioseq::io::sequence_batch::sequence_range</code><span class="design-kind-badge">type_alias</span></span><span class="design-entity-summary">Owning compact range used to define the batch alphabet and packing.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/type_alias/sequence-batch-sequence-view-3bb337c503274373/"><span class="design-entity-heading"><code>bioseq::io::sequence_batch::sequence_view</code><span class="design-kind-badge">type_alias</span></span><span class="design-entity-summary">Borrowed packed sequence returned for one record.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/type_alias/sequence-batch-storage-unit-c2dd81f3610b4728/"><span class="design-entity-heading"><code>bioseq::io::sequence_batch::storage_unit</code><span class="design-kind-badge">type_alias</span></span><span class="design-entity-summary">Packed word type used by the batch.</span></a></li>
   
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/type_alias/typed-record-sequence-owner-configuration-66c051ca495397b0/"><span class="design-entity-heading"><code>bioseq::io::typed_record_sequence_owner::configuration</code><span class="design-kind-badge">type_alias</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/type_alias/typed-record-sequence-owner-rank-writer-0ff4649ba55967ee/"><span class="design-entity-heading"><code>bioseq::io::typed_record_sequence_owner::rank_writer</code><span class="design-kind-badge">type_alias</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/type_alias/typed-record-sequence-owner-traits-e2add4a26b7fc2e7/"><span class="design-entity-heading"><code>bioseq::io::typed_record_sequence_owner::traits</code><span class="design-kind-badge">type_alias</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/type_alias/typed-record-sequence-owner-unit-sink-e8ef33e1b489c1a6/"><span class="design-entity-heading"><code>bioseq::io::typed_record_sequence_owner::unit_sink</code><span class="design-kind-badge">type_alias</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/type_alias/configuration-f4576c3bd38c844f/"><span class="design-entity-heading"><code>configuration</code><span class="design-kind-badge">type_alias</span></span></a></li>
+  
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/type_alias/source-type-8469c7c5e5658eb7/"><span class="design-entity-heading"><code>source_type</code><span class="design-kind-badge">type_alias</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/type_alias/traits-4e9fe52c469ba052/"><span class="design-entity-heading"><code>traits</code><span class="design-kind-badge">type_alias</span></span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/variable/cache-k-cache-api-rendezvous-name-97caa3e923a22f52/"><span class="design-entity-heading"><code>bioseq::cache::k_cache_api_rendezvous_name</code><span class="design-kind-badge">variable</span></span></a></li>
   
@@ -417,6 +759,8 @@
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/variable/cache-k-provider-digest-bytes-13cbe18975ff27b9/"><span class="design-entity-heading"><code>bioseq::cache::k_provider_digest_bytes</code><span class="design-kind-badge">variable</span></span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/variable/cache-k-provider-directory-rendezvous-name-3853682949d41680/"><span class="design-entity-heading"><code>bioseq::cache::k_provider_directory_rendezvous_name</code><span class="design-kind-badge">variable</span></span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/cpp/variable/compact-file-unit-sink-capacity-policy-08633d2458a368c7/"><span class="design-entity-heading"><code>bioseq::io::compact_file_unit_sink::capacity_policy</code><span class="design-kind-badge">variable</span></span></a></li>
   
   </ul>
   
@@ -442,7 +786,7 @@
       <div data-footcols class="footer-columns">
         <div>
           <div class="footer-brand">
-            <a href="/" aria-label="BioseqDB home"><img src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/bioseq-mark.svg" width="96" height="48" alt="BioseqDB logo"></a>
+            <a href="/" aria-label="BioseqDB home"><img src="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/bioseq-mark.svg" width="96" height="48" alt="BioseqDB logo"></a>
             <span class="footer-brand-name">Bioseq<span>DB</span></span>
             <span class="footer-context">DOCS</span>
           </div>
@@ -508,14 +852,14 @@
 
 <div id="entity-pop"></div>
 <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebPage","@id":"https://bioseqdb.com/v0.1/reference/cpp/#webpage","name":"C++ API","description":"C++ API reference","url":"https://bioseqdb.com/v0.1/reference/cpp/","inLanguage":"en","publisher":{"@id":"https://bioseqdb.com/#organization"},"isPartOf":{"@id":"https://bioseqdb.com/#website"},"image":"https://bioseqdb.com/v0.1/reference/cpp/thumbnail.jpg","thumbnailUrl":"https://bioseqdb.com/v0.1/reference/cpp/thumbnail.jpg","datePublished":"2026-08-10T02:58:57+02:00","dateModified":"2026-10-12T20:00:53+02:00"},{"@type":"WebSite","@id":"https://bioseqdb.com/#website","url":"https://bioseqdb.com/","name":"BioseqDB","inLanguage":"en","publisher":{"@id":"https://bioseqdb.com/#organization"}},{"@type":"Organization","@id":"https://bioseqdb.com/#organization","name":"BioseqDB","url":"https://bioseqdb.com/","description":"Independent open-source project developing a PostgreSQL extension for biological sequence storage and alignment. Published benchmarks report speedups of up to 120× for selected workloads and baselines.","logo":{"@type":"ImageObject","url":"https://bioseqdb.com/bioseq-mark.svg"},"sameAs":["https://github.com/styczynski/bioseqdb","https://www.linkedin.com/company/bioseqdb/","https://www.crunchbase.com/organization/bioseq-db"],"subjectOf":{"@type":"WebPage","url":"https://bioseqdb.com/benchmarks/","name":"BioseqDB benchmarks"}},{"@type":"BreadcrumbList","@id":"https://bioseqdb.com/v0.1/reference/cpp/#breadcrumbs","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://bioseqdb.com/"},{"@type":"ListItem","position":2,"name":"v0.1","item":"https://bioseqdb.com/v0.1/"},{"@type":"ListItem","position":3,"name":"Reference","item":"https://bioseqdb.com/v0.1/reference/"},{"@type":"ListItem","position":4,"name":"C++ API","item":"https://bioseqdb.com/v0.1/reference/cpp/"}]}]}</script>
-<script defer src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/js/prism-init.js"></script>
-<script defer src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/vendor/prism/prism.min.js"></script>
-<script defer src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/js/prism-languages.js"></script>
-<script defer src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/js/main.js"></script>
-<script type="module" src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/js/content-runtime.mjs"></script>
-<script type="module" src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/js/site-header.mjs"></script>
-<script type="module" src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/js/announcement.mjs"></script>
-<script type="module" src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/js/docs-design.mjs"></script>
+<script defer src="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/js/prism-init.js"></script>
+<script defer src="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/vendor/prism/prism.min.js"></script>
+<script defer src="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/js/prism-languages.js"></script>
+<script defer src="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/js/main.js"></script>
+<script type="module" src="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/js/content-runtime.mjs"></script>
+<script type="module" src="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/js/site-header.mjs"></script>
+<script type="module" src="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/js/announcement.mjs"></script>
+<script type="module" src="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/js/docs-design.mjs"></script>
 
 </body>
 </html>

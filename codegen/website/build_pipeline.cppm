@@ -528,6 +528,27 @@ void verify_website_pipeline() {
                && make_reference_entity_id(ctor_default) != make_reference_entity_id(ctor_args),
            "canonical id keys function overloads by normalized signature");
 
+    // Both tools locate the same adjacent overloads, but Doxygen uses local
+    // type names. Reversing the XML order must preserve each description.
+    const auto unary_ctor = [&](std::string type, std::size_t line) {
+        reference_entity ctor = ctor_default;
+        ctor.normalized_signature = ctor.qualified_name + "(" + type + ")";
+        ctor.parameters.push_back({.type = type});
+        ctor.declaration = source_span{.path = "io/view.cppm", .first_line = line};
+        return ctor;
+    };
+    cpp_reference_index overloads;
+    overloads.entities = {unary_ctor("bioseq::io::credit *", 40),
+                          unary_ctor("const bioseq::io::view &", 42)};
+    auto borrowed = unary_ctor("credit *", 40);
+    borrowed.summary_text = "Borrow credit.";
+    auto copied = unary_ctor("const view &", 42);
+    copied.summary_text = "Copy the view.";
+    const auto matched_ctors = merge_cpp_reference_entities(overloads, {copied, borrowed});
+    expect(matched_ctors.size() == 2 && matched_ctors[0].summary_text == borrowed.summary_text
+               && matched_ctors[1].summary_text == copied.summary_text,
+           "same-arity constructor overloads keep the documentation on their own source line");
+
     // Missing documentation for a required entity must fail coverage.
     reference_entity undocumented;
     undocumented.domain = entity_domain::cpp;
@@ -1641,6 +1662,23 @@ load_sql_manifest_projections(
 void configure_manifest_acl_targets(
     const std::map<std::string, std::string, std::less<>>& options,
     postgres_isolation_settings& settings) {
+    if (const auto approvals = options.find("fixture-read-approvals"); approvals != options.end()) {
+        std::istringstream input(read_artifact_bytes(approvals->second));
+        std::string line;
+        while (std::getline(input, line)) {
+            std::istringstream fields(line);
+            std::string digest, example_id, capability, extra;
+            if (!(fields >> digest >> example_id) || digest.size() != 64
+                || digest.find_first_not_of("0123456789abcdef") != std::string::npos) {
+                throw std::runtime_error("invalid fixture-read approval in " + approvals->second);
+            }
+            if ((fields >> capability && capability != "inspect-new-index-tables") || fields >> extra
+                || !settings.fixture_read_approvals.emplace(example_id, fixture_read_approval{
+                       .sql_sha256 = digest, .inspect_new_index_tables = !capability.empty()}).second) {
+                throw std::runtime_error("invalid fixture-read approval in " + approvals->second);
+            }
+        }
+    }
     if (!settings.requires_extension) {
         return;
     }
@@ -3792,19 +3830,21 @@ namespace {
         units.push_back(fs::absolute(input.is_absolute()
             ? input : source_root / input).lexically_normal());
     }
-    const cpp_reference_index structural =
+    cpp_reference_index structural =
         scan_cpp_reference_units(units, compile_db);
     const auto clang_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - clang_started).count();
 
-    std::vector<reference_entity> merged =
-        merge_cpp_reference_entities(structural, documented);
-    for (reference_entity& entity : merged) {
-        if (entity.declaration) {
-            entity.declaration->path = canonical_source_path(
-                entity.declaration->path, source_root);
+    for (auto* entries : {&structural.entities, &documented}) {
+        for (reference_entity& entity : *entries) {
+            if (entity.declaration && !entity.declaration->path.empty()) {
+                entity.declaration->path = canonical_source_path(
+                    entity.declaration->path, source_root);
+            }
         }
     }
+    const std::vector<reference_entity> merged =
+        merge_cpp_reference_entities(structural, documented);
     const reference_coverage_report coverage = evaluate_reference_coverage(
         merged, config.required_documentation_entities, {});
 
@@ -3853,7 +3893,7 @@ namespace {
     static constexpr auto value_keys = std::to_array<std::string_view>({
         "conninfo", "setup", "visible", "teardown", "expect-sqlstate",
         "admin-conninfo", "socket-dir", "port", "template-db", "timeout-ms",
-        "sql-manifest"});
+        "sql-manifest", "fixture-read-approvals"});
     static constexpr auto flag_keys = std::to_array<std::string_view>({
         "isolated", "allow-plain-template"});
     static constexpr auto repeatable_value_keys = std::to_array<std::string_view>({
@@ -6016,7 +6056,8 @@ void decorate_code_entity_ranges(
         "templates", "static", "output", "base-path", "source-revision",
         "conninfo", "admin-conninfo", "socket-dir", "port", "template-db",
         "staged-extension-sha256", "cpp-signature", "sql-manifest", "sql-documentation-manifest",
-        "staging", "model-validation-stamp", "html-validation-stamp", "report-dir"});
+        "staging", "model-validation-stamp", "html-validation-stamp", "report-dir",
+        "fixture-read-approvals"});
     static constexpr auto flag_keys = std::to_array<std::string_view>({"include-drafts", "isolated"});
     static constexpr auto repeatable_value_keys = std::to_array<std::string_view>({
         "sql-manifest"});
@@ -6266,7 +6307,7 @@ void decorate_code_entity_ranges(
         "source", "version", "site-config", "cpp-entities", "sql-entities",
         "sql-manifest", "sql-documentation-manifest", "base-path", "source-revision", "output-model", "cpp-signature",
         "staged-extension-sha256", "conninfo", "admin-conninfo", "socket-dir",
-        "port", "template-db", "report-dir"});
+        "port", "template-db", "report-dir", "fixture-read-approvals"});
     static constexpr auto flag_keys = std::to_array<std::string_view>({"include-drafts", "isolated"});
     static constexpr auto repeatable_value_keys = std::to_array<std::string_view>({
         "sql-manifest"});

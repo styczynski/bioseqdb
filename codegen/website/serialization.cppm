@@ -707,7 +707,10 @@ parse_sql_manifest_public_projection(
                     const auto& column = column_value.as_object();
                     if (column.at("identity") != column_id) continue;
                     parameter_description field{.name = require_string(column, "name")};
-                    const std::string description = require_string(column, "brief");
+                    std::string description = require_string(column, "brief");
+                    if (description.empty() && column.if_contains("details")) {
+                        description = require_string(column, "details");
+                    }
                     if (!description.empty()) field.description.push_back(content_node{
                         .kind = content_node_kind::text, .text = description});
                     documented.fields.push_back(std::move(field));

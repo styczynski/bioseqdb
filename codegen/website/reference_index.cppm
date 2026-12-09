@@ -102,27 +102,31 @@ struct reference_coverage_report {
 
 namespace {
 
-// Compare argument counts because Clang and Doxygen can spell the same
-// type differently. Name and kind narrow the mtch. Source locations
-// provide another rule when that still leaves several overloads.
-[[nodiscard]] bool same_parameter_arity(
-    const reference_entity& lhs, const reference_entity& rhs) {
-    return lhs.parameters.size() == rhs.parameters.size();
-}
-
-[[nodiscard]] bool within_two_lines(
-    const reference_entity& lhs, const reference_entity& rhs) {
-    if (!lhs.declaration || !rhs.declaration) {
+[[nodiscard]] bool same_overload_set(
+    const reference_entity& clang, const reference_entity& doxygen) {
+    if (clang.kind != doxygen.kind || clang.parameters.size() != doxygen.parameters.size()) {
         return false;
     }
-    // Clang paths may be absolute while Doxygen paths are relative.
-    // Match  the filename here, then allow a two-line difference below.
-    if (lhs.declaration->path.filename() != rhs.declaration->path.filename()) {
+    if (clang.qualified_name == doxygen.qualified_name) {
+        return true;
+    }
+    // Clang includes the class template arguments in a constructor's name.
+    const auto member = clang.attributes.find("member_kind");
+    const std::string_view name = clang.qualified_name;
+    return member != clang.attributes.end() && member->second == "constructor"
+        && name.starts_with(doxygen.qualified_name)
+        && name.substr(doxygen.qualified_name.size()).starts_with('<') && name.ends_with('>');
+}
+
+[[nodiscard]] bool within_source_lines(
+    const reference_entity& lhs, const reference_entity& rhs, std::size_t tolerance) {
+    if (!lhs.declaration || !rhs.declaration || lhs.declaration->path.empty()
+        || lhs.declaration->path != rhs.declaration->path) {
         return false;
     }
     const std::size_t a = lhs.declaration->first_line;
     const std::size_t b = rhs.declaration->first_line;
-    return (a > b ? a - b : b - a) <= 2;
+    return a != 0 && b != 0 && (a > b ? a - b : b - a) <= tolerance;
 }
 
 // Copies Doxygen descriptions onto the declaration identified by, Clang.
@@ -145,8 +149,8 @@ void attach_reference_content(reference_entity& target, const reference_entity& 
 
 /// @brief Adds Doxygen documentation to the public declarations found by Clang.
 ///
-/// Tries a unique signature match first, then qualified name, kind, and
-/// argument count, then filename and a line difference of at most two.
+/// Matches signatures first. Within an overload set, an exact source line
+/// takes precedence over arity alone or a nearby declaration.
 /// Unused Doxygen entries with a public declaration's name cause an error.
 /// @param structural Public declarations collected by Clang.
 /// @param documented Documentation collected by Doxygen.
@@ -194,11 +198,11 @@ void attach_reference_content(reference_entity& target, const reference_entity& 
             && doxygen.normalized_signature == clang.normalized_signature;
     });
     apply_rule([](const reference_entity& clang, const reference_entity& doxygen) {
-        return doxygen.qualified_name == clang.qualified_name
-            && doxygen.kind == clang.kind && same_parameter_arity(clang, doxygen);
+        return same_overload_set(clang, doxygen) && within_source_lines(clang, doxygen, 0);
     });
+    apply_rule(same_overload_set);
     apply_rule([](const reference_entity& clang, const reference_entity& doxygen) {
-        return within_two_lines(clang, doxygen);
+        return same_overload_set(clang, doxygen) && within_source_lines(clang, doxygen, 2);
     });
 
     for (std::size_t doxygen = 0; doxygen < documented.size(); ++doxygen) {

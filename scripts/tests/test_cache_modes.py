@@ -128,19 +128,21 @@ class CachePresetContractTest(unittest.TestCase):
         self.assertIn("-save-temps=obj", flags.split())
         self.assertIn("-g", flags.split())
 
-    def test_website_presets_include_external_providers_for_runnable_sql(self) -> None:
+    def test_website_presets_support_runnable_sql(self) -> None:
         for name in ("website-aws-x64-linux", "website-aws-x64-linux-debug"):
             with self.subTest(preset=name):
                 contract = build_presets._cmake_preset_cache_contract(
                     name,
                     ("BIOSEQ_BUILD_CORE", "BIOSEQ_BUILD_CACHE",
-                     "BIOSEQ_BUILD_WEBSITE", "BIOSEQ_BUILD_EXTERNAL_API_CLIENTS"),
+                     "BIOSEQ_BUILD_WEBSITE", "BIOSEQ_BUILD_EXTERNAL_API_CLIENTS",
+                     "BIOSEQ_TEMPLATE_FLATTEN_PROFILE"),
                 )
                 self.assertEqual(contract, {
                     "BIOSEQ_BUILD_CORE": "ON",
                     "BIOSEQ_BUILD_CACHE": "ON",
                     "BIOSEQ_BUILD_WEBSITE": "ON",
                     "BIOSEQ_BUILD_EXTERNAL_API_CLIENTS": "ON",
+                    "BIOSEQ_TEMPLATE_FLATTEN_PROFILE": "all_coordinates",
                 })
 
 

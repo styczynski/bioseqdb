@@ -1858,6 +1858,7 @@ class UnitIntegrationCacheIsolationTests(unittest.TestCase):
                 "BIOSEQ_BUILD_CACHE": "ON",
                 "BIOSEQ_WEBSITE_BROWSER_TESTS": "ON",
                 "BIOSEQ_BUILD_EXTERNAL_API_CLIENTS": "ON",
+                "BIOSEQ_TEMPLATE_FLATTEN_PROFILE": "all_coordinates",
             },
         )
 
@@ -2002,6 +2003,7 @@ class UnitIntegrationCacheIsolationTests(unittest.TestCase):
                 "-DBIOSEQ_BUILD_WEBSITE=ON",
                 "-DBIOSEQ_BUILD_CACHE=ON",
                 "-DBIOSEQ_WEBSITE_BROWSER_TESTS=ON",
+                "-DBIOSEQ_TEMPLATE_FLATTEN_PROFILE=all_coordinates",
                 "-DDOXYGEN_EXECUTABLE=/managed/doxygen/1.9.8/bin/doxygen",
             },
         )

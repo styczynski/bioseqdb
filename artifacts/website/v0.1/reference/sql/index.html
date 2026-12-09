@@ -26,7 +26,7 @@
 -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.googletagmanager.com; script-src-attr 'none'; style-src 'self'; font-src 'self'; img-src 'self' data: https://img.shields.io https://www.googletagmanager.com https://*.google-analytics.com; media-src 'self'; connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com https://formserve.io; object-src 'none'; base-uri 'none'; frame-src 'none'; worker-src 'self'; manifest-src 'self'; form-action 'self' https://formserve.io">
 <meta name="color-scheme" content="light">
-<script defer src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/js/analytics.js"></script>
+<script defer src="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/js/analytics.js"></script>
 
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
 <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
@@ -53,16 +53,18 @@
 <meta name="twitter:image:alt" content="Preview of SQL API on BioseqDB">
 
 
-<link rel="icon" href="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/favicon.svg">
-<link rel="preload" href="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/fonts/squares-bold.woff2" as="font" type="font/woff2" crossorigin="anonymous">
-<link rel="preload" href="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/fonts/type-light-sans.woff2" as="font" type="font/woff2" crossorigin="anonymous">
+<link rel="icon" href="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/favicon.svg">
+<link rel="preload" href="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/fonts/squares-bold.woff2" as="font" type="font/woff2" crossorigin="anonymous">
+<link rel="preload" href="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/fonts/type-light-sans.woff2" as="font" type="font/woff2" crossorigin="anonymous">
 
-<link rel="stylesheet" href="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/css/page-e74b2a692ff16295abb1a616c43b1af12f5f0cfb9338472f3845e2c720ba9c88.css">
-
-
+<link rel="stylesheet" href="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/css/page-e74b2a692ff16295abb1a616c43b1af12f5f0cfb9338472f3845e2c720ba9c88.css">
 
 
-<link rel="stylesheet" href="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/css/page-f1f35772fba98118a3e5e3ff0b830d66e3bf729773234969e1ca53164ea2eb35.css" data-shared-styles>
+
+
+<link rel="stylesheet" href="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/css/page-f1f35772fba98118a3e5e3ff0b830d66e3bf729773234969e1ca53164ea2eb35.css" data-shared-styles>
+
+
 
 
 
@@ -79,7 +81,7 @@
   <div class="site-header-inner">
     <button type="button" data-menu class="site-menu" aria-label="Documentation menu"><span></span><span></span><span></span></button>
     <a data-nav class="site-brand" href="/" aria-label="BioseqDB home">
-      <img src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/bioseq-mark.svg" width="96" height="48" alt="">
+      <img src="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/bioseq-mark.svg" width="96" height="48" alt="">
       <span>Bioseq<span>DB</span></span>
     </a>
     <nav data-topnav class="site-navigation" aria-label="Main navigation">
@@ -170,6 +172,10 @@
   
   <ul class="design-entity-list">
   
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/object/sql-routines-seq-larger-19510e1c49c3a6a4/"><span class="design-entity-heading"><code>public.seq_max</code><span class="design-kind-badge">aggregate</span></span><span class="design-entity-summary">Register ordinary MAX without converting sequences to text. CIGAR selects the greatest value by reported matches, matching intervals and alphabet ranks; ordinary alphabets retain their existing sequence ordering.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/object/sql-routines-seq-smaller-19c9d8785dac5be3/"><span class="design-entity-heading"><code>public.seq_min</code><span class="design-kind-badge">aggregate</span></span><span class="design-entity-summary">Register ordinary MIN for every sequence alphabet using its semantic order. No initial condition lets PostgreSQL initialize from the first non-NULL seq; empty and all-NULL groups return NULL. The same transition combines states.</span></a></li>
+  
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/object/aggregate-sql-routines-vint8acc-e6f5b2a6b78a2d27/"><span class="design-entity-heading"><code>public.vavg</code><span class="design-kind-badge">aggregate</span></span><span class="design-entity-summary">Register vector BIGINT AVG with 128-bit accumulation and PostgreSQL state serialization.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/object/aggregate-sql-routines-vint4acc-87c8280ad196cfa0/"><span class="design-entity-heading"><code>public.vavg</code><span class="design-kind-badge">aggregate</span></span><span class="design-entity-summary">Register vector INTEGER AVG using a count and sum, then numeric division.</span></a></li>
@@ -206,6 +212,10 @@
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-array-length-b0f969068f2007bf/"><span class="design-entity-heading"><code>bioseq.array_length</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Return the sequence length for array dimension 1.</span></a></li>
   
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-avg-1f594050e61eb573/"><span class="design-entity-heading"><code>bioseq.avg</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Mean native score in a quality sequence, or NULL for an empty sequence.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-back-translate-448e7b13660cfa92/"><span class="design-entity-heading"><code>bioseq.back_translate</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Synthesize canonical representative codons; this does not recover original codon choices.</span></a></li>
+  
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-bioseq-external-handler-ed74c269de8a788a/"><span class="design-entity-heading"><code>bioseq.bioseq_external_handler</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Returns the table access-method handler for external relations.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-bioseq-handler-3c8ee7e5a69e9692/"><span class="design-entity-heading"><code>bioseq.bioseq_handler</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Return Bioseq&#39;s table-access callbacks to PostgreSQL.</span></a></li>
@@ -218,11 +228,71 @@
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-2c13a882e87557f3/"><span class="design-entity-heading"><code>bioseq.cigar</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">CIGAR operations for the current mmsearch alignment. The operations describe matches, mismatches and gaps when base alignment ran.</span></a></li>
   
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-apply-300033c8fa4eff3c/"><span class="design-entity-heading"><code>bioseq.cigar_apply</code><span class="design-kind-badge">sql_function</span></span><span class="design-entity-summary">Supply an explicit alphabet-bound filler to conservative sequence reconstruction.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-apply-47cca674e04bc582/"><span class="design-entity-heading"><code>bioseq.cigar_apply</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Conservatively reconstruct the opposite sequence; ambiguous M and explicit X require filler.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-convert-a38ad696a33dccc8/"><span class="design-entity-heading"><code>bioseq.cigar_convert</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Filter and relabel the retained stream using the same semantics as SQL assignment casts.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-count-b6c4cb68c614be9d/"><span class="design-entity-heading"><code>bioseq.cigar_count</code><span class="design-kind-badge">sql_function</span></span><span class="design-entity-summary">Offer an alphabet-enum whitelist without introducing a second count algorithm.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-count-83e15ece463480fc/"><span class="design-entity-heading"><code>bioseq.cigar_count</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Sum run lengths selected by a deduplicated operation whitelist; a whole NULL propagates.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-filter-36220cb8fd7e30e8/"><span class="design-entity-heading"><code>bioseq.cigar_filter</code><span class="design-kind-badge">sql_function</span></span><span class="design-entity-summary">Offer an alphabet-enum whitelist for the common lazy filtering algorithm.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-filter-ab38a01c8ff5c3a5/"><span class="design-entity-heading"><code>bioseq.cigar_filter</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Retain the selected operations lazily, preserving declared space and canonical boundaries.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-find-2945c182ccdf5037/"><span class="design-entity-heading"><code>bioseq.cigar_find</code><span class="design-kind-badge">sql_function</span></span><span class="design-entity-summary">Offer an alphabet-enum operation selector for the common clipped search.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-find-62cd369da2b42940/"><span class="design-entity-heading"><code>bioseq.cigar_find</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Find one operation class in a position window, ordered by clipped length then original start.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-largest-e4eb5f5182688eb8/"><span class="design-entity-heading"><code>bioseq.cigar_largest</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Find the largest clipped run, using its original position to break ties.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-lstrip-query-1c73f511df055469/"><span class="design-entity-heading"><code>bioseq.cigar_lstrip_query</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Remove unmatched query-consuming operations at the left edge of paired content.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-lstrip-reference-b1829603ad046734/"><span class="design-entity-heading"><code>bioseq.cigar_lstrip_reference</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Remove unmatched reference-consuming operations at the left edge of paired content.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-matches-b153f328cf861127/"><span class="design-entity-heading"><code>bioseq.cigar_matches</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Sum alphabet-defined reported-match roles without claiming observed nucleotide identity.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-mismatches-b8fdba04a35ec064/"><span class="design-entity-heading"><code>bioseq.cigar_mismatches</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Sum alphabet-defined explicit-mismatch roles; M does not disclose hidden substitutions.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-op-1a6da6d151135993/"><span class="design-entity-heading"><code>bioseq.cigar_op</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Construct and validate a positive alphabet-bound CIGAR run.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-op-a0ed1bdc112df0a6/"><span class="design-entity-heading"><code>bioseq.cigar_op</code><span class="design-kind-badge">sql_function</span></span><span class="design-entity-summary">Bind one text operation to the CIGAR letter alphabet, then use the checked run constructor.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-op-at-f86018ee76055216/"><span class="design-entity-heading"><code>bioseq.cigar_op_at</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Fetch one canonical run with zero-based and negative indexes; absent indexes return NULL.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-op-count-e5d7aecab959ced7/"><span class="design-entity-heading"><code>bioseq.cigar_op_count</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Count canonical operations across physical and tree boundaries.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-op-slice-cd16a43435241934/"><span class="design-entity-heading"><code>bioseq.cigar_op_slice</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Slice whole canonical runs while retaining the sequence&#39;s declared projection space.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-ops-concat-seq-5bbe0884867cdce4/"><span class="design-entity-heading"><code>bioseq.cigar_ops_concat_seq</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Prepend canonical run-array content with the generic lazy sequence concatenator.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-project-bef311b13315a267/"><span class="design-entity-heading"><code>bioseq.cigar_project</code><span class="design-kind-badge">sql_function</span></span><span class="design-entity-summary">Supply an explicit alphabet-bound filler to the geometric projection implementation.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-project-249d7d4094da1fe5/"><span class="design-entity-heading"><code>bioseq.cigar_project</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Project observed symbols between CIGAR coordinate spaces, filling unavailable positions.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-query-len-fe531d6ff9b77efa/"><span class="design-entity-heading"><code>bioseq.cigar_query_len</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Return retained-stream query extent, rejecting operations with opaque geometry.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-reference-len-cccbe479c9d203cb/"><span class="design-entity-heading"><code>bioseq.cigar_reference_len</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Return retained-stream reference extent, rejecting operations with opaque geometry.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-replace-12cbf1cb670102e6/"><span class="design-entity-heading"><code>bioseq.cigar_replace</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Replace a half-open position interval; an inverted interval inserts at its start.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-replace-901caf8c5a19413a/"><span class="design-entity-heading"><code>bioseq.cigar_replace</code><span class="design-kind-badge">sql_function</span></span><span class="design-entity-summary">Parse an explicit text replacement as default CIGAR before lazy replacement.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-rstrip-query-4545f0d02f7240bf/"><span class="design-entity-heading"><code>bioseq.cigar_rstrip_query</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Remove unmatched query-consuming operations at the right edge of paired content.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-rstrip-reference-4cd978b1c963b562/"><span class="design-entity-heading"><code>bioseq.cigar_rstrip_reference</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Remove unmatched reference-consuming operations at the right edge of paired content.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-to-arrays-b413d1c364f90dfd/"><span class="design-entity-heading"><code>bioseq.cigar_to_arrays</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Export canonical operations and a terminal-inclusive array of logical coordinates.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cigar-to-msa-c30695f80c306069/"><span class="design-entity-heading"><code>bioseq.cigar_to_msa</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Render pairwise rows directly into final PostgreSQL text allocations.</span></a></li>
+  
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-column-row-number-cefe97ab622e0185/"><span class="design-entity-heading"><code>bioseq.column_row_number</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Decode the logical row number from a USING bioseq table&#39;s ctid.</span></a></li>
   
-    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-create-query-target-sample-table-ded12d40d20f6313/"><span class="design-entity-heading"><code>bioseq.create_query_target_sample_table</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Create dna4 query-target pairs with known source coordinates.</span></a></li>
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-create-query-target-sample-table-878a94318dc61f84/"><span class="design-entity-heading"><code>bioseq.create_query_target_sample_table</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Create native query-target pairs with known source coordinates.</span></a></li>
   
-    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-create-sample-table-7344e9e5dfdee381/"><span class="design-entity-heading"><code>bioseq.create_sample_table</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Create a Bioseq table of random dna4 sequences, writing each seqence in fragments as it is generated.</span></a></li>
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-create-sample-table-b110f097790eaa0b/"><span class="design-entity-heading"><code>bioseq.create_sample_table</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Create a Bioseq table of random native-rank sequences, writing each seqence in fragments as it is generated.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-divergence-1e07bd980f90306b/"><span class="design-entity-heading"><code>bioseq.divergence</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Estimated divergence of the current mmsearch alignment.</span></a></li>
   
@@ -233,6 +303,8 @@
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-drop-all-index-tables-d570acc3395b4ff9/"><span class="design-entity-heading"><code>bioseq.drop_all_index_tables</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Drop every physical Bioseq sequence-index table in the current database.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-edit-6e464706e00608f5/"><span class="design-entity-heading"><code>bioseq.edit</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Number of unit-cost edits in the reported alignment.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-from-array-cedfbee2dc0878bc/"><span class="design-entity-heading"><code>bioseq.from_array</code><span class="design-kind-badge">sql_function</span></span><span class="design-entity-summary">Import compact run records into the requested CIGAR projection alphabet.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-from-array-aca02bd8c31d62f0/"><span class="design-entity-heading"><code>bioseq.from_array</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Build a sequence using the first array element&#39;s alphabet.</span></a></li>
   
@@ -314,17 +386,33 @@
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-list-seq-storage-shards-7b75327be463f9f8/"><span class="design-entity-heading"><code>bioseq.list_seq_storage_shards</code><span class="design-kind-badge">sql_function</span></span><span class="design-entity-summary">List a table&#39;s sequence shards and sidecar tables in column, bucket, and  shard order.</span></a></li>
   
-    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-load-440e918452a32019/"><span class="design-entity-heading"><code>bioseq.load</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Load FASTA or FASTQ records into a Bioseq table Finish fragment and parent writes before updating indexes configured for insertion.</span></a></li>
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-load-727fbb916ca635e2/"><span class="design-entity-heading"><code>bioseq.load</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Load FASTA or FASTQ records into a Bioseq table Finish fragment and parent writes before updating indexes configured for insertion.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-mapq-9fa1e9e6781d5a58/"><span class="design-entity-heading"><code>bioseq.mapq</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Mapping quality of the current mmsearch alignment.</span></a></li>
   
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-max-47e5479474e12965/"><span class="design-entity-heading"><code>bioseq.max</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Highest native score in a quality sequence, or NULL for an empty sequence.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-min-fb2447e43c1230f7/"><span class="design-entity-heading"><code>bioseq.min</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Lowest native score in a quality sequence, or NULL for an empty sequence.</span></a></li>
+  
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-num-matches-bbf2f42f5697a73f/"><span class="design-entity-heading"><code>bioseq.num_matches</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Number of matching bases in the current mmsearch alignment.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-quality-score-2c24a0dc468dde60/"><span class="design-entity-heading"><code>bioseq.quality_score</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Native integer score of a single quality letter.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-quality-stats-9fea04816d0a254e/"><span class="design-entity-heading"><code>bioseq.quality_stats</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Length, minimum, maximum, sum, and mean of a quality sequence&#39;s native scores.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-query-end-6c2a98839d0cee3f/"><span class="design-entity-heading"><code>bioseq.query_end</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Exclusive end offset of the alignment on the query sequene.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-query-len-9029bd49c9dc8d99/"><span class="design-entity-heading"><code>bioseq.query_len</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Query sequence length in bases for the current mmsearch result</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-query-start-12e9ad13b132271e/"><span class="design-entity-heading"><code>bioseq.query_start</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Zero-based start  of the alignment on the query sequence.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-random-header-39561a7d2e0b1757/"><span class="design-entity-heading"><code>bioseq.random_header</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Generate a parser-compatible header without a record marker or newline. Length bounds count the alphanumeric component; structured formats add grammar bytes. NULL or auto selects plain output. Length sampling follows random_seq.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-random-mutate-4d3614e603810223/"><span class="design-entity-heading"><code>bioseq.random_mutate</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Mutate a sequence while preserving its alphabet, packing width and CIGAR space. CIGAR edits act on logical coordinates and keep adjacent runs canonical.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-random-seq-57b9fd5465ea617e/"><span class="design-entity-heading"><code>bioseq.random_seq</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Generate a native random sequence with an inferred or explicit alphabet. Length bounds count symbols; storage_bits selects packing independently. NULL max_length selects min_length. With no mean, zero stddev samples uniformly within differing bounds; positive stddev samples a normal length at the midpoint. An explicit mean with zero stddev gives a constant. Lengths are rounded and clamped to the inclusive bounds.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-random-support-568213da6ec613f3/"><span class="design-entity-heading"><code>bioseq.random_support</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Bind direct sequence casts and charge scalar generation&#39;s real planner cost.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-reap-orphan-seq-sub-tables-1c4933c271f10cdd/"><span class="design-entity-heading"><code>bioseq.reap_orphan_seq_sub_tables</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Delete stale shard registrations and drop unreferenced storage tables.</span></a></li>
   
@@ -346,9 +434,11 @@
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-seq-cast-8ff00c31c2d80bb6/"><span class="design-entity-heading"><code>bioseq.seq_cast</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Apply an alphabet and packing width to a sequence. An unset alphabet can be bound here. An already-bound sequence must keep its alphabet, though its packing width may change.</span></a></li>
   
-    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-seq-cmp-942ea68c3d3b9c4b/"><span class="design-entity-heading"><code>bioseq.seq_cmp</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Compare two sequences by alphabet binding, alphabet code, and content. Unbound values sort before bound values and compare by text bytes. Bound values sort by alphabet code, then lexicographically by letter rank. A shorter equal prefix sorts first. Packing width and piece-tree layout do not affect the result; unresolved table locators are rejected.</span></a></li>
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-seq-cmp-942ea68c3d3b9c4b/"><span class="design-entity-heading"><code>bioseq.seq_cmp</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Compare two sequences by alphabet binding, alphabet code, and content. Unbound values sort before bound values and compare by text bytes. Bound values sort by alphabet code, then by their alphabet&#39;s sequence order. CIGAR prioritizes reported matches and match intervals before rank order. Other alphabets compare ranks, with a shorter equal prefix first. Packing width and piece-tree layout do not affect the result; unresolved table locators are rejected.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-seq-concat-2b463af52b5c7e6f/"><span class="design-entity-heading"><code>bioseq.seq_concat</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Join sequences by joifing their piece trees. Existing pieces can be shared. Text with no alphabet is checked and packed when the other operand supplies an alphabet.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-seq-concat-cigar-ops-3a9295426aec029a/"><span class="design-entity-heading"><code>bioseq.seq_concat_cigar_ops</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Append canonical run-array content with the generic lazy sequence concatenator.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-seq-concat-letter-array-05a4fe0279d2bdf7/"><span class="design-entity-heading"><code>bioseq.seq_concat_letter_array</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Append letter array elements to a sequence with the || operator.</span></a></li>
   
@@ -392,6 +482,8 @@
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-set-index-policy-4403fbf61bc7c385/"><span class="design-entity-heading"><code>bioseq.set_index_policy</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Set insert-time index maintenance for every sequence column in a table UPDATE_ON_INSERT enables it. Other policy strings select manual updates. Reject unknown indexes and indexes that cannot be updated during insertion.</span></a></li>
   
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-sum-a2e9a7c325f591f4/"><span class="design-entity-heading"><code>bioseq.sum</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Sum of the native scores in a quality sequence, or zero for an empty sequence.</span></a></li>
+  
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-symbol-count-57d215dc4755c7c6/"><span class="design-entity-heading"><code>bioseq.symbol_count</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Count occurrences of  one alhabet symbol in a sequence.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-target-end-360d292b54a6c2ca/"><span class="design-entity-heading"><code>bioseq.target_end</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Exclusive alignment end on the original target sequence.</span></a></li>
@@ -406,9 +498,13 @@
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-to-array-a87552a21b6a25dc/"><span class="design-entity-heading"><code>bioseq.to_array</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Copy a sequence&#39;s letters into a bioseq.letter[] rray.</span></a></li>
   
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-to-array-639136ebc4edc3b6/"><span class="design-entity-heading"><code>bioseq.to_array</code><span class="design-kind-badge">sql_function</span></span><span class="design-entity-summary">Request compact run-array export; the required typed witness is deliberately ignored.</span></a></li>
+  
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-to-text-f5e0023dbf8b9dde/"><span class="design-entity-heading"><code>bioseq.to_text</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Convert a sequence to PostgreSQL text for an assignment cast.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-to-varchar-a5856099caa74b00/"><span class="design-entity-heading"><code>bioseq.to_varchar</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Convert a sequence to PostgreSQL varchar for an assignment cast.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-translate-4d39d1c884fb3277/"><span class="design-entity-heading"><code>bioseq.translate</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Translate all complete codons in a requested reading frame, preserving stop positions.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-unit-len-76cbe0d06fdd2cb9/"><span class="design-entity-heading"><code>bioseq.unit_len</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Count packed storage units using the sequence header.</span></a></li>
   
@@ -417,6 +513,10 @@
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-varchar-concat-seq-05a4004ad65b968c/"><span class="design-entity-heading"><code>bioseq.varchar_concat_seq</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Prepend varchar text to a sequence.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-vulkan-runtime-status-7344b281dd31f1b8/"><span class="design-entity-heading"><code>bioseq.vulkan_runtime_status</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Report Vulkan availability, device limits and initialization errors.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-write-1b5bcd9896f9cec3/"><span class="design-entity-heading"><code>bioseq.write</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Export a relation using inferred typed fields and the shared IO custom executor.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-write-a0ad1a54e573591e/"><span class="design-entity-heading"><code>bioseq.write</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Export a SELECT once; direct helper lineage survives nested identity projections.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-cache-entries-caf232e33fd9db86/"><span class="design-entity-heading"><code>bioseq_cache.entries</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Describe  exact and reusable cache generations. The caller&#39;s role determines which identifying fields and SQL text are shown.</span></a></li>
   
@@ -432,9 +532,17 @@
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-active-read-policy-debug-a7217c0f0dcd2a39/"><span class="design-entity-heading"><code>bioseq_internal.active_read_policy_debug</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Report how this backend chose and used index-read policies.</span></a></li>
   
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-alignment-ordinal-7d719620d2d7153a/"><span class="design-entity-heading"><code>bioseq_internal.alignment_ordinal</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Internal ordinal preserves one alignment&#39;s identity through SQL projections.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-alignment-query-sequence-7ac89659c08c945b/"><span class="design-entity-heading"><code>bioseq_internal.alignment_query_sequence</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Return the exact retained query operand submitted to the owning alignment.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-alignment-reference-sequence-5915fc1abce2c558/"><span class="design-entity-heading"><code>bioseq_internal.alignment_reference_sequence</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Return the exact retained reference operand submitted to the owning alignment.</span></a></li>
+  
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-arm-async-minimizer-sequence-worker-failure-45e4d775dba130c8/"><span class="design-entity-heading"><code>bioseq_internal.arm_async_minimizer_sequence_worker_failure</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Arm one PostgreSQL failure in a minimizer worker or its staging code.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-arm-inline-sequence-pg-failure-2bdeffc252a92c5d/"><span class="design-entity-heading"><code>bioseq_internal.arm_inline_sequence_pg_failure</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Make a selected inline-sequence operation raise a PostgreSQL error. Tests can choose relation lookup, tuple read, detoasting or relation close.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-arm-load-failure-6e87ed7bf54586f7/"><span class="design-entity-heading"><code>bioseq_internal.arm_load_failure</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Arm one test-only import failure; zero clears it. Stages 1..6 cover the two finishes, parent write, two publications, flush boundaries and index maintenance.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-arm-sequence-source-failure-0a7107245023a0ad/"><span class="design-entity-heading"><code>bioseq_internal.arm_sequence_source_failure</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Arm a sequence-reader failure  or run a named runtime test in this backend.</span></a></li>
   
@@ -452,6 +560,22 @@
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-build-ready-minimizer-sequence-generation-834b723c0750aa00/"><span class="design-entity-heading"><code>bioseq_internal.build_ready_minimizer_sequence_generation</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Build a stored whole-sequence minimizer index for a SQL test. Publish and verify, the generation, release temporary  sort runs, and return build counters. Keep the active index choice and update timestamp unchanged.</span></a></li>
   
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-cigar-apply-filled-c2008793ec8e1f9c/"><span class="design-entity-heading"><code>bioseq_internal.cigar_apply_filled</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Strict internal filled reconstruction helper with a distinct C wrapper symbol.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-cigar-count-letters-5e48b8aaf1315b94/"><span class="design-entity-heading"><code>bioseq_internal.cigar_count_letters</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Count a typed operation whitelist using the exact same noPG mask and accumulation.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-cigar-filter-letters-bf930d9d3e1604a3/"><span class="design-entity-heading"><code>bioseq_internal.cigar_filter_letters</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Filter a typed operation whitelist using the common lazy noPG implementation.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-cigar-find-letter-e2a645e3c02163cf/"><span class="design-entity-heading"><code>bioseq_internal.cigar_find_letter</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Find a typed operation letter using the same clipped canonical search.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-cigar-ops-array-4fd1ca5f7998ecc8/"><span class="design-entity-heading"><code>bioseq_internal.cigar_ops_array</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Export a small array of canonical SQL run records; this is the strict typed-witness helper.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-cigar-ops-from-array-68bc26163c1617b7/"><span class="design-entity-heading"><code>bioseq_internal.cigar_ops_from_array</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Import validated SQL run records without expanding their counts into positions.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-cigar-project-filled-9ac0426e65c89f55/"><span class="design-entity-heading"><code>bioseq_internal.cigar_project_filled</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Strict internal filled projection helper with a distinct C wrapper symbol.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-cigar-replace-text-4d75ecdb7dfd916f/"><span class="design-entity-heading"><code>bioseq_internal.cigar_replace_text</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Parse an explicit text replacement before using the shared sequence replacement implementation.</span></a></li>
+  
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-copy-primary-index-shape-5fd995b988e1a7eb/"><span class="design-entity-heading"><code>bioseq_internal.copy_primary_index_shape</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Copy a donor index&#39;s predicate or expression into the target primary idex. Tests use this catalog change to check rejection of malformed index schemas. The change belongs to the current transaction</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-cpu-prepared-target-same-object-reprepare-probe-f082701d9febf33c/"><span class="design-entity-heading"><code>bioseq_internal.cpu_prepared_target_same_object_reprepare_probe</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Run internal checks for clearing and preparing the same CPU target again.</span></a></li>
@@ -467,6 +591,8 @@
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-exercise-generation-session-failure-6b8e8ab53b5ac663/"><span class="design-entity-heading"><code>bioseq_internal.exercise_generation_session_failure</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Run a read-session failure test against a stored minimizer generation. The selected case checks invalid read order, incompatible metadata or refused memory, and releases session resources on failure.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-expanded-ownership-self-test-1fb773b8f24cff34/"><span class="design-entity-heading"><code>bioseq_internal.expanded_ownership_self_test</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Test that transferred and copied sequences survive resets of their original contexts.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-export-alignment-status-3e87d9d24713a792/"><span class="design-entity-heading"><code>bioseq_internal.export_alignment_status</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Internal alignment status is populated by the owning custom scan.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-hash-major-minimizer-parallel-scan-probe-86c0d1b5b1977375/"><span class="design-entity-heading"><code>bioseq_internal.hash_major_minimizer_parallel_scan_probe</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Test  reading a published index with serial or parallel heap scans. Zero workers selects a serial scan A positive count requests workers sharing one scan. Check row contents and checksums, and return read counts and elapsed time. Missing, duplicate or corrupt rows raise an error.</span></a></li>
   
@@ -486,6 +612,8 @@
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-piece-tree-self-test-adc9a79ceed0ccb0/"><span class="design-entity-heading"><code>bioseq_internal.piece_tree_self_test</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Check piece-tree construction, balancing, and cleanup after failures.</span></a></li>
   
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-quality-scalar-summary-probe-6e937b3c7f0ce2c9/"><span class="design-entity-heading"><code>bioseq_internal.quality_scalar_summary_probe</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Test-only counters for ordinary scalar calls (0 reset, 1 ranks, 2 reductions, 3 hits).</span></a></li>
+  
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-read-minimizer-fixture-6da6afda3e0039f9/"><span class="design-entity-heading"><code>bioseq_internal.read_minimizer_fixture</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">SQL test entry point for checking a minimizer generation and its source. Return payload checksums, lookup results, read counts and cache counts. The layout checks currently prevent a successful call: this wrapper accepts layouts 3 and 4, but the reader requires layout 5.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-remove-sequence-fragment-416a1b3c96ee0be4/"><span class="design-entity-heading"><code>bioseq_internal.remove_sequence_fragment</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Invalidate a stored sequence for a missing-fragment  test. Validate the requested non-first fragment, then invalidate its source epoch so readers reject the sequence. The fragment rows remain stored.</span></a></li>
@@ -497,6 +625,10 @@
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-rewrite-source-checksum-1062f672e490c289/"><span class="design-entity-heading"><code>bioseq_internal.rewrite_source_checksum</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Corrupt the saved source checksum while keeping index metadata consistent. XOR the supplied mask into the checksum and update the  head, manifest and their row checksums. Tests can then check validation against the source sequence.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-scan-grouped-soa-minimizer-generation-test-1720c2a4f4214d35/"><span class="design-entity-heading"><code>bioseq_internal.scan_grouped_soa_minimizer_generation_test</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Stream a complete stored minimizer generation for an I/O test. Check its expected backend and layout, then, return byte counts, checksums and scan counts. Treat payload bytes as opaque during this scan.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-seq-larger-e20cac6a5e2cc2b6/"><span class="design-entity-heading"><code>bioseq_internal.seq_larger</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Keep the greatest sequence as the ordinary MAX aggregate state. The shared comparator applies alphabet binding, alphabet identity and the alphabet&#39;s semantic order, including match-priority ordering for CIGAR.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-seq-smaller-a7467704e4f3920f/"><span class="design-entity-heading"><code>bioseq_internal.seq_smaller</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Keep the least sequence as the ordinary MIN aggregate state. PostgreSQL initializes this strict, same-type transition from its first non-NULL input and owns copying a newly selected pass-by-reference value.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/function/bioseq-internal-sequence-facade-orientation-probe-40bdc8dc66cf7053/"><span class="design-entity-heading"><code>bioseq_internal.sequence_facade_orientation_probe</code><span class="design-kind-badge">function</span></span><span class="design-entity-summary">Compare all four orientations through lazy and flat, sequence readers. Return true on success or SQL NULL for null input. Mismatches raise an error.</span></a></li>
   
@@ -842,15 +974,31 @@
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/object/bioseq-internal-stripe-d3ec21e80b8cda77/"><span class="design-entity-heading"><code>bioseq_internal.stripe</code><span class="design-kind-badge">table</span></span><span class="design-entity-summary">A stripe&#39;s byte range, logical row range and chunk-group counts.</span></a></li>
   
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/type/bioseq-alignment-51c1cca368f78075/"><span class="design-entity-heading"><code>bioseq.alignment</code><span class="design-kind-badge">type</span></span><span class="design-entity-summary">Complete imported alignment facts, in original zero-based source coordinates. CIGAR and sequence orientation describe stored values independently of FLAG. Header context identifiers are local to the destination relation&#39;s IO metadata.</span></a></li>
+  
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/type/bioseq-chunk-adc739c5486743fd/"><span class="design-entity-heading"><code>bioseq.chunk</code><span class="design-kind-badge">type</span></span><span class="design-entity-summary">Composite row type for bioseq.chunk. Show column chunk statistics and compression for tables visible through bioseq.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/type/bioseq-chunk-group-42a679ca58909d59/"><span class="design-entity-heading"><code>bioseq.chunk_group</code><span class="design-kind-badge">type</span></span><span class="design-entity-summary">Composite row type for bioseq.chunk_group. Show eamh stripe&#39;s row groups for the tables visible through bioseq.</span></a></li>
   
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/type/bioseq-cigar-arrays-4c93aed926ad726d/"><span class="design-entity-heading"><code>bioseq.cigar_arrays</code><span class="design-kind-badge">type</span></span><span class="design-entity-summary">Schema metadata for canonical operations and their terminal-inclusive boundaries.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/type/bioseq-cigar-match-110a9745a14fa818/"><span class="design-entity-heading"><code>bioseq.cigar_match</code><span class="design-kind-badge">type</span></span><span class="design-entity-summary">Schema metadata for a clipped run and the original sequence around it.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/type/bioseq-cigar-msa-62025222b1c5d46a/"><span class="design-entity-heading"><code>bioseq.cigar_msa</code><span class="design-kind-badge">type</span></span><span class="design-entity-summary">Schema metadata for the two rendered pairwise alignment rows.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/type/bioseq-cigar-op-1479fd7822848f30/"><span class="design-entity-heading"><code>bioseq.cigar_op</code><span class="design-kind-badge">type</span></span><span class="design-entity-summary">Schema metadata for one positive, alphabet-bound CIGAR run.</span></a></li>
+  
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/type/bioseq-column-mapping-e32729816d43db13/"><span class="design-entity-heading"><code>bioseq.column_mapping</code><span class="design-kind-badge">type</span></span><span class="design-entity-summary">A destination column and the input field used to fill it.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/type/bioseq-header-format-237112fa54612d0d/"><span class="design-entity-heading"><code>bioseq.header_format</code><span class="design-kind-badge">type</span></span><span class="design-entity-summary">Header parser/generator formats, exposed as a native PostgreSQL enum.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/type/bioseq-letter-0cbe6cba1d0db0e0/"><span class="design-entity-heading"><code>bioseq.letter</code><span class="design-kind-badge">type</span></span><span class="design-entity-summary">A two-byte letter containing its alphabet and rank, passed by value in SQL.</span></a></li>
   
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/type/bioseq-load-options-7d0456a8cbe3d221/"><span class="design-entity-heading"><code>bioseq.load_options</code><span class="design-kind-badge">type</span></span><span class="design-entity-summary">FASTQ quality codec; NULL uses the declared destination or phred42.</span></a></li>
+  
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/type/bioseq-options-de68eb650e6dc43e/"><span class="design-entity-heading"><code>bioseq.options</code><span class="design-kind-badge">type</span></span><span class="design-entity-summary">Composite row type for bioseq.options. Show storage options for tables whose owner role is available to the, current user.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/type/bioseq-quality-stats-result-6395057ae6cefd1b/"><span class="design-entity-heading"><code>bioseq.quality_stats_result</code><span class="design-kind-badge">type</span></span><span class="design-entity-summary">Composite SQL type bioseq.quality_stats_result.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/type/bioseq-seq-8c069b667ce622ef/"><span class="design-entity-heading"><code>bioseq.seq</code><span class="design-kind-badge">type</span></span><span class="design-entity-summary">PostgreSQL sequence value with packed letters and an alphabet tag. PostgreSQL can compress or move large values into TOAST storage.</span></a></li>
   
@@ -1116,7 +1264,11 @@
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/object/bioseq-seq-ops-66d9ea21beb7ce89/"><span class="design-entity-heading"><code>bioseq.seq_ops</code><span class="design-kind-badge">opclass</span></span><span class="design-entity-summary">Registers default B-tree ordering for compact sequences.</span></a></li>
   
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/object/bioseq-d7de61cb0419bada/"><span class="design-entity-heading"><code>bioseq.||</code><span class="design-kind-badge">operator</span></span><span class="design-entity-summary">Prepend canonical run-array content with the generic lazy sequence concatenator.</span></a></li>
+  
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/object/bioseq-f939078ec302679a/"><span class="design-entity-heading"><code>bioseq.||</code><span class="design-kind-badge">operator</span></span><span class="design-entity-summary">Prepend letter array elements to a sequence with the || operator.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/object/bioseq-35f07565c7f8b45c/"><span class="design-entity-heading"><code>bioseq.||</code><span class="design-kind-badge">operator</span></span><span class="design-entity-summary">Append canonical run-array content with the generic lazy sequence concatenator.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/object/bioseq-b33637b77c8c136c/"><span class="design-entity-heading"><code>bioseq.||</code><span class="design-kind-badge">operator</span></span><span class="design-entity-summary">Append letter array elements to a sequence with the || operator.</span></a></li>
   
@@ -1140,7 +1292,25 @@
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/object/persisted-index-failure-mode-f9d32362edfc61b1/"><span class="design-entity-heading"><code>bioseq.testing.persisted_index.failure_mode</code><span class="design-kind-badge">setting</span></span><span class="design-entity-summary">Injects the selected persisted-index adapter failure.</span></a></li>
   
-    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/overload_group/bioseq-from-array-57a70b21cdc7ea88/"><span class="design-entity-heading"><code>bioseq.from_array</code><span class="design-kind-badge">overload_group</span></span><span class="design-entity-summary">Build a sequence using the first array element&#39;s alphabet.</span></a></li>
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/overload_group/bioseq-cigar-apply-82e78db078f7246f/"><span class="design-entity-heading"><code>bioseq.cigar_apply</code><span class="design-kind-badge">overload_group</span></span><span class="design-entity-summary">Supply an explicit alphabet-bound filler to conservative sequence reconstruction.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/overload_group/bioseq-cigar-count-d9bf98d4ec5989a0/"><span class="design-entity-heading"><code>bioseq.cigar_count</code><span class="design-kind-badge">overload_group</span></span><span class="design-entity-summary">Offer an alphabet-enum whitelist without introducing a second count algorithm.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/overload_group/bioseq-cigar-filter-d1611f692ef7e3cb/"><span class="design-entity-heading"><code>bioseq.cigar_filter</code><span class="design-kind-badge">overload_group</span></span><span class="design-entity-summary">Offer an alphabet-enum whitelist for the common lazy filtering algorithm.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/overload_group/bioseq-cigar-find-801aa0860ddc1d46/"><span class="design-entity-heading"><code>bioseq.cigar_find</code><span class="design-kind-badge">overload_group</span></span><span class="design-entity-summary">Offer an alphabet-enum operation selector for the common clipped search.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/overload_group/bioseq-cigar-op-8389159d021c9ed6/"><span class="design-entity-heading"><code>bioseq.cigar_op</code><span class="design-kind-badge">overload_group</span></span><span class="design-entity-summary">Construct and validate a positive alphabet-bound CIGAR run.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/overload_group/bioseq-cigar-project-27c0441c75cbde12/"><span class="design-entity-heading"><code>bioseq.cigar_project</code><span class="design-kind-badge">overload_group</span></span><span class="design-entity-summary">Supply an explicit alphabet-bound filler to the geometric projection implementation.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/overload_group/bioseq-cigar-replace-f2e96984a980e697/"><span class="design-entity-heading"><code>bioseq.cigar_replace</code><span class="design-kind-badge">overload_group</span></span><span class="design-entity-summary">Replace a half-open position interval; an inverted interval inserts at its start.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/overload_group/bioseq-from-array-57a70b21cdc7ea88/"><span class="design-entity-heading"><code>bioseq.from_array</code><span class="design-kind-badge">overload_group</span></span><span class="design-entity-summary">Import compact run records into the requested CIGAR projection alphabet.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/overload_group/bioseq-to-array-bbd6b068aa9d2edd/"><span class="design-entity-heading"><code>bioseq.to_array</code><span class="design-kind-badge">overload_group</span></span><span class="design-entity-summary">Copy a sequence&#39;s letters into a bioseq.letter[] rray.</span></a></li>
+  
+    <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/overload_group/bioseq-write-c57f03da44c61725/"><span class="design-entity-heading"><code>bioseq.write</code><span class="design-kind-badge">overload_group</span></span><span class="design-entity-summary">Export a relation using inferred typed fields and the shared IO custom executor.</span></a></li>
   
     <li><a class="design-entity-card dd-h005" href="/v0.1/reference/sql/overload_group/extension-mmsearch-3425d4d7993bfdd8/"><span class="design-entity-heading"><code>public.mmsearch</code><span class="design-kind-badge">overload_group</span></span><span class="design-entity-summary">Request similarity search with default aligner options. The planner must replace  this marker with a Bioseq custom scan. Direct Boolean execution raises an error.</span></a></li>
   
@@ -1168,7 +1338,7 @@
       <div data-footcols class="footer-columns">
         <div>
           <div class="footer-brand">
-            <a href="/" aria-label="BioseqDB home"><img src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/bioseq-mark.svg" width="96" height="48" alt="BioseqDB logo"></a>
+            <a href="/" aria-label="BioseqDB home"><img src="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/bioseq-mark.svg" width="96" height="48" alt="BioseqDB logo"></a>
             <span class="footer-brand-name">Bioseq<span>DB</span></span>
             <span class="footer-context">DOCS</span>
           </div>
@@ -1234,14 +1404,14 @@
 
 <div id="entity-pop"></div>
 <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebPage","@id":"https://bioseqdb.com/v0.1/reference/sql/#webpage","name":"SQL API","description":"SQL API reference","url":"https://bioseqdb.com/v0.1/reference/sql/","inLanguage":"en","publisher":{"@id":"https://bioseqdb.com/#organization"},"isPartOf":{"@id":"https://bioseqdb.com/#website"},"image":"https://bioseqdb.com/v0.1/reference/sql/thumbnail.jpg","thumbnailUrl":"https://bioseqdb.com/v0.1/reference/sql/thumbnail.jpg","datePublished":"2026-08-10T02:58:57+02:00","dateModified":"2026-10-12T20:00:53+02:00"},{"@type":"WebSite","@id":"https://bioseqdb.com/#website","url":"https://bioseqdb.com/","name":"BioseqDB","inLanguage":"en","publisher":{"@id":"https://bioseqdb.com/#organization"}},{"@type":"Organization","@id":"https://bioseqdb.com/#organization","name":"BioseqDB","url":"https://bioseqdb.com/","description":"Independent open-source project developing a PostgreSQL extension for biological sequence storage and alignment. Published benchmarks report speedups of up to 120× for selected workloads and baselines.","logo":{"@type":"ImageObject","url":"https://bioseqdb.com/bioseq-mark.svg"},"sameAs":["https://github.com/styczynski/bioseqdb","https://www.linkedin.com/company/bioseqdb/","https://www.crunchbase.com/organization/bioseq-db"],"subjectOf":{"@type":"WebPage","url":"https://bioseqdb.com/benchmarks/","name":"BioseqDB benchmarks"}},{"@type":"BreadcrumbList","@id":"https://bioseqdb.com/v0.1/reference/sql/#breadcrumbs","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://bioseqdb.com/"},{"@type":"ListItem","position":2,"name":"v0.1","item":"https://bioseqdb.com/v0.1/"},{"@type":"ListItem","position":3,"name":"Reference","item":"https://bioseqdb.com/v0.1/reference/"},{"@type":"ListItem","position":4,"name":"SQL API","item":"https://bioseqdb.com/v0.1/reference/sql/"}]}]}</script>
-<script defer src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/js/prism-init.js"></script>
-<script defer src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/vendor/prism/prism.min.js"></script>
-<script defer src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/js/prism-languages.js"></script>
-<script defer src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/js/main.js"></script>
-<script type="module" src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/js/content-runtime.mjs"></script>
-<script type="module" src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/js/site-header.mjs"></script>
-<script type="module" src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/js/announcement.mjs"></script>
-<script type="module" src="/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/js/docs-design.mjs"></script>
+<script defer src="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/js/prism-init.js"></script>
+<script defer src="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/vendor/prism/prism.min.js"></script>
+<script defer src="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/js/prism-languages.js"></script>
+<script defer src="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/js/main.js"></script>
+<script type="module" src="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/js/content-runtime.mjs"></script>
+<script type="module" src="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/js/site-header.mjs"></script>
+<script type="module" src="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/js/announcement.mjs"></script>
+<script type="module" src="/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/js/docs-design.mjs"></script>
 
 </body>
 </html>

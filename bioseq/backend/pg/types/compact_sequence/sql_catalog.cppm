@@ -136,6 +136,13 @@ inline constexpr bioseq::sql::opclass_tag seq_hash_ops{};
  * @brief Register ordinary MIN for every sequence alphabet using its semantic order.
  * No initial condition lets PostgreSQL initialize from the first non-NULL seq;
  * empty and all-NULL groups return NULL. The same transition combines states.
+ *
+ * ```sql
+ * -- Select the smallest of two DNA sequences using their sequence order.
+ * SELECT seq_min(s) AS selected
+ * FROM (VALUES ('AT'::bioseq.seq('dna4', 64)),
+ *              ('AC'::bioseq.seq('dna4', 64))) AS sample(s);
+ * ```
  */
 [[bioseq_sql::aggregate({
     .transition = bioseq::pg_types::sql_routines::seq_smaller,
@@ -149,6 +156,13 @@ inline constexpr bioseq::sql::aggregate_tag seq_min{};
  * @brief Register ordinary MAX without converting sequences to text.
  * CIGAR selects the greatest value by reported matches, matching intervals and
  * alphabet ranks; ordinary alphabets retain their existing sequence ordering.
+ *
+ * ```sql
+ * -- Select the greatest of two DNA sequences using their sequence order.
+ * SELECT seq_max(s) AS selected
+ * FROM (VALUES ('AT'::bioseq.seq('dna4', 64)),
+ *              ('AC'::bioseq.seq('dna4', 64))) AS sample(s);
+ * ```
  */
 [[bioseq_sql::aggregate({
     .transition = bioseq::pg_types::sql_routines::seq_larger,

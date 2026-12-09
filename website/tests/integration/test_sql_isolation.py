@@ -9,10 +9,12 @@ Bioseq extension is not needed for these executor-level checks.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import time
 
 HOST = os.environ["PGHOST"]
@@ -198,6 +200,57 @@ def check_direct_teardown_failure(generator: str) -> None:
         reported,
         f"rc={result.returncode}\nstderr:\n{result.stderr.strip()}",
     )
+
+
+def check_fixture_read_approvals(generator: str, pg_bin: Path) -> None:
+    schema = _psql(pg_bin, TEMPLATE, "CREATE SCHEMA bioseq_internal")
+    if schema.returncode != 0:
+        raise RuntimeError(schema.stderr)
+    acl_filter = "defaclnamespace = 'bioseq_internal'::regnamespace AND defaclobjtype = 'r'"
+    template_acls = f"SELECT count(*) FROM pg_default_acl WHERE {acl_filter}"
+    before = _scalar_int(_psql(pg_bin, TEMPLATE, template_acls), "template default privileges")
+    setup = "SELECT 1"
+    visible = (
+        "SELECT CASE WHEN pg_has_role(current_user, 'pg_read_server_files', 'USAGE') "
+        "THEN 'fixture-reader' ELSE 'ordinary-reader' END || '/' || CASE WHEN EXISTS ("
+        "SELECT FROM pg_default_acl CROSS JOIN LATERAL aclexplode(defaclacl) "
+        f"WHERE {acl_filter} AND grantee = current_user::regrole AND privilege_type = 'SELECT') "
+        "THEN 'index-reader' ELSE 'no-index-grant' END AS access")
+    teardown = "SELECT 2"
+    phases = [sql.encode() for sql in (setup, visible, teardown)]
+    payload = b"".join(str(len(sql)).encode() + b":" + sql for sql in phases)
+    digest = hashlib.sha256(payload).hexdigest()
+    common = ["--isolated", "--admin-conninfo", _admin_conninfo(), "--socket-dir", HOST,
+              "--port", PORT, "--template-db", TEMPLATE]
+    ordinary = "ordinary-reader/no-index-grant"
+    with tempfile.TemporaryDirectory() as directory:
+        approvals = Path(directory) / "approved.sha256"
+        for label, record, start, query, end, expected in (
+            ("approved example", "adhoc", setup, visible, teardown, "fixture-reader/no-index-grant"),
+            ("approved index inspection", "adhoc  inspect-new-index-tables",
+             setup, visible, teardown, "fixture-reader/index-reader"),
+            ("ordinary example", "", setup, visible, teardown, ordinary),
+            ("different example ID", "another-example  inspect-new-index-tables",
+             setup, visible, teardown, ordinary),
+            ("changed setup", "adhoc  inspect-new-index-tables", setup + ";", visible, teardown, ordinary),
+            ("changed visible SQL", "adhoc  inspect-new-index-tables", setup, visible + ";", teardown, ordinary),
+            ("changed teardown", "adhoc  inspect-new-index-tables", setup, visible, teardown + ";", ordinary),
+        ):
+            options = []
+            if record:
+                approvals.write_text(f"{digest}  {record}\n")
+                options = ["--fixture-read-approvals", str(approvals)]
+            result = _run_generator(generator, [*common, *options, "--setup", start,
+                                                "--visible", query, "--teardown", end])
+            _report(f"File fixture privileges for {label}",
+                    result.returncode == 0 and expected in result.stdout.splitlines(),
+                    result.stderr)
+    _psql(pg_bin, "postgres", f"ALTER DATABASE {TEMPLATE} ALLOW_CONNECTIONS true")
+    try:
+        after = _scalar_int(_psql(pg_bin, TEMPLATE, template_acls), "template default privileges")
+    finally:
+        _psql(pg_bin, "postgres", f"ALTER DATABASE {TEMPLATE} ALLOW_CONNECTIONS false")
+    _report("File fixture checks preserve template default privileges", before == after)
 
 
 def check_isolated_multi_result(generator: str) -> None:
@@ -393,6 +446,7 @@ def main() -> int:
     check_direct_cleanup_on_error(args.generator, pg_bin)
     check_direct_cleanup_on_setup_error(args.generator, pg_bin)
     check_direct_teardown_failure(args.generator)
+    check_fixture_read_approvals(args.generator, pg_bin)
     check_isolated_multi_result(args.generator)
     check_preflight_failure_skips_teardown(args.generator)
     check_error_retention(args.generator)

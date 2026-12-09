@@ -117,6 +117,10 @@ requires XeLaTeX, dvisvgm, NumPy, matplotlib and `fonttools[woff]`. The website 
 not invoke TeX or Pandoc. The optional CMake target
 `bioseq_website_content_check` checks all three imports without modifying files.
 
+When configuring the website, pass `-DBIOSEQ_TEMPLATE_FLATTEN_PROFILE=all_coordinates`.
+The archived sequence examples exercise 8-, 16-, 32-, and 64-bit storage widths.
+The website presets and build mode select this profile automatically.
+
 Build the configured site with:
 
 ```sh
@@ -142,6 +146,17 @@ external schema creation or table write privileges, and does not change the
 template database or installed extension's default ACLs. A build-time integration
 check verifies both read access and these restrictions without contacting a
 provider.
+
+Examples that import the checked-in FASTA fixtures use PostgreSQL's
+`pg_read_server_files` role for the lifetime of their disposable clone.
+`tests/fixtures/file-read-examples.sha256` records the reviewed examples by
+canonical ID and SHA-256. The digest covers setup, visible SQL and teardown in
+order. Each phase contributes its decimal UTF-8 byte length, a colon and its
+original bytes. The `inspect-new-index-tables` option on the README index-count
+example also grants its role `SELECT` on internal tables that the scheduler
+creates during that example. The runner sets this default privilege in the
+example's own clone. Review every executed statement and fixture path before
+updating an entry. Other examples run with the ordinary restricted role.
 
 SQL reference pages are generated from every SQL declaration in the production
 extension manifests and every installed extension member in PostgreSQL's

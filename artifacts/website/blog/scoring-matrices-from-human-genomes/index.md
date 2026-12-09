@@ -53,7 +53,7 @@ Leucine and isoleucine, written L and I, have similar hydrophobic side chains, w
 
 We call the first kind of replacement *conservative* and the second *radical*. The surrounding protein still matters. A substitution that is tolerated at one position can disrupt another, especially in a binding site or tightly packed core. A general substitution matrix averages observations across many positions and protein families.
 
-![An identity matrix gives all mismatches the same score, while BLOSUM62 distinguishes amino-acid pairs.](/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/figures/blog/scoring-matrices/identity-and-blosum.svg)
+![An identity matrix gives all mismatches the same score, while BLOSUM62 distinguishes amino-acid pairs.](/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/figures/blog/scoring-matrices/identity-and-blosum.svg)
 
 *The letters in the protein examples are amino-acid codes. BLOSUM62 rewards L/I with +2, while G/W receives -2.*
 
@@ -135,7 +135,7 @@ This also explains how sequences can be more than 100 PAM units apart. A site ca
 
 Lower-numbered matrices, such as PAM40, describe relatively little change. Higher-numbered matrices, such as PAM250, are useful when searching for more distant protein relationships.
 
-![PAM250 amino-acid scores, divided by three to display log odds in bits.](/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/figures/blog/scoring-matrices/pam250.svg)
+![PAM250 amino-acid scores, divided by three to display log odds in bits.](/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/figures/blog/scoring-matrices/pam250.svg)
 
 The PAM250 plot puts the amino acids on both axes. Each cell scores one pair. Dividing its integer entries by three expresses them in bits, which lets us compare their colors with the BLOSUM62 plot below.
 
@@ -190,7 +190,7 @@ ORDER BY first_residue, second_residue;
 ```
 <!-- scoring:toy-column-counts:end -->
 
-![Six letters in one column produce 15 unordered sequence pairs, grouped by letter combination.](/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/figures/blog/scoring-matrices/column-pair-counts.svg)
+![Six letters in one column produce 15 unordered sequence pairs, grouped by letter combination.](/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/figures/blog/scoring-matrices/column-pair-counts.svg)
 
 For residue $a$ occurring $n_{a,r}$ times in column $r$, the general formulas are
 
@@ -243,7 +243,7 @@ The larger and more varied training collection was an advantage over the origina
 
 The blocks emphasize conserved regions. They provide reliable alignment columns, but they also select a particular part of protein sequence space. A matrix learned from those regions averages over many functions and structural environments. Short domains can present another difficulty: a permissive matrix aimed at distant relationships may accumulate too little information over a short alignment, or extend a good domain match into neighboring unrelated sequence.
 
-![BLOSUM62 amino-acid scores, divided by two to display log odds in bits.](/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/figures/blog/scoring-matrices/blosum62.svg)
+![BLOSUM62 amino-acid scores, divided by two to display log odds in bits.](/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/figures/blog/scoring-matrices/blosum62.svg)
 
 The diagonal rewards identical residues. Off the diagonal, pairs such as L/I retain a positive score because they occur more frequently than their background abundances predict. Both reference matrix plots use the same bit scale.
 
@@ -312,7 +312,7 @@ $$
 G_{\mathrm{dual}}(L)=\min(o_1+e_1L,\ o_2+e_2L).
 $$
 
-![Constant, linear, affine and two-piece affine curves charge differently for gaps of increasing length.](/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/figures/blog/scoring-matrices/gap-penalties.svg)
+![Constant, linear, affine and two-piece affine curves charge differently for gaps of increasing length.](/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/figures/blog/scoring-matrices/gap-penalties.svg)
 
 *The second affine branch can charge more to open a gap but less for each additional base. It becomes the cheaper branch for long gaps.*
 
@@ -326,7 +326,7 @@ First, an aligner extracts seeds, such as k-mers or selected combinations of sho
 
 Chaining then finds anchors that can plausibly belong to the same alignment. It rewards added matching coverage and penalizes awkward jumps between anchor coordinates. If the query advances 100 bases while the reference advances 120, that difference suggests a gap that the chaining score should account for. The [chaining chapter](/v0.1/tutorials/project_chaining/#sec-chaining-score-model) describes these scores and the algorithms used to evaluate them.
 
-![Seeds provide exact anchors, chaining joins their coordinates, and base alignment resolves the intervening letters.](/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/figures/blog/scoring-matrices/seed-chain-alignment.svg)
+![Seeds provide exact anchors, chaining joins their coordinates, and base alignment resolves the intervening letters.](/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/figures/blog/scoring-matrices/seed-chain-alignment.svg)
 
 *Anchor chaining can locate a corresponding region before a base-by-base alignment has been calculated.*
 
@@ -376,7 +376,7 @@ SELECT to_regnamespace('bioseq_external') IS NOT NULL AS external_schema,
 
 Both columns should be `true`. Your database role also needs `USAGE` on `bioseq_external` and `SELECT` on `bioseq_external.sequences`, which the database owner can grant.
 
-Get the SQL files, accession metadata and plotting code from [BioseqDB/examples/scoring_matrices](https://github.com/BioseqDB/examples/tree/main/scoring_matrices), or download the [complete example bundle](/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/examples/scoring-matrices.zip):
+Get the SQL files, accession metadata and plotting code from [BioseqDB/examples/scoring_matrices](https://github.com/BioseqDB/examples/tree/main/scoring_matrices), or download the [complete example bundle](/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/examples/scoring-matrices.zip):
 
 ```sh
 git clone https://github.com/BioseqDB/examples.git
@@ -469,7 +469,7 @@ FROM scoring.genomes WHERE role = 'sample';
 
 The 1,000 samples contain 16,568,713 bases in total. Their 8,691 Ns account for 0.0525% of those bases. The shortest record has 16,561 bases and the longest has 16,575.
 
-![Sequence length and number of unresolved N bases in each of the 1,000 sample records.](/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/figures/blog/scoring-matrices/record-quality.svg)
+![Sequence length and number of unresolved N bases in each of the 1,000 sample records.](/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/figures/blog/scoring-matrices/record-quality.svg)
 
 Each point is one accession. Sequence lengths help us spot a truncated input, while the second panel shows how much information each record will contribute after N is excluded. The reference also contains a historical N at position 3107. We keep that coordinate during alignment and exclude it when comparing nucleotide identities.
 
@@ -529,7 +529,7 @@ GROUP BY base ORDER BY base;
 
 An inserted sample base has no reference column, so we report insertions separately. Of the 8,691 raw Ns, 75 occur in inserted sequence and 8,616 remain in the projected columns. The 1,250 gap calls consist of 1,243 deleted bases and the seven uncovered terminal reference positions. This reference-anchored arrangement makes the count at each position easy to inspect.
 
-![Numbers of sample differences, N calls and gaps along the mitochondrial reference.](/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/figures/blog/scoring-matrices/genome-differences.svg)
+![Numbers of sample differences, N calls and gaps along the mitochondrial reference.](/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/figures/blog/scoring-matrices/genome-differences.svg)
 
 The upper panel counts samples whose callable base differs from the reference. A tall line means many samples carry another base at that coordinate. The lower panel separates N calls from gaps, which helps distinguish a well-observed variant from a region with missing information.
 
@@ -582,7 +582,7 @@ ORDER BY base_from, base_to;
 
 `q` is the observed ordered pair frequency. The two marginal frequencies give `expected = p_a * p_b`, and `2 * log(2, q / expected)` expresses the score in half-bit units, the convention used by BLOSUM62. The chart divides that value by two so its color scale is in bits.
 
-![Four-by-four nucleotide log-odds matrix calculated from the 1,000 mitochondrial genomes.](/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/figures/blog/scoring-matrices/nucleotide-scores.svg)
+![Four-by-four nucleotide log-odds matrix calculated from the 1,000 mitochondrial genomes.](/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/figures/blog/scoring-matrices/nucleotide-scores.svg)
 
 All 16 nucleotide pairs occur in the data. The diagonal entries are positive, while off-diagonal scores are negative because differences between these closely related samples are much rarer than chance pairing of their base frequencies. Across the reference-aligned columns, 1,565 positions contain more than one observed canonical base.
 
@@ -617,7 +617,7 @@ ORDER BY reference_base, sample_base;
 ```
 <!-- scoring:dna-ratios:end -->
 
-![Four stacked bars showing destinations among differences from each reference nucleotide.](/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/figures/blog/scoring-matrices/nucleotide-destinations.svg)
+![Four stacked bars showing destinations among differences from each reference nucleotide.](/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/figures/blog/scoring-matrices/nucleotide-destinations.svg)
 
 Each bar sums to 100% of the differences from its reference letter. A/G and C/T exchanges are called transitions, while exchanges between those two chemical groups are transversions. The chart lets us see those patterns without the much larger number of unchanged bases filling almost the whole plot.
 
@@ -637,7 +637,7 @@ ORDER BY base_from, base_to;
 ```
 <!-- scoring:dna-partners:end -->
 
-![Partner nucleotides among differing pairs across all 1,000 samples.](/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/figures/blog/scoring-matrices/nucleotide-partners.svg)
+![Partner nucleotides among differing pairs across all 1,000 samples.](/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/figures/blog/scoring-matrices/nucleotide-partners.svg)
 
 Here A/G accounts for 94.23% of differing pairs with A, and C/T accounts for 94.26% of those with C. The frequencies change because all sample pairs contribute. A variant that is common in the cohort but differs from rCRS receives different weight in these two summaries.
 
@@ -676,7 +676,7 @@ WHERE NOT q.premature_stop AND NOT q.invalid_start AND NOT q.ambiguous_start;
 ```
 <!-- scoring:protein-quality:end -->
 
-![Retained and excluded sample coding regions for the 13 mitochondrial protein-coding genes.](/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/figures/blog/scoring-matrices/protein-coverage.svg)
+![Retained and excluded sample coding regions for the 13 mitochondrial protein-coding genes.](/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/figures/blog/scoring-matrices/protein-coverage.svg)
 
 The code checks its translation of the reference against all 13 annotated NCBI proteins. This catches strand, frame and genetic-code mistakes before they reach the matrix.
 
@@ -714,7 +714,7 @@ ORDER BY aa_to;
 ```
 <!-- scoring:protein-matrix:end -->
 
-![Twenty-by-twenty amino-acid log-odds matrix from corresponding mitochondrial coding positions.](/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/figures/blog/scoring-matrices/protein-scores.svg)
+![Twenty-by-twenty amino-acid log-odds matrix from corresponding mitochondrial coding positions.](/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/figures/blog/scoring-matrices/protein-scores.svg)
 
 The slashed cells mark pairs we never observed. For a zero observed frequency, the unsmoothed log odds is $-\infty$. The SQL leaves those scores empty rather than replacing them with an arbitrary finite penalty. Smoothing would require an explicit prior and its weight, especially for rare pairs.
 
@@ -749,9 +749,9 @@ ORDER BY p.aa_to;
 ```
 <!-- scoring:protein-ratios:end -->
 
-![Conditional amino-acid partner frequencies calculated from NCBI's original BLOSUM62 probabilities.](/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/figures/blog/scoring-matrices/protein-partners-blosum62.svg)
+![Conditional amino-acid partner frequencies calculated from NCBI's original BLOSUM62 probabilities.](/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/figures/blog/scoring-matrices/protein-partners-blosum62.svg)
 
-![Conditional amino-acid partner frequencies calculated from the mitochondrial cohort.](/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/figures/blog/scoring-matrices/protein-partners-cohort.svg)
+![Conditional amino-acid partner frequencies calculated from the mitochondrial cohort.](/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/figures/blog/scoring-matrices/protein-partners-cohort.svg)
 
 Both plots use the same alphabet and percentage scale. Open either matrix to inspect it at full size. Read across a row to compare the destinations. The underlying joint frequencies are symmetric, while these conditional rows can differ between directions because their denominators differ. In this cohort W, tryptophan, has no observed differing partner, so its denominator is zero and the whole row is undefined, shown by slashes.
 
@@ -830,7 +830,7 @@ ORDER BY sample_from, sample_to;
 ```
 <!-- scoring:distances:end -->
 
-![Pairwise callable-site mismatch percentages for eight sample mitochondrial genomes.](/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/figures/blog/scoring-matrices/sample-distances.svg)
+![Pairwise callable-site mismatch percentages for eight sample mitochondrial genomes.](/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/figures/blog/scoring-matrices/sample-distances.svg)
 
 This distance table is the kind of input a distance-based tree method can use. A phylogenetic analysis can then choose a substitution model, estimate branch lengths and test how strongly the data support the relationships. Models that correct for repeated changes become more relevant as divergence grows. A raw BLOSUM alignment score alone does not specify that evolutionary distance: alignment length, composition and the scoring settings all affect it.
 

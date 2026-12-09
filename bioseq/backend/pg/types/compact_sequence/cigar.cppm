@@ -50,36 +50,74 @@ import :io;
 
 export namespace bioseq::pg_types {
 
-/** Schema metadata for one positive, alphabet-bound CIGAR run. */
+/** Schema metadata for one positive, alphabet-bound CIGAR run.
+ *
+ * ```sql
+ * -- Read the operation letter and run length of a three-base deletion.
+ * SELECT operation::text, length
+ * FROM bioseq.cigar_op('D'::text, 3);
+ * ```
+ */
 struct [[bioseq_sql::type({.schema = bioseq::sql::fixed_schema<"bioseq">})]] cigar_op {
+    /// @brief CIGAR operation letter for this run.
     [[bioseq_sql::column({.sql_type = bioseq::sql::custom_type<"bioseq.letter">})]]
     letter operation;
+    /// @brief Number of consecutive occurrences of the operation.
     [[bioseq_sql::column({.sql_type = bioseq::sql::pg::bigint})]]
     std::int64_t length;
 };
 
-/** Schema metadata for a clipped run and the original sequence around it. */
+/** Schema metadata for a clipped run and the original sequence around it.
+ *
+ * ```sql
+ * -- Read the flanking runs on either side of the longest insertion.
+ * SELECT prefix::text, (operation).length AS insertion_length, postfix::text
+ * FROM unnest(bioseq.cigar_find('2M3I1M'::bioseq.seq('cigar'), 'I'::text));
+ * ```
+ */
 struct [[bioseq_sql::type({.schema = bioseq::sql::fixed_schema<"bioseq">})]] cigar_match {
+    /// @brief Portion of the original CIGAR sequence before the matched run.
     [[bioseq_sql::column({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]]
     seq* prefix;
+    /// @brief Operation and length of the matched portion of the run.
     [[bioseq_sql::column({.sql_type = bioseq::sql::custom_type<"bioseq.cigar_op">})]]
     cigar_op operation;
+    /// @brief Portion of the original CIGAR sequence after the matched run.
     [[bioseq_sql::column({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]]
     seq* postfix;
 };
 
-/** Schema metadata for the two rendered pairwise alignment rows. */
+/** Schema metadata for the two rendered pairwise alignment rows.
+ *
+ * ```sql
+ * -- Render an insertion as a gap in the reference row.
+ * SELECT reference, query
+ * FROM bioseq.cigar_to_msa('2=1I1='::bioseq.seq('cigar'),
+ *                          'ACT'::bioseq.seq('dna4'), 'ACGT'::bioseq.seq('dna4'));
+ * ```
+ */
 struct [[bioseq_sql::type({.schema = bioseq::sql::fixed_schema<"bioseq">})]] cigar_msa {
+    /// @brief Reference row of the pairwise alignment, including gaps.
     [[bioseq_sql::column({.sql_type = bioseq::sql::pg::text})]]
     text* reference;
+    /// @brief Query row of the pairwise alignment, including gaps.
     [[bioseq_sql::column({.sql_type = bioseq::sql::pg::text})]]
     text* query;
 };
 
-/** Schema metadata for canonical operations and their terminal-inclusive boundaries. */
+/** Schema metadata for canonical operations and their terminal-inclusive boundaries.
+ *
+ * ```sql
+ * -- Read run labels alongside their boundaries measured from position 10.
+ * SELECT operations, positions
+ * FROM bioseq.cigar_to_arrays('2M1I3M'::bioseq.seq('cigar'), 10);
+ * ```
+ */
 struct [[bioseq_sql::type({.schema = bioseq::sql::fixed_schema<"bioseq">})]] cigar_arrays {
+    /// @brief CIGAR operation symbols in canonical run order.
     [[bioseq_sql::column({.sql_type = bioseq::sql::custom_type<"text[]">})]]
     ArrayType* operations;
+    /// @brief Logical start of each run, followed by the position just past the final run.
     [[bioseq_sql::column({.sql_type = bioseq::sql::custom_type<"bigint[]">})]]
     ArrayType* positions;
 };
@@ -454,7 +492,14 @@ struct cigar_pg_text_factory {
 
 export namespace bioseq::pg_types::sql_routines {
 
-/** Construct and validate a positive alphabet-bound CIGAR run. */
+/** Construct and validate a positive alphabet-bound CIGAR run.
+ *
+ * ```sql
+ * -- Construct a run of five insertions with a CIGAR operation letter.
+ * SELECT operation::text, length
+ * FROM bioseq.cigar_op('I'::bioseq.letter('cigar'), 5);
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.cigar_op">})]]
@@ -467,7 +512,13 @@ Datum cigar_op(
     return form_cigar_op(call.result_type_oid(), {static_cast<bioseq::cigar_run::length_type>(length), symbol});
 }
 
-/** Count canonical operations across physical and tree boundaries. */
+/** Count canonical operations across physical and tree boundaries.
+ *
+ * ```sql
+ * -- Count the runs in a CIGAR with two matched stretches and one insertion.
+ * SELECT bioseq.cigar_op_count('3M1I2M'::bioseq.seq('cigar')) AS runs;
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 std::int64_t cigar_op_count(
@@ -477,7 +528,14 @@ std::int64_t cigar_op_count(
     });
 }
 
-/** Sum run lengths selected by a deduplicated operation whitelist; a whole NULL propagates. */
+/** Sum run lengths selected by a deduplicated operation whitelist; a whole NULL propagates.
+ *
+ * ```sql
+ * -- Count the bases covered by insertions or deletions.
+ * SELECT bioseq.cigar_count('3M2I1D'::bioseq.seq('cigar'),
+ *                           ARRAY['I', 'D']::text[]) AS indel_bases;
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 std::int64_t cigar_count(
@@ -490,7 +548,13 @@ std::int64_t cigar_count(
     });
 }
 
-/** Sum alphabet-defined reported-match roles without claiming observed nucleotide identity. */
+/** Sum alphabet-defined reported-match roles without claiming observed nucleotide identity.
+ *
+ * ```sql
+ * -- Count positions reported as M or = in the alignment.
+ * SELECT bioseq.cigar_matches('3M2=1X'::bioseq.seq('cigar')) AS reported_matches;
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 std::int64_t cigar_matches(
@@ -501,7 +565,13 @@ std::int64_t cigar_matches(
     });
 }
 
-/** Sum alphabet-defined explicit-mismatch roles; M does not disclose hidden substitutions. */
+/** Sum alphabet-defined explicit-mismatch roles; M does not disclose hidden substitutions.
+ *
+ * ```sql
+ * -- Count only the mismatches marked explicitly with X.
+ * SELECT bioseq.cigar_mismatches('3M2=1X'::bioseq.seq('cigar')) AS explicit_mismatches;
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 std::int64_t cigar_mismatches(
@@ -512,7 +582,14 @@ std::int64_t cigar_mismatches(
     });
 }
 
-/** Fetch one canonical run with zero-based and negative indexes; absent indexes return NULL. */
+/** Fetch one canonical run with zero-based and negative indexes; absent indexes return NULL.
+ *
+ * ```sql
+ * -- Read the operation and length of the last run.
+ * SELECT operation::text, length
+ * FROM bioseq.cigar_op_at('3M1I2D'::bioseq.seq('cigar'), -1);
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.cigar_op">})]]
@@ -526,7 +603,13 @@ std::optional<Datum> cigar_op_at(
     });
 }
 
-/** Slice whole canonical runs while retaining the sequence's declared projection space. */
+/** Slice whole canonical runs while retaining the sequence's declared projection space.
+ *
+ * ```sql
+ * -- Select the second and third runs by their zero-based run indexes.
+ * SELECT bioseq.cigar_op_slice('3M1I2D4M'::bioseq.seq('cigar'), 1, 3)::text;
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]]
@@ -539,7 +622,13 @@ Datum cigar_op_slice(
     });
 }
 
-/** Return retained-stream query extent, rejecting operations with opaque geometry. */
+/** Return retained-stream query extent, rejecting operations with opaque geometry.
+ *
+ * ```sql
+ * -- Count query bases consumed by a match, an insertion, and a deletion.
+ * SELECT bioseq.cigar_query_len('4M2I1D'::bioseq.seq('cigar')) AS query_bases;
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 std::int64_t cigar_query_len(
@@ -549,7 +638,13 @@ std::int64_t cigar_query_len(
     });
 }
 
-/** Return retained-stream reference extent, rejecting operations with opaque geometry. */
+/** Return retained-stream reference extent, rejecting operations with opaque geometry.
+ *
+ * ```sql
+ * -- Count reference bases consumed by a match, an insertion, and a deletion.
+ * SELECT bioseq.cigar_reference_len('4M2I1D'::bioseq.seq('cigar')) AS reference_bases;
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 std::int64_t cigar_reference_len(
@@ -559,7 +654,13 @@ std::int64_t cigar_reference_len(
     });
 }
 
-/** Filter and relabel the retained stream using the same semantics as SQL assignment casts. */
+/** Filter and relabel the retained stream using the same semantics as SQL assignment casts.
+ *
+ * ```sql
+ * -- Convert an alignment to query coordinates and inspect its retained runs.
+ * SELECT bioseq.cigar_convert('2M1D3M'::bioseq.seq('cigar'), 'cigar-query')::text;
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]]
@@ -572,7 +673,14 @@ Datum cigar_convert(
     });
 }
 
-/** Retain the selected operations lazily, preserving declared space and canonical boundaries. */
+/** Retain the selected operations lazily, preserving declared space and canonical boundaries.
+ *
+ * ```sql
+ * -- Retain the insertion and deletion runs while dropping matches.
+ * SELECT bioseq.cigar_filter('2M1I3M2D'::bioseq.seq('cigar'),
+ *                            ARRAY['I', 'D']::text[])::text;
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]]
@@ -586,7 +694,14 @@ Datum cigar_filter(
     });
 }
 
-/** Replace a half-open position interval; an inverted interval inserts at its start. */
+/** Replace a half-open position interval; an inverted interval inserts at its start.
+ *
+ * ```sql
+ * -- Replace the insertion at positions 2 and 3 with a one-base deletion.
+ * SELECT bioseq.cigar_replace('2M2I3M'::bioseq.seq('cigar'),
+ *                             '1D'::bioseq.seq('cigar'), 2, 4)::text;
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]]
@@ -601,7 +716,14 @@ Datum cigar_replace(
         });
 }
 
-/** Find the largest clipped run, using its original position to break ties. */
+/** Find the largest clipped run, using its original position to break ties.
+ *
+ * ```sql
+ * -- Read the length and letter of the longest run.
+ * SELECT (operation).length, (operation).operation::text AS letter
+ * FROM bioseq.cigar_largest('2M4I1M'::bioseq.seq('cigar'));
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.cigar_match">})]]
@@ -617,7 +739,13 @@ std::optional<Datum> cigar_largest(
     });
 }
 
-/** Remove unmatched query-consuming operations at the left edge of paired content. */
+/** Remove unmatched query-consuming operations at the left edge of paired content.
+ *
+ * ```sql
+ * -- Trim the leading query insertion from the alignment.
+ * SELECT bioseq.cigar_lstrip_query('2I3M1I'::bioseq.seq('cigar'))::text;
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]]
@@ -627,7 +755,13 @@ Datum cigar_lstrip_query([[bioseq_sql::param({.sql_type = bioseq::sql::custom_ty
     });
 }
 
-/** Remove unmatched query-consuming operations at the right edge of paired content. */
+/** Remove unmatched query-consuming operations at the right edge of paired content.
+ *
+ * ```sql
+ * -- Trim the trailing query insertion from the alignment.
+ * SELECT bioseq.cigar_rstrip_query('2I3M1I'::bioseq.seq('cigar'))::text;
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]]
@@ -637,7 +771,13 @@ Datum cigar_rstrip_query([[bioseq_sql::param({.sql_type = bioseq::sql::custom_ty
     });
 }
 
-/** Remove unmatched reference-consuming operations at the left edge of paired content. */
+/** Remove unmatched reference-consuming operations at the left edge of paired content.
+ *
+ * ```sql
+ * -- Trim the leading reference deletion from the alignment.
+ * SELECT bioseq.cigar_lstrip_reference('2D3M1D'::bioseq.seq('cigar'))::text;
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]]
@@ -647,7 +787,13 @@ Datum cigar_lstrip_reference([[bioseq_sql::param({.sql_type = bioseq::sql::custo
     });
 }
 
-/** Remove unmatched reference-consuming operations at the right edge of paired content. */
+/** Remove unmatched reference-consuming operations at the right edge of paired content.
+ *
+ * ```sql
+ * -- Trim the trailing reference deletion from the alignment.
+ * SELECT bioseq.cigar_rstrip_reference('2D3M1D'::bioseq.seq('cigar'))::text;
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]]
@@ -657,7 +803,14 @@ Datum cigar_rstrip_reference([[bioseq_sql::param({.sql_type = bioseq::sql::custo
     });
 }
 
-/** Export canonical operations and a terminal-inclusive array of logical coordinates. */
+/** Export canonical operations and a terminal-inclusive array of logical coordinates.
+ *
+ * ```sql
+ * -- Inspect run boundaries after shifting the start to coordinate 100.
+ * SELECT operations, positions
+ * FROM bioseq.cigar_to_arrays('2M1D3M'::bioseq.seq('cigar'), 100);
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.cigar_arrays">})]]
@@ -701,7 +854,14 @@ Datum cigar_to_arrays(
     });
 }
 
-/** Find one operation class in a position window, ordered by clipped length then original start. */
+/** Find one operation class in a position window, ordered by clipped length then original start.
+ *
+ * ```sql
+ * -- Find insertions in a six-position window and inspect their clipped lengths.
+ * SELECT prefix::text, (operation).length, postfix::text
+ * FROM unnest(bioseq.cigar_find('2M3I2M'::bioseq.seq('cigar'), 'I'::text, 1, 7));
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.cigar_match[]">})]]
@@ -715,7 +875,14 @@ ArrayType* cigar_find(
         invoke_pg_as_cpp([type = call.result_type_oid()] { return get_element_type(type); }));
 }
 
-/** Export a small array of canonical SQL run records; this is the strict typed-witness helper. */
+/** Export a small array of canonical SQL run records; this is the strict typed-witness helper.
+ *
+ * ```sql
+ * -- Expand the compact run array into rows with an operation and a length.
+ * SELECT operation::text, length
+ * FROM unnest(bioseq_internal.cigar_ops_array('3M1I'::bioseq.seq('cigar')));
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq_internal">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.cigar_op[]">})]]
@@ -746,7 +913,14 @@ ArrayType* cigar_ops_array(
     return reinterpret_cast<ArrayType*>(DatumGetPointer(result));
 }
 
-/** Import validated SQL run records without expanding their counts into positions. */
+/** Import validated SQL run records without expanding their counts into positions.
+ *
+ * ```sql
+ * -- Build a CIGAR from two run records and inspect its text representation.
+ * SELECT bioseq_internal.cigar_ops_from_array(
+ *     ARRAY[bioseq.cigar_op('M'::text, 3), bioseq.cigar_op('I'::text, 1)], 'cigar')::text;
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq_internal">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]]
@@ -756,7 +930,14 @@ Datum cigar_ops_from_array(
     return cigar_from_ops_array(operations, alphabet);
 }
 
-/** Count a typed operation whitelist using the exact same noPG mask and accumulation. */
+/** Count a typed operation whitelist using the exact same noPG mask and accumulation.
+ *
+ * ```sql
+ * -- Count deletion bases using a typed CIGAR letter as the selector.
+ * SELECT bioseq_internal.cigar_count_letters('2M3D'::bioseq.seq('cigar'),
+ *                                            ARRAY['D'::bioseq.letter('cigar')]);
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq_internal">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 std::int64_t cigar_count_letters(
@@ -768,7 +949,14 @@ std::int64_t cigar_count_letters(
     });
 }
 
-/** Filter a typed operation whitelist using the common lazy noPG implementation. */
+/** Filter a typed operation whitelist using the common lazy noPG implementation.
+ *
+ * ```sql
+ * -- Keep insertion runs with a typed operation selector.
+ * SELECT bioseq_internal.cigar_filter_letters('2M1I3M'::bioseq.seq('cigar'),
+ *                                             ARRAY['I'::bioseq.letter('cigar')])::text;
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq_internal">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]]
@@ -781,7 +969,15 @@ Datum cigar_filter_letters(
     });
 }
 
-/** Find a typed operation letter using the same clipped canonical search. */
+/** Find a typed operation letter using the same clipped canonical search.
+ *
+ * ```sql
+ * -- Locate a deletion in the first six alignment positions.
+ * SELECT (operation).length AS deletion_length
+ * FROM unnest(bioseq_internal.cigar_find_letter('2M3D2M'::bioseq.seq('cigar'),
+ *                                              'D'::bioseq.letter('cigar'), 0, 6));
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq_internal">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.cigar_match[]">})]]
@@ -793,7 +989,13 @@ ArrayType* cigar_find_letter(
         invoke_pg_as_cpp([type = call.result_type_oid()] { return get_element_type(type); }));
 }
 
-/** Parse an explicit text replacement before using the shared sequence replacement implementation. */
+/** Parse an explicit text replacement before using the shared sequence replacement implementation.
+ *
+ * ```sql
+ * -- Replace the two inserted bases at positions 2 and 3 with one deletion.
+ * SELECT bioseq_internal.cigar_replace_text('2M2I3M'::bioseq.seq('cigar'), '1D', 2, 4)::text;
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq_internal">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]]
@@ -814,7 +1016,14 @@ Datum cigar_replace_text(
         });
 }
 
-/** Append canonical run-array content with the generic lazy sequence concatenator. */
+/** Append canonical run-array content with the generic lazy sequence concatenator.
+ *
+ * ```sql
+ * -- Append a deletion run using the qualified concatenation operator.
+ * SELECT ('3M'::bioseq.seq('cigar')
+ *         OPERATOR(bioseq.||) ARRAY[bioseq.cigar_op('D'::text, 2)])::text;
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::operator_({.symbol = "||"})]]
@@ -826,7 +1035,14 @@ Datum seq_concat_cigar_ops(
     return concat_pg_sequences(sequence, added);
 }
 
-/** Prepend canonical run-array content with the generic lazy sequence concatenator. */
+/** Prepend canonical run-array content with the generic lazy sequence concatenator.
+ *
+ * ```sql
+ * -- Prepend a soft clip using the qualified concatenation operator.
+ * SELECT (ARRAY[bioseq.cigar_op('S'::text, 2)]
+ *         OPERATOR(bioseq.||) '3M'::bioseq.seq('cigar'))::text;
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::operator_({.symbol = "||"})]]
@@ -838,7 +1054,14 @@ Datum cigar_ops_concat_seq(
     return concat_pg_sequences(added, sequence);
 }
 
-/** Project observed symbols between CIGAR coordinate spaces, filling unavailable positions. */
+/** Project observed symbols between CIGAR coordinate spaces, filling unavailable positions.
+ *
+ * ```sql
+ * -- Project the observed query bases onto the reference, omitting the inserted base.
+ * SELECT bioseq.cigar_project('2=1I1='::bioseq.seq('cigar'),
+ *                             'ACGT'::bioseq.seq('dna4'), 'query', 'reference')::text;
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]]
@@ -851,7 +1074,14 @@ Datum cigar_project(
         checked_cigar_space(to_space), false, false, std::nullopt);
 }
 
-/** Conservatively reconstruct the opposite sequence; ambiguous M and explicit X require filler. */
+/** Conservatively reconstruct the opposite sequence; ambiguous M and explicit X require filler.
+ *
+ * ```sql
+ * -- Reconstruct a reference from query bases aligned by explicit matches.
+ * SELECT bioseq.cigar_apply('3='::bioseq.seq('cigar'),
+ *                           'ACT'::bioseq.seq('dna4'), 'query', 'reference')::text;
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]]
@@ -865,7 +1095,15 @@ Datum cigar_apply(
         checked_cigar_space(to_space), true, assume_m_matches, std::nullopt);
 }
 
-/** Strict internal filled projection helper with a distinct C wrapper symbol. */
+/** Strict internal filled projection helper with a distinct C wrapper symbol.
+ *
+ * ```sql
+ * -- Fill a deletion with N while projecting query bases into reference coordinates.
+ * SELECT bioseq_internal.cigar_project_filled(
+ *     '2=1D1='::bioseq.seq('cigar'), 'ACT'::bioseq.seq('dna5'),
+ *     'N'::bioseq.letter('dna5'), 'query', 'reference')::text;
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq_internal">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]]
@@ -879,7 +1117,15 @@ Datum cigar_project_filled(
         pg_sequence_rank_value{filler.alphabet_code, filler.rank});
 }
 
-/** Strict internal filled reconstruction helper with a distinct C wrapper symbol. */
+/** Strict internal filled reconstruction helper with a distinct C wrapper symbol.
+ *
+ * ```sql
+ * -- Use N at the explicit mismatch when reconstructing the reference.
+ * SELECT bioseq_internal.cigar_apply_filled(
+ *     '2=1X'::bioseq.seq('cigar'), 'ACT'::bioseq.seq('dna5'),
+ *     'N'::bioseq.letter('dna5'), 'query', 'reference', false)::text;
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq_internal">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]]
@@ -893,7 +1139,15 @@ Datum cigar_apply_filled(
         pg_sequence_rank_value{filler.alphabet_code, filler.rank});
 }
 
-/** Render pairwise rows directly into final PostgreSQL text allocations. */
+/** Render pairwise rows directly into final PostgreSQL text allocations.
+ *
+ * ```sql
+ * -- Display aligned reference and query strings for a single inserted base.
+ * SELECT reference, query
+ * FROM bioseq.cigar_to_msa('2=1I1='::bioseq.seq('cigar'),
+ *                          'ACT'::bioseq.seq('dna4'), 'ACGT'::bioseq.seq('dna4'));
+ * ```
+ */
 [[bioseq_sql::function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.cigar_msa">})]]
@@ -933,7 +1187,13 @@ Datum cigar_to_msa(
 
 export namespace bioseq::pg_types::sql_wrappers {
 
-/** Bind one text operation to the CIGAR letter alphabet, then use the checked run constructor. */
+/** Bind one text operation to the CIGAR letter alphabet, then use the checked run constructor.
+ *
+ * ```sql
+ * -- Construct a four-base deletion from its text operation code.
+ * SELECT operation::text, length FROM bioseq.cigar_op('D'::text, 4);
+ * ```
+ */
 [[bioseq_sql::sql_function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.cigar_op">})]]
@@ -946,7 +1206,14 @@ export namespace bioseq::pg_types::sql_wrappers {
         "SELECT bioseq.cigar_op($1::bioseq.letter('cigar'),$2)"}};
 }
 
-/** Request compact run-array export; the required typed witness is deliberately ignored. */
+/** Request compact run-array export; the required typed witness is deliberately ignored.
+ *
+ * ```sql
+ * -- Request one row per canonical run using the typed array format.
+ * SELECT operation::text, length
+ * FROM unnest(bioseq.to_array('3M1D'::bioseq.seq('cigar'), NULL::bioseq.cigar_op));
+ * ```
+ */
 [[bioseq_sql::sql_function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.cigar_op[]">})]]
@@ -959,7 +1226,14 @@ export namespace bioseq::pg_types::sql_wrappers {
     return {.body = bioseq::sql::checked_sql{"SELECT bioseq_internal.cigar_ops_array($1)"}};
 }
 
-/** Import compact run records into the requested CIGAR projection alphabet. */
+/** Import compact run records into the requested CIGAR projection alphabet.
+ *
+ * ```sql
+ * -- Construct a compact sequence from an ordered list of runs.
+ * SELECT bioseq.from_array(ARRAY[bioseq.cigar_op('M'::text, 3),
+ *                                bioseq.cigar_op('I'::text, 2)], 'cigar')::text;
+ * ```
+ */
 [[bioseq_sql::sql_function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]]
@@ -972,7 +1246,14 @@ export namespace bioseq::pg_types::sql_wrappers {
     return {.body = bioseq::sql::checked_sql{"SELECT bioseq_internal.cigar_ops_from_array($1,$2)"}};
 }
 
-/** Offer an alphabet-enum whitelist without introducing a second count algorithm. */
+/** Offer an alphabet-enum whitelist without introducing a second count algorithm.
+ *
+ * ```sql
+ * -- Count positions covered by typed insertion and deletion letters.
+ * SELECT bioseq.cigar_count('2M1I3D'::bioseq.seq('cigar'),
+ *                           ARRAY['I'::bioseq.letter('cigar'), 'D'::bioseq.letter('cigar')]);
+ * ```
+ */
 [[bioseq_sql::sql_function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::depends(bioseq::pg_types::sql_routines::cigar_count_letters)]]
@@ -984,7 +1265,14 @@ export namespace bioseq::pg_types::sql_wrappers {
     return {.body = bioseq::sql::checked_sql{"SELECT bioseq_internal.cigar_count_letters($1,$2)"}};
 }
 
-/** Offer an alphabet-enum whitelist for the common lazy filtering algorithm. */
+/** Offer an alphabet-enum whitelist for the common lazy filtering algorithm.
+ *
+ * ```sql
+ * -- Keep only explicitly matched runs using a typed equals sign.
+ * SELECT bioseq.cigar_filter('2=1X3='::bioseq.seq('cigar'),
+ *                            ARRAY['='::bioseq.letter('cigar')])::text;
+ * ```
+ */
 [[bioseq_sql::sql_function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]]
@@ -997,7 +1285,15 @@ export namespace bioseq::pg_types::sql_wrappers {
     return {.body = bioseq::sql::checked_sql{"SELECT bioseq_internal.cigar_filter_letters($1,$2)"}};
 }
 
-/** Offer an alphabet-enum operation selector for the common clipped search. */
+/** Offer an alphabet-enum operation selector for the common clipped search.
+ *
+ * ```sql
+ * -- Find the insertion using its typed operation letter.
+ * SELECT prefix::text, (operation).length, postfix::text
+ * FROM unnest(bioseq.cigar_find('2M3I2M'::bioseq.seq('cigar'),
+ *                              'I'::bioseq.letter('cigar'), 0, 7));
+ * ```
+ */
 [[bioseq_sql::sql_function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.cigar_match[]">})]]
@@ -1014,7 +1310,13 @@ export namespace bioseq::pg_types::sql_wrappers {
     return {.body = bioseq::sql::checked_sql{"SELECT bioseq_internal.cigar_find_letter($1,$2,$3,$4)"}};
 }
 
-/** Parse an explicit text replacement as default CIGAR before lazy replacement. */
+/** Parse an explicit text replacement as default CIGAR before lazy replacement.
+ *
+ * ```sql
+ * -- Replace the insertion at positions 2 and 3 with a deletion written as text.
+ * SELECT bioseq.cigar_replace('2M2I3M'::bioseq.seq('cigar'), '1D'::text, 2, 4)::text;
+ * ```
+ */
 [[bioseq_sql::sql_function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]]
@@ -1031,7 +1333,14 @@ export namespace bioseq::pg_types::sql_wrappers {
     return {.body = bioseq::sql::checked_sql{"SELECT bioseq_internal.cigar_replace_text($1,$2,$3,$4)"}};
 }
 
-/** Supply an explicit alphabet-bound filler to the geometric projection implementation. */
+/** Supply an explicit alphabet-bound filler to the geometric projection implementation.
+ *
+ * ```sql
+ * -- Supply N explicitly for the deleted reference base.
+ * SELECT bioseq.cigar_project('2=1D1='::bioseq.seq('cigar'), 'ACT'::bioseq.seq('dna5'),
+ *                             'N'::bioseq.letter('dna5'), 'query', 'reference')::text;
+ * ```
+ */
 [[bioseq_sql::sql_function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]]
@@ -1050,7 +1359,14 @@ export namespace bioseq::pg_types::sql_wrappers {
     return {.body = bioseq::sql::checked_sql{"SELECT bioseq_internal.cigar_project_filled($1,$2,$3,$4,$5)"}};
 }
 
-/** Supply an explicit alphabet-bound filler to conservative sequence reconstruction. */
+/** Supply an explicit alphabet-bound filler to conservative sequence reconstruction.
+ *
+ * ```sql
+ * -- Reconstruct explicit matches and use N at the mismatch.
+ * SELECT bioseq.cigar_apply('2=1X'::bioseq.seq('cigar'), 'ACT'::bioseq.seq('dna5'),
+ *                           'N'::bioseq.letter('dna5'), 'query', 'reference', false)::text;
+ * ```
+ */
 [[bioseq_sql::sql_function({.schema = bioseq::sql::fixed_schema<"bioseq">,
     .volatility = bioseq::sql::volatility::immutable, .parallel = bioseq::sql::parallel_safety::safe})]]
 [[bioseq_sql::result({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]]

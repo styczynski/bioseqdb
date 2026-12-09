@@ -1,10 +1,10 @@
 /assets/*
   Cache-Control: public, max-age=172800, immutable
 
-/assets/1dea3530c680a39f62da79b19610ba4c1f635ccc48ef66c7ae93890600c7f476/figures/*
+/assets/6fbc59ee7248777f87a2230fd3eeca6a08815ace15d1c475822f4d1ce813a053/figures/*
   Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; frame-ancestors 'none'
 
-/v0.1/entities.1f8c4f73ad8621f1376d2d4b006e94aee0c549ff91e947b1055615c7a2e2ef44.json
+/v0.1/entities.33438e109079b79c90372c29f0a7f8be0f8f38788d3121edb2b081a914a1de45.json
   Cache-Control: public, max-age=172800, immutable
 
 /blog/scoring-matrices-from-human-genomes/index.md

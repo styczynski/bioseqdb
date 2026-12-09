@@ -616,6 +616,12 @@ export namespace bioseq::sequences::generation::pg::sql_routines {
  * @param length_stddev Finite nonnegative standard deviation; NULL or omitted selects zero.
  * @param seed Optional reproducible call-site stream seed.
  * @return A sequence in the resolved native layout.
+ *
+ * ```sql
+ * -- Generate 12 DNA symbols with a fixed seed.
+ * SELECT bioseq.random_seq(alphabet => 'dna4', storage_bits => 64,
+ *                          min_length => 12, seed => 42)::text AS sequence;
+ * ```
  */
 std::optional<Datum> random_seq(
     [[bioseq_sql::param({.default_value = bioseq::sql::checked_sql{"NULL"}})]] std::optional<std::string> alphabet,
@@ -655,6 +661,13 @@ std::optional<Datum> random_seq(
  * @param deletion_length_stddev Nonnegative deleted event length deviation.
  * @param seed Optional reproducible call-site stream seed.
  * @return Mutated native output, or NULL for a NULL source.
+ *
+ * ```sql
+ * -- Replace symbols in a short DNA string while keeping its length fixed.
+ * SELECT bioseq.random_mutate('ACGTACTG'::bioseq.seq('dna4', 64),
+ *                             substitution_rate => 1, insertion_rate => 0,
+ *                             deletion_rate => 0, seed => 42)::text AS sequence;
+ * ```
  */
 std::optional<Datum> random_mutate(
     [[bioseq_sql::param({.sql_type = bioseq::sql::custom_type<"bioseq.seq">})]] std::optional<Datum> source,
@@ -701,6 +714,12 @@ std::optional<Datum> random_mutate(
  * @param length_stddev Finite nonnegative component-length deviation; NULL or omitted selects zero.
  * @param seed Optional reproducible call-site stream seed.
  * @return Header text suitable for the selected bioseq.load parser.
+ *
+ * ```sql
+ * -- Generate a reproducible eight-character plain header.
+ * SELECT bioseq.random_header(header_format => 'plain', min_length => 8,
+ *                             seed => 42) AS header;
+ * ```
  */
 std::optional<Datum> random_header(
     [[bioseq_sql::param({.sql_type = bioseq::sql::custom_type<"bioseq.header_format">,
@@ -719,7 +738,16 @@ std::optional<Datum> random_header(
     return bioseq::postgres::random::generate_scalar(std::move(request), call);
 }
 
-/** Bind direct sequence casts and charge scalar generation's real planner cost. */
+/** Bind direct sequence casts and charge scalar generation's real planner cost.
+ *
+ * ```sql
+ * -- List the functions that use this planner support function.
+ * SELECT proname AS generator
+ * FROM pg_catalog.pg_proc
+ * WHERE prosupport = 'bioseq.random_support(internal)'::regprocedure
+ * ORDER BY proname;
+ * ```
+ */
 [[bioseq_sql::function({
     .schema = bioseq::sql::fixed_schema<"bioseq">,
     .create = bioseq::sql::create_mode::or_replace,
