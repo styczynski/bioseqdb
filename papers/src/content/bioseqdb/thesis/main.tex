@@ -147,7 +147,7 @@ The most popular tool remains the Blast+ toolkit maintained by the National Libr
 I created BioseqDB to address these shortcomings. BioseqDB is a Postgres extension that provides performant columnar storage with compression for storing very large sequences of any size, without the need to preprocess the data.
 BioseqDB offers efficient scalar CPU algorithms and optimised SIMD algorithms as well as experimental portable Vulkan kernels for the GPU.
 
-BioseqDB enables research labs to upload FASTA/FASTQ files directly into the database and perform alignments that, in the most beneficial cases, can offer up to a 120x speedup when RAM is very limited.
+BioseqDB enables research labs to upload FASTA/FASTQ files directly into the database and perform alignments that, in the most beneficial cases, can offer up to a 90x speedup when RAM is very limited.
 In the average case for very long sequences, the speedup was up to 10x for indexed queries.
 
 In the implementation, I provide multi-platform implementations that can execute on almost any architecture and equip my custom optimisations.
@@ -201,7 +201,6 @@ A long example is available in Appendix~\ref{app:sql-walkthrough}.
     \item Port existing algorithms to modern C++ by writing them from scratch, so they run on any device.
     \item Integrate state-of-the-art algorithms into one pipeline.
     \item Create my own optimisations and measure them on randomized data.
-    \item Provide the first of its kind integration of aligner software into a relational database.
     \item Optimise the pipeline until it's more performant than the baseline tool (I compare myself to minimap2).
     \item Provide support for very large sequences, so storage doesn't require any external tools to split or reorder or process in other ways the input sequences.
     \item Directly integrate with the SQL API in a way that's intuitive.

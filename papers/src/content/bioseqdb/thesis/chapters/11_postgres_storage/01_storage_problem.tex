@@ -5,11 +5,13 @@
 I already mentioned before for example when discussing sequence abstractions~\ref{sec:sequence-abstractions} that I usually operate on locators, that just point to location where actual sequence is stored.
 
 PostgreSQL already has mechanism for that: it stores large values out of line (outside actual row) through TOAST\supercite{postgresql17_toast}.
-However, TOASTing one single sequence that can exceeds multiple gigabytes won't allow me to read it in parts.
-Additionally, most of the workflows are OLAP-type: user is expected to do bulk inserts, do not perform frequent updates and deletes when running alignment.
-Usual TOAST wouldn't take advantage of that specific workflow assumption.
+TOAST mechanism allow for reading only specific parts of large arrays (for example for \path{text} and \path{bytea} columns configured for \path{EXTERNAL}),
+so it would be practically useful in case of genetic sequences.
+Unfortunately, TOAST have limit of 1GB per single value and if that limit is exceeded Postgres returns error "ERROR: invalid memory alloc request size".
 
-That's why I decided to implement custom TOAST-like mechanism (through sequence locators) in BioseqDB and use columnar storage appropriate for OLAP workflows:
+Additionally, most of the workflows are OLAP-type - user is expected to do bulk inserts, but do not perform frequent updates and deletes when running alignment.
+This means that I would still need to implement heavily customized storage if I wanted to take advantage of that type of workflow.
+To allow better flexibility of implementation and user experience, I decided to use custom "toasting" mechanism:
 \begin{itemize}
   \item \textbf{User table} holds all the data in columnar format, where the sequence column itself is replaced with small locator object that points to sequence fragment.
   \item \textbf{Sequence fragments} are stored in multiple sharded tables that are normally invisible to the user. All of these tables also use columnar storage, so short sequences are threated

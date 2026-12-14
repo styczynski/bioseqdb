@@ -4,16 +4,15 @@
 The following tables present results comparing BioseqDB and minimap2 on one macOS machine and 4 AWS machines.
 
 \begin{itemize}
-  \item \textbf{Index.} A persisted index is constructed before measurement.
+  \item Index: A persisted index is constructed before measurement.
   Each repeat starts a fresh process and measures reading the index and mapping
   the queries. Construction of the persisted index is excluded. Operating-system page caches are not purged, so
   this is process-cold execution, but not a guaranteed cold disk read (I decided to measure it this way, because minimap2 still has a chance to use system page cache).
-  \item \textbf{No index.} No pre-existing user index is available.
-  \item \textbf{Two measurements per cell.} The first duration, A, is the
-  nearest-rank P50 of the complete measured interval. The second, B, is the
-  nearest-rank P50 after subtracting the union of instrumented CIGAR
-  and MAPQ in each repeat.
+  \item No index: No pre-existing user index is available.
 \end{itemize}
+For each configuration, there are two measurements - first duration, A, is the nearest-rank P50 of the complete measured interval. The second, B, is the
+nearest-rank P50 after subtracting the union of instrumented CIGAR
+and MAPQ in each repeat.
 
 By default, for benchmarks, the chunk cache for decompressed columns is disabled.
 Each test case runs 1,024 queries against one reference sequence:
@@ -27,6 +26,7 @@ Each test case runs 1,024 queries against one reference sequence:
   \item The substitution probability is 0.001 and for insertions/deletions it's 0.0005.
   \item Each query originates from one known sampled
   reference interval and later substitutions/insertions/deletions are applied to it.
+  \item I check the returned start and end position versus "ground truth" position. Maximum of start and end differences between "ground truth" ($E_i$) must be within 10bp ($E_i \leq 10$). For all cases this condition was satisfied.
 \end{itemize}
 
 BioseqDB uses task-parallel (most parallel-friendly mode) execution with prefiltering disabled and both CIGAR
@@ -34,9 +34,7 @@ and MAPQ projection enabled.
 
 AWS machines were missing GPUs so all Vulkan rows are grouped together and marked as not available.
 
-\paragraph{Reading comparisons and highlights.}
-Each cell places the A duration above its comparison, followed by the B duration
-and its own comparison.
+Table visual hints in tables should be red as follows:
 \begin{itemize}
   \item Minimap2 (light-gray), as the baseline, is the first row in each table.
   \item All of the rows apart from minimap2 are ordered top-to-bottom by the minimum A time for the given "index" configuration.
@@ -48,5 +46,43 @@ and its own comparison.
   \item A dot means there is no measurement, while a horizontal dash with \textsuperscript{g} indicates that the GPU configuration wasn't available (no GPU on AWS machines).
 \end{itemize}
 
+\subsection{Measured accuracy}
+
+For query \(i\), let \(s_i\) and \(e_i\) denote the reported start and end
+on the reference. The "ground truth" coordinates are then \(s_i^{\mathrm{truth}}\)
+and \(e_i^{\mathrm{truth}}\)
+The worse error per one query sample $i$ is:
+\begin{equation}
+  E_{i} =
+  \max\!\left\{
+    \left|s_i-s_i^{\mathrm{truth}}\right|,
+    \left|e_i-e_i^{\mathrm{truth}}\right|
+  \right\}.
+  \label{eq:reference-boundary-error}
+\end{equation}
+Then I take min, max and median of $E_{i}$ set $\{1 \le i \le 1024\}$
+
+\begin{table}[htbp]
+  \centering
+  \caption{min, max and median of error set $\{E_i : 1 \le i \le 1024\}$}
+  \label{tab:reference-coordinate-errors}
+  \small
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrrrr@{}}
+    \toprule
+    Tool & Min & Median & Max \\
+    \midrule
+    BioseqDB  &  2 & 4   & 6 \\
+    minimap2  &  2 & 4.5 & 7 \\
+    \midrule
+    Winnowmap &  4 & 5   & 7 \\
+    BLASTn    &  4 & 6   & 7 \\
+    LexicMap  &  4 & 6   & 9 \\
+    MMseqs2   &  3 & 5.5 & 6 \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+In literature we often plot $E$ versus execution time. In this case, I wanted to preserve near-parity with minimap2.
 
 % \include{chapters/16_benchmarking/generated_results}

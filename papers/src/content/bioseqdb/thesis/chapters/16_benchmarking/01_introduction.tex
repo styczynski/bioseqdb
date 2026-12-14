@@ -22,8 +22,7 @@ configurations weren't optimised in reality (SIMD-ref role as naive SIMD scan im
 
 Overall the main outcomes are as follows:
 \begin{enumerate}
-  \item BioseqDB is the first tool, to my knowing, that integrates database with aligner software, so benchmarks are first of this kind.
-  \item Memory admission system and custom MPF index allow us to achieve speedups for an already built index by 3x to 8x compared to minimap2 in typical cases and 100x where heavy swapping occurs for long sequences.
+  \item Memory admission system and custom MPF index allow us to achieve speedups for an already built index by 3x to 8x compared to minimap2 in typical cases and 90x where heavy swapping occurs for long sequences.
   \item BioseqDB for a preexisting index beats all common aligners and doesn't require any data preparation (other tools required customized scripts to split the long sequences into chunks).
   \item BioseqDB without index is usually slower than minimap2, but faster than other similar aligner tools (this is acceptable due to the nature of the typical use cases).
   \item BioseqDB exposed failures in terms of a very inefficient GPU implementation and anomalous implementations of some of other configurations (like scalar).

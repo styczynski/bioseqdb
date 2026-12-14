@@ -209,6 +209,7 @@ Our final score is then something of the following structure:
 = \min\{g(j,i), k\} - \left\lfloor \alpha * g(j,i) + \beta * \delta(j,i) + \gamma * f(\delta(j,i)) \right\rfloor \\
 0 \leq \alpha, \beta, \gamma \leq 1
 \end{gathered}
+\label{eq:chaining-score-generic-eq}
 \end{equation}
 
 \begin{figure}[tbp]
@@ -330,30 +331,35 @@ Note that the following is true due to trivial relationship between arithmetic a
   \frac{1}{2} * \delta(j,i) + g(j,i) = \phi(j,i)
 \end{aligned}
 \end{equation}
-So we can simplify our scoring function to be only dependent on $\phi(j,i)$ (I replaced $min(\ell_j,\allowbreak g(j,i))$ with just $\ell_j$ and replaced penalty function with a simple linear function dependent on $\phi(j,i)$):
+Now if I use~\ref{eq:chaining-link-score} and assume $min(\ell_j,\allowbreak g(j,i)) = \ell_j$ and use penalty equation from~\ref{eq:chaining-score-generic-eq}
+with $\alpha = \lambda_{\phi}$, $\beta = \lambda_{\phi}/2$ and $\gamma = 0$ and remove floor operation:
 \begin{equation}
 \begin{aligned}
-  E(j,i) = \ell_j - \lambda_{\phi} * \phi(j,i)
+  E(j,i) = \ell_j - \lambda_{\phi} * \phi(j,i) \\
+  \lambda_{\phi} \geq 0
 \end{aligned}
 \end{equation}
-Now if we assume that every anchor has constant span (as most of them will have length $k$), then we can define:
+Nowthe dynamic program will check all predecessors of $i$ to select the best candidate maximizing $f_i$:
 \begin{equation}
 \begin{aligned}
-  f_j = \max_{i < j}\{f_i+E(j,i)\}, \\
-  \text{GlobalScore}(i) &= f_i + \lambda_{\phi} * (q_i + r_i)
+  f_i = \max_{j < i}\{f_j+E(j,i)\} \\
+  \text{GlobalScore}(i) &= f_i + \lambda_{\phi}/2 * (q_i + r_i)
 \end{aligned}
 \label{eq:global-score-definition-chaining-rmq}
 \end{equation}
-We can observe that:
+We can observe that (here we assume $\ell_j = \ell_k$ so every k-mer has the same span, which is the case except first $k$ positions of sequence):
 \begin{equation}
 \begin{aligned}
-  f_i+E(j,i) > f_k+E(k,i) \iff \\
-  f_i + \ell_j - \lambda_{\phi} * \phi(j,i) > f_k + \ell_k - \lambda_{\phi} * \phi(k,i) \iff \\
-  \text{GlobalScore}(i) + \ell_j > \text{GlobalScore}(k) + \ell_k \iff \\
-  \text{GlobalScore}(i) > \text{GlobalScore}(k)
+  f_j+E(j,i) > f_k+E(k,i) \iff \\
+  f_j + \ell_j - \lambda_{\phi} * \phi(j,i) > f_k + \ell_k - \lambda_{\phi} * \phi(k,i) \iff \\
+  f_j - \lambda_{\phi} * \phi(j,i) > f_k - \lambda_{\phi} * \phi(k,i) \iff \\
+  f_j - \frac{1}{2} * \lambda_{\phi} * (q_i - q_j + r_i - r_j) > f_k - \frac{1}{2} * \lambda_{\phi} * (q_i - q_k + r_i - r_k) \iff \\
+  f_j + \frac{1}{2} * \lambda_{\phi} * (q_j+r_j) > f_k + \frac{1}{2} * \lambda_{\phi} * (q_k+r_k) \iff \\
+  \text{GlobalScore}(j) > \text{GlobalScore}(k)
 \end{aligned}
 \end{equation}
-This means that we can compute $\text{GlobalScore}(i)$ independently for each anchor and use it to calculate global score (this approach is base for implementation of RMQ queries for chaining)
+This means that we can compute $\text{GlobalScore}(i)$ independently for each anchor and use it to calculate global score (this approach is base for implementation of RMQ queries for chaining
+as now the question "What is the best candidate $j$ for $i$?" is equivalent to "What is the highest value of $\text{GlobalScore}(j)$ in $[0, i]$ interval?")
 This is what was done in minimap2 as described in minigraph paper\supercite{minimap2_rmq_scoring_minigraph}.
 The problem is that the new linear gap scoring is very simplistic and does not exhibit some of the properties I discussed earlier.
 

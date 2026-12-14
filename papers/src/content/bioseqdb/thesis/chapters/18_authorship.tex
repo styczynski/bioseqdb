@@ -13,7 +13,14 @@ BioseqDB code was designed and implemented by me:
 \begin{itemize}
   \item Created ports of existing algorithms based on their high-level design into portable GPU kernels and SIMD kernels including my own custom optimisations (all the algorithms are custom implementations authored by me and include some novel optimisations).
   \item Designed and implemented C++ interfaces, Postgres interfaces.
-  \item Ported Citus/Hydra columnar storage to new PostgreSQL versions and rewritten it to my custom needs.
+  \item Ported Citus/Hydra columnar storage to new PostgreSQL versions and rewritten it to my custom needs:
+  \begin{itemize}
+    \item (Taken from Citus/Hydra) Code reading/writing binary chunks to columnar storage for Postgres base types
+    \item (Taken from Citus/Hydra) Code for vectorized aggregates for Postgres base types
+    \item (My contribution) Adding support for sequence locator support to columnar storage and vectorized aggregates
+    \item (My contribution) Adding versioning (epochs) support for rows in columnar storage
+    \item (My contribution) Ported Citus/Hydra code from C to modern C++ with support for features like code generation and lambdas
+  \end{itemize}
   \item Benchmarking utilities.
 \end{itemize}
 
@@ -21,6 +28,7 @@ BioseqDB code was designed and implemented by me:
 
 Frontier LLMs were involved in the following components:
 \begin{itemize}
+\item The thesis text was authored by me, while LLMs were involved in wording and punctuation checks of its drafts
 \item Creating a custom code generation module that reads C++ attributes and generates boilerplate SQL and C++
 \item Creating the website (with exclusion that documentation was written by me).
 \item Refactoring of the code (original code was refactored by LLM, which only includes very limited scopes like renaming functions, renaming files, fixing clang tidy warnings and errors and writing in-code doxygen descriptions). Please note that the work was purely limited to trivial refactors of the code and all implementation of any algorithms explained here was done purely by myself.
