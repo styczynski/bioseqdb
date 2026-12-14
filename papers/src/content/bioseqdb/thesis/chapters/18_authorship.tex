@@ -15,11 +15,12 @@ BioseqDB code was designed and implemented by me:
   \item Designed and implemented C++ interfaces, Postgres interfaces.
   \item Ported Citus/Hydra columnar storage to new PostgreSQL versions and rewritten it to my custom needs:
   \begin{itemize}
-    \item (Taken from Citus/Hydra) Code reading/writing binary chunks to columnar storage for Postgres base types
-    \item (Taken from Citus/Hydra) Code for vectorized aggregates for Postgres base types
+    \item (Taken from Citus) Code reading/writing binary chunks to columnar storage for Postgres base types
+    \item (Taken from Hydra) Code for vectorized aggregates for Postgres base types
     \item (My contribution) Adding support for sequence locator support to columnar storage and vectorized aggregates
     \item (My contribution) Adding versioning (epochs) support for rows in columnar storage
-    \item (My contribution) Ported Citus/Hydra code from C to modern C++ with support for features like code generation and lambdas
+    \item (My contribution) Rewrote Citus/Hydra code from C to modern C++ by adding support for features like code generation and lambdas and changing the API to support newer version of Postgres
+    \item (My contribution) All the rest of the code involving data storage and processing including implementation of indices, custom scans, table access method implementation, plan optimisations is of my authorship
   \end{itemize}
   \item Benchmarking utilities.
 \end{itemize}
