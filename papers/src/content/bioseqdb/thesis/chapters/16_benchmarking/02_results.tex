@@ -83,6 +83,8 @@ Then I take min, max and median of $E_{i}$ set $\{1 \le i \le 1024\}$
   \end{tabular*}
 \end{table}
 
-In literature we often plot $E$ versus execution time. In this case, I wanted to preserve near-parity with minimap2.
+For all results I collected, for all tools, the results were accurate (all queries were mappend and their coordinates stayed within the $\leq 10$ position range from the "ground truth").
+The idea behind this benchmark was primarily to test the solution on very large sequences past regular tools' limitations.
+Proper measurement of loss in accuracy would require testing BioseqDB on different shorter sequences' lengths with higher mutation rates, which was outside the scope of this work.
 
 % \include{chapters/16_benchmarking/generated_results}
