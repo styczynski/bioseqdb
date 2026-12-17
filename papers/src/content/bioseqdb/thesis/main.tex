@@ -147,10 +147,10 @@ The most popular tool remains the Blast+ toolkit maintained by the National Libr
 I created BioseqDB to address these shortcomings. BioseqDB is a Postgres extension that provides performant columnar storage with compression for storing very large sequences of any size, without the need to preprocess the data.
 BioseqDB offers efficient scalar CPU algorithms and optimised SIMD algorithms as well as experimental portable Vulkan kernels for the GPU.
 
-BioseqDB enables research labs to upload FASTA/FASTQ files directly into the database and perform alignments that, in the most beneficial cases, can offer up to a 90x speedup when RAM is very limited.
+BioseqDB enables research labs to upload FASTA/FASTQ files directly into the database and perform alignments that, in the most beneficial cases, can offer up to around x90 speedup when RAM is very limited.
 In the average case for very long sequences, the speedup was up to 10x for indexed queries.
 
-In the implementation, I provide multi-platform implementations that can execute on almost any architecture and equip my custom optimisations.
+I provide multi-platform implementations that can execute on almost any architecture and equip my custom optimisations.
 \end{abstract}
 
 \makeatletter

@@ -22,8 +22,9 @@ configurations weren't optimised in reality (SIMD-ref role as naive SIMD scan im
 
 Overall the main outcomes are as follows:
 \begin{enumerate}
-  \item Memory admission system and custom MPF index allow us to achieve speedups for an already built index by 3x to 8x compared to minimap2 in typical cases and 90x where heavy swapping occurs for long sequences.
-  \item BioseqDB for a preexisting index beats all common aligners and doesn't require any data preparation (other tools required customized scripts to split the long sequences into chunks).
+  \item Memory admission system and custom MPF index allow us to achieve speedups for an already built index by 3x to 8x compared to minimap2 in typical cases and around 90x where heavy swapping occurs for long sequences.
+  \item BioseqDB for a preexisting index, standard parameters (k=15, w=10) and both DNA4 and DNA5 beats all measured aligners and doesn't require any data preparation (other tools required customized scripts to split the long sequences into chunks).
+  For preexisting index, but for larger k-mer size (k=20, w=15), BioseqDB beats all measured aligners for DNA4, while DNA5 processing times are longer, but still highly competitive.
   \item BioseqDB without index is usually slower than minimap2, but faster than other similar aligner tools (this is acceptable due to the nature of the typical use cases).
   \item BioseqDB exposed failures in terms of a very inefficient GPU implementation and anomalous implementations of some of other configurations (like scalar).
   \item External aligners, excluding BLAST, required me to split sequences beforehand and some of the splits were relatively small,

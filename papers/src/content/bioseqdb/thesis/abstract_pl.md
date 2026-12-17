@@ -1,0 +1,21 @@
+The field of bioinformatics and genomic data analysis is growing rapidly. However, many tools for fundamental tasks such as sequence alignment and clustering remain either outdated
+or difficult to use. Finding a user-friendly system that supports essential bioinformatics workflows is still a major challenge. Current solutions are often outdated, hard to use, and lack integration capabilities that would allow them to work seamlessly with other tools in the
+research ecosystem. The most popular tool remains the Blast+ toolkit maintained by the National Library of Medicine. At the same time, there exist a large number of open-source aligners available, such as minimap, mmseqs, bwa, and Kraken. Many of these tools suffer from significant technical debt, use incompatible data formats, and are generally difficult to
+deploy and operate at scale. As a workaround, labs involved in computational biology use manually crafted scripts in bash or Perl and customized scheduling systems to circumvent the described issues.
+I created BioseqDB to address these shortcomings. BioseqDB is a Postgres extension that provides performant columnar storage with compression for storing very large sequences of any size, without the need to preprocess the data. BioseqDB offers efficient scalar CPU algorithms and optimised SIMD algorithms as well as experimental portable Vulkan kernels for the GPU.
+BioseqDB enables research labs to upload FASTA/FASTQ files directly into the database and perform alignments that, in the most beneficial cases, can offer up to a 90x speedup when RAM is very limited. In the average case for very long sequences, the speedup was up to 10x for indexed queries.
+In the implementation, I provide multi-platform implementations that can execute on almost any architecture and equip my custom optimisations.
+
+
+
+Bioinformatyka i analiza danych genomowych szybko się rozwijają. Wiele narzędzi do wykonywania podstawowych zadań, takich jak dopasowywanie i grupowanie sekwencji, jest jednak nadal przestarzałych lub trudnych w obsłudze.
+Znalezienie przyjaznego dla użytkownika systemu, który obsługuje kluczowe przepływy pracy w bioinformatyce, wciąż stanowi duże wyzwanie. Obecne rozwiązania są często przestarzałe i trudne w obsłudze, a przy tym brakuje im mechanizmów integracji, które pozwalałyby im bezproblemowo współpracować z innymi narzędziami w ekosystemie badawczym.
+Najpopularniejszym narzędziem pozostaje pakiet Blast+, za którego utrzymanie odpowiada National Library of Medicine. Jednocześnie dostępnych jest wiele otwartoźródłowych programów do dopasowywania sekwencji, takich jak minimap, mmseqs, bwa i Kraken.
+Wiele z tych narzędzi jest obciążonych znacznym długiem technicznym i korzysta z niekompatybilnych formatów danych, a ich wdrażanie i eksploatacja na dużą skalę są na ogół trudne. Aby obejść opisane problemy, laboratoria zajmujące się biologią obliczeniową korzystają ze skryptów pisanych ręcznie w języku powłoki bash lub w języku Perl oraz z systemów harmonogramowania zadań dostosowanych do własnych potrzeb.
+Stworzyłem BioseqDB, aby zaradzić tym niedostatkom. BioseqDB to rozszerzenie systemu Postgres, które umożliwia wydajne przechowywanie sekwencji dowolnej długości, nawet bardzo długich, w formacie kolumnowym z kompresją, bez konieczności wstępnego przetwarzania danych. BioseqDB oferuje wydajne algorytmy skalarne dla CPU, zoptymalizowane algorytmy SIMD oraz eksperymentalne, przenośne jądra obliczeniowe uruchamiane na GPU za pośrednictwem interfejsu Vulkan.
+BioseqDB umożliwia laboratoriom badawczym wczytywanie plików FASTA/FASTQ bezpośrednio do bazy danych oraz dopasowywanie sekwencji, a przy bardzo ograniczonej ilości dostępnej pamięci RAM może w najkorzystniejszych przypadkach przyspieszyć dopasowywanie nawet 90-krotnie. W przeciętnym przypadku dla bardzo długich sekwencji uzyskano nawet 10-krotne przyspieszenie zapytań korzystających z indeksu.
+W ramach tego rozwiązania udostępniam wieloplatformowe implementacje, które mogą działać na niemal każdej architekturze i wykorzystują opracowane przeze mnie optymalizacje.
+
+**Słowa kluczowe**
+
+dopasowywanie sekwencji, bioinformatyka, minimap2, PostgreSQL, bazy danych, zarządzanie danymi genomowymi, SIMD, obliczenia na procesorach graficznych (GPU)

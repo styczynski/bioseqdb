@@ -60,27 +60,41 @@ The worse error per one query sample $i$ is:
   \right\}.
   \label{eq:reference-boundary-error}
 \end{equation}
-Then I take min, max and median of $E_{i}$ set $\{1 \le i \le 1024\}$
+Then I take max of all generated sequences: $E_{\text{max}} = \text{max}\{E_{i} | 1 \le i \le 1024\ \}$
 
 \begin{table}[htbp]
   \centering
-  \caption{min, max and median of error set $\{E_i : 1 \le i \le 1024\}$}
+  \caption{$E_{\text{max}}$ per tool and configuration}
   \label{tab:reference-coordinate-errors}
   \small
-  \setlength{\tabcolsep}{4pt}
-  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrrrr@{}}
+  \setlength{\tabcolsep}{3pt}
+  \renewcommand{\arraystretch}{1.12}
+  \begin{tabularx}{\linewidth}{l*{16}{>{\centering\arraybackslash}X}}
     \toprule
-    Tool & Min & Median & Max \\
+    Reference & \multicolumn{8}{c}{\textbf{4 Gbp}} & \multicolumn{8}{c}{\textbf{2 Gbp}} \\
+    \cmidrule(lr){2-9}\cmidrule(lr){10-17}
+    $(k,w)$ & \multicolumn{4}{c}{$(15,10)$} & \multicolumn{4}{c}{$(20,15)$}
+            & \multicolumn{4}{c}{$(15,10)$} & \multicolumn{4}{c}{$(20,15)$} \\
+    \cmidrule(lr){2-5}\cmidrule(lr){6-9}\cmidrule(lr){10-13}\cmidrule(lr){14-17}
+    Tool & I4 & I5 & N4 & N5 & I4 & I5 & N4 & N5 & I4 & I5 & N4 & N5 & I4 & I5 & N4 & N5 \\
     \midrule
-    BioseqDB  &  2 & 4   & 6 \\
-    minimap2  &  2 & 4.5 & 7 \\
+    \rowcolor{BenchPreferred}
+    BioseqDB\textsuperscript{a} & 2 & 4 & 2 & 4 & 3 & 4 & 3 & 4 & 5 & 5 & 5 & 5 & 3 & 4 & 3 & 4 \\
+    minimap2  & 2 & 4 & 2 & 4 & 3 & 4 & 3 & 4 & 7 & 5 & 7 & 5 & 3 & 6 & 3 & 6 \\
     \midrule
-    Winnowmap &  4 & 5   & 7 \\
-    BLASTn    &  4 & 6   & 7 \\
-    LexicMap  &  4 & 6   & 9 \\
-    MMseqs2   &  3 & 5.5 & 6 \\
+    Winnowmap & 6 & 4 & 6 & 4 & 4 & 4 & 4 & 4 & 6 & 6 & 6 & 6 & 7 & 4 & 7 & 4 \\
+    BLASTn    & 6 & 7 & 6 & 7 & 4 & 4 & 4 & 4 & 6 & 6 & 6 & 6 & 7 & 5 & 7 & 5 \\
+    LexicMap  & 6 & 9 & 6 & 9 & 4 & 8 & 4 & 8 & 6 & 5 & 6 & 5 & 5 & 6 & 5 & 6 \\
+    MMseqs2   & 6 & 5 & 6 & 5 & 4 & 3 & 4 & 3 & 6 & 5 & 6 & 5 & 6 & 6 & 6 & 6 \\
     \bottomrule
-  \end{tabular*}
+  \end{tabularx}
+  \par\smallskip
+  \begin{minipage}{\linewidth}
+    \footnotesize
+    I4/I5: DNA4 and DNA5 respectivelly with index configuration\par
+    N4/N5: DNA4 and DNA5 respectivelly with no-index configuration\par
+    \textsuperscript{a}BioseqDB uses MPF / Bounded / SIMD-DP / Block
+  \end{minipage}
 \end{table}
 
 For all results I collected, for all tools, the results were accurate (all queries were mappend and their coordinates stayed within the $\leq 10$ position range from the "ground truth").
