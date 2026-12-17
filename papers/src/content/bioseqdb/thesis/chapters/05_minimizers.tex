@@ -459,11 +459,11 @@ The type first reserves
 \[
   H=\min(2K,56)
 \]
-hash bits.  Let $R=H+L+1$, where the last $1$ is just the strand bit.  The type uses
-the first width $W\in\{16,32,64\}$ for which $R\leq W$.  Every bit above the
+hash bits.  Let $R=H+L+1$, where the last $1$ is just allocated for the strand bit.  The type uses
+the first width $W\in\{16,32,64\}$, for which $R\leq W$.  Every bit above the
 position and strand fields then extends the capacity of hash field, so it
-has $W-L-1$ bits.  If $R>64$, the record uses two 64-bit values: one word
-contains a 56-bit hash and an 8-bit span, while the other word contains the position and the strand bit (and any unused high bits).
+has $W-L-1$ bits.  If $R>64$, the binary record I create, uses two 64-bit values (one binary word
+contains a 56-bit hash and an 8-bit span, while the other word contains the position and the strand bit and any unused high bits).
 
 \begin{figure}[H]
 \centering
@@ -530,11 +530,11 @@ instantiations, shown from high bits on the left to low bits on the right.}
 \label{fig:minimizer-representation-layout}
 \end{figure}
 
-The $L$-bit field represents final positions from zero through
-$2^L-1$, so it can describe a local sequence span of at most $2^L$ bases.
-For $K=15$, values through $L=33$ still fit in 64 bits, while $L=34$
-requires the two-word form.  The $\langle28,15\rangle$ form has a 35-bit hash
-field, but its minimap2 integer hash occupies only 30 bits.
+The $L$-th bit field represents final positions from zero to
+$2^L-1$, so it can describe a local sequence interval (span) of at most $2^L$ bases.
+For $K=15$, values values till $L=33$ still fit in 64 bits, while $L=34$
+on the other hand, now requires two binary words. 
+The $\langle28,15\rangle$ form has a 35-bit hash field, but its current minimap2 integer hash occupies only 30 bits.
 
 Currently, the main parameter that drives used representation width is the number of position bits $L$ (this is compared against \texttt{kmer\_size\_buckets} array).
 Theoretically the template can produce a two-byte record, but this bucket isn't supported at this moment (such small width makes it problematic to adjust as we need to have very short hash, which isn't ideal as shorter k-mers are more prone to collisions or limit the size of sequence to less than 256, which would be very specific optimisation)

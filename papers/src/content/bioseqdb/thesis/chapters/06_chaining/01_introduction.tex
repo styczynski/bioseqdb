@@ -278,11 +278,10 @@ Our final score is then something of the following structure:
       {\(g=7,\ \delta=1\)\\reward \(\min(g,k)=5\)};
   \end{scope}
 \end{tikzpicture}
-\caption{Three anchor displacements for \(k=5\). The blue brackets are the
-actual reference and query advances. The green diagonal step advances both
-coordinates by \(g=\min(d_r,d_q)\). The orange horizontal step is the
-remaining \(\delta=|d_r-d_q|\). It would be vertical when \(d_q>d_r\).
-Panel (c) also shows that the reward stops at \(k\), even though \(g>k\).}
+\caption{Some examples of anchor relative positions (displacements) for \(k=5\). In the figure, the blue brackets are the
+reference and query position increments, the green diagonal step advances both
+coordinates by \(g=\min(d_r,d_q)\) and the orange horizontal step is the
+remaining \(\delta=|d_r-d_q|\). On Panel (c) we can see that scoring reward will be stopped at \(k\) even though \(g>k\)}
 \label{fig:chaining-distance-examples}
 \end{figure}
 

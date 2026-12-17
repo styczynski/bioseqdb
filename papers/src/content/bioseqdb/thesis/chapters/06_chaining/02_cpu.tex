@@ -19,11 +19,9 @@ Maximum function is used here to make sure that in worst case if our definition 
 If no predecessor improves the base value of score \(\ell_i\), then
 \(p_i=-1\).
 
-We will call iteration over $\mathcal{C}_i$ a scan. Minimap2 does this scan by visiting anchors in order from newest to oldest.
-
-After sorting, minimap2 numbers the anchors \(0,1,\ldots,n-1\). When the DP algorithm
-reaches anchor \(i\), the scores \(f_0,\ldots,f_{i-1}\) and predecessor
-indices \(p_0,\ldots,p_{i-1}\) have already been calculated. So minimap2 starts a new
+We will call iteration over $\mathcal{C}_i$ a scan. Minimap2 does this scan by visiting anchors in order from newest to oldest - after sorting it numbers the anchors \(0,1,\ldots,n-1\).
+Then when the DP algorithm reaches anchor \(i\), the scores \(f_0,\ldots,f_{i-1}\) and predecessor
+indices \(p_0,\ldots,p_{i-1}\) have already been calculated. Then, minimap2 starts a new
 chain at \(i\) with
 \[
   f_i=\ell_i \qquad\text{and}\qquad p_i=-1,
